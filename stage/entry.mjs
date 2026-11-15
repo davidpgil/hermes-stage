@@ -33,6 +33,7 @@ import { serializeRoomBubbles, restoreRoomBubbles } from './persistence.mjs';
 import { resolveStatusRefreshMs, shouldRefreshRuntime } from './status-refresh.mjs';
 import { CronWatcher, DEFAULT_WATCH_HOLD_MS } from './cron-watch.mjs';
 import { automationText, isAutomationTurn, isCronReport, cronReportText, makeAutomationBubble, makeReportBubble } from './automation.mjs';
+import { HostedRoom, buildRoomMembers } from './hosted-client.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
 import { wakeColdMentions } from './cold-wake.mjs';
 
@@ -84,7 +85,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.66.8';
+const STAGE_VERSION = '0.67.0';
 
 function getGrant(home) {
   const helper = `${ROOT}/ui-tui/dist/scripts/gateway_bootstrap.py`;
@@ -2870,6 +2871,482 @@ function useRoom(viewRef) {
   return { bubbles, statuses, notice, setNotice, tick, online, submit, approvals, respond, runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme, bots: botList, tools, thinking, unread, clearUnread, queues, pending, gates: gatesRef.current, capacity };
 }
 
+// --- Hosted-room mode ---------------------------------------------------------
+// The Desktop contract: one gateway-owned room (`groups.*`). Member turns land on
+// hidden `Group: <room>` sessions in each member's own store; Stage creates no
+// per-profile session and polls `groups.state` + `groups.log` every 2 s.
+
+function useHostedRoom(viewRef) {
+  const [bubbles, setBubbles] = React.useState([]);
+  const bubblesRef = React.useRef(bubbles);
+  const setLog = React.useCallback((updater) => {
+    const next = typeof updater === 'function' ? updater(bubblesRef.current) : updater;
+    bubblesRef.current = next;
+    setBubbles(next);
+  }, []);
+
+  const [statuses, setStatuses] = React.useState({});
+  const [notice, setNotice] = React.useState('');
+  const [tick, setTick] = React.useState(0);
+  const [online, setOnline] = React.useState(false);
+  const [approvals, setApprovals] = React.useState([]);
+  const [runtimes, setRuntimes] = React.useState({});
+  const [liveMetrics, setLiveMetrics] = React.useState({});
+  const [unread, setUnread] = React.useState({});
+  const [roster, setRoster] = React.useState([]);
+  const [theme, setTheme] = React.useState(null);
+  const [tools, setTools] = React.useState({});
+  const [thinking, setThinking] = React.useState({});
+  const [focusName, setFocusName] = React.useState('');
+  const [capacity] = React.useState({ mode: 'serial', slots: 1, ctx: 0 });
+
+  const membersRef = React.useRef(new Map());
+  const profilesRef = React.useRef([]);
+  const botsRef = React.useRef([]);
+  const rosterRef = React.useRef([]);
+  const clientRef = React.useRef(null);
+  const wsRef = React.useRef(null);
+  const timerRef = React.useRef(null);
+  const skinRef = React.useRef({});
+  const defaultAgentRef = React.useRef('');
+  const themeRef = React.useRef(null);
+  const seenRef = React.useRef(new Set());
+  const bootAtRef = React.useRef(Date.now());
+  const boundedRef = React.useRef(null);
+  const approvalsRef = React.useRef([]);
+  approvalsRef.current = approvals;
+  const statusesRef = React.useRef({});
+  statusesRef.current = statuses;
+  const focusNameRef = React.useRef('');
+  focusNameRef.current = focusName;
+  const deadRef = React.useRef(false);
+
+  React.useEffect(() => {
+    const timer = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  React.useEffect(() => () => {
+    deadRef.current = true;
+    if (timerRef.current) clearInterval(timerRef.current);
+    try { wsRef.current?.close(); } catch {}
+  }, []);
+
+  const memberFor = React.useCallback((memberId) => membersRef.current.get(memberId) || null, []);
+
+  const machineBubble = React.useCallback((text, eventId, at) => ({
+    id: `ev-${eventId}`,
+    speaker: '',
+    color: 'gray',
+    text: String(text),
+    done: true,
+    at: at || Date.now(),
+    role: 'bot',
+    icon: '',
+    auto: true,
+    machine: true,
+    parts: [{ kind: 'text', text: String(text) }],
+    asksPeer: false,
+  }), []);
+
+  const mentionsAny = React.useCallback((text, selfName) => {
+    const raw = String(text);
+    for (const m of membersRef.current.values()) {
+      if (m.name === selfName) continue;
+      const short = m.name.split(' · ')[0];
+      if (new RegExp(`@(${escapeRe(short)}|${escapeRe(m.profile)})\\b`, 'i').test(raw)) return true;
+    }
+    return false;
+  }, []);
+
+  const applyEvents = React.useCallback((events) => {
+    const fresh = [];
+    const statusPatch = {};
+    const thinkPatch = {};
+    for (const ev of events) {
+      if (!ev || !ev.event_id || seenRef.current.has(ev.event_id)) continue;
+      seenRef.current.add(ev.event_id);
+      const at = ev.created_at ? ev.created_at * 1000 : Date.now();
+      const payload = ev.payload || {};
+      if (ev.kind === 'message.user') {
+        const text = String(payload.text || '');
+        const targets = [];
+        for (const match of text.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
+          const handle = match[1].toLowerCase();
+          if (handle === 'all' || handle === 'everyone') {
+            for (const m of membersRef.current.values()) targets.push(m.name);
+            continue;
+          }
+          for (const m of membersRef.current.values()) {
+            if (m.profile.toLowerCase() === handle || m.name.split(' · ')[0].toLowerCase() === handle) {
+              targets.push(m.name);
+            }
+          }
+        }
+        fresh.push({
+          id: `ev-${ev.event_id}`, speaker: 'You', color: 'gray', text,
+          done: true, at, role: 'user', targets: [...new Set(targets)], queued: false,
+        });
+        continue;
+      }
+      if (ev.kind === 'message.member') {
+        const m = memberFor(payload.member_id);
+        if (!m) continue;
+        const text = String(payload.text || '');
+        if (!text.trim()) continue;
+        fresh.push({
+          id: `ev-${ev.event_id}`, speaker: m.name, color: m.color, borderColor: m.borderColor,
+          text, done: true, at, role: 'bot', icon: m.icon,
+          parts: [{ kind: 'text', text }], asksPeer: mentionsAny(text, m.name),
+          auto: false,
+        });
+        statusPatch[m.name] = 'streaming…';
+        thinkPatch[m.name] = true;
+        if (at > bootAtRef.current && viewRef.current !== m.name) {
+          setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
+        }
+        continue;
+      }
+      if (ev.kind === 'turn.started') {
+        const m = memberFor(payload.member_id);
+        if (m) { statusPatch[m.name] = 'streaming…'; thinkPatch[m.name] = true; }
+        continue;
+      }
+      if (ev.kind === 'turn.settled') {
+        const m = memberFor(payload.member_id);
+        if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; }
+        continue;
+      }
+      if (ev.kind === 'turn.failed') {
+        const m = memberFor(payload.member_id);
+        fresh.push(machineBubble(`⚠ ${m ? m.name : 'member'}: ${payload.error || 'turn failed'}`, ev.event_id, at));
+        if (m) { statusPatch[m.name] = 'error'; thinkPatch[m.name] = false; }
+        continue;
+      }
+      if (ev.kind === 'turn.cancelled') {
+        const m = memberFor(payload.member_id);
+        fresh.push(machineBubble(`⏹ ${m ? m.name : 'member'}: cancelled — ${payload.reason || 'stopped'}`, ev.event_id, at));
+        if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; }
+        continue;
+      }
+      if (ev.kind === 'turn.deferred') {
+        const m = memberFor(payload.member_id);
+        fresh.push(machineBubble(`⏸ ${m ? m.name : 'member'}: deferred — ${payload.reason || 'waiting'}`, ev.event_id, at));
+        if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; }
+        continue;
+      }
+      if (ev.kind === 'room.activity') {
+        const status = String(payload.status || '');
+        if (status === 'bounded') {
+          boundedRef.current = payload.discussion_event_id || null;
+          fresh.push(machineBubble(`⏸ room paused after ${payload.reason_code || 'the reply budget'} — /continue to resume`, ev.event_id, at));
+        }
+        continue;
+      }
+      if (ev.kind === 'room.stop_requested') {
+        fresh.push(machineBubble('⏹ stop requested', ev.event_id, at));
+      }
+    }
+    if (fresh.length) setLog((prev) => [...prev, ...fresh]);
+    if (Object.keys(statusPatch).length) {
+      setStatuses((prev) => ({ ...prev, ...statusPatch }));
+    }
+    if (Object.keys(thinkPatch).length) {
+      setThinking((prev) => ({ ...prev, ...thinkPatch }));
+    }
+  }, [memberFor, machineBubble, mentionsAny, setLog, viewRef]);
+
+  const applyState = React.useCallback((state) => {
+    if (!state || !state.driver_status) return;
+    const driver = state.driver_status;
+    const activity = Array.isArray(driver.member_activity) ? driver.member_activity : [];
+    const nextStatuses = {};
+    const nextThinking = {};
+    const nextTools = {};
+    const nextMetrics = {};
+    for (const row of activity) {
+      const m = memberFor(row.member_id);
+      if (!m) continue;
+      nextStatuses[m.name] = 'streaming…';
+      nextThinking[m.name] = true;
+      if (row.tool) nextTools[m.name] = { name: row.tool, started_at: (row.progress_at || Date.now() / 1000) * 1000 };
+      nextMetrics[m.name] = { startedAt: (row.started_at || Date.now() / 1000) * 1000, chars: 0, tps: 0 };
+    }
+    for (const b of botsRef.current) {
+      if (!nextStatuses[b.name]) nextStatuses[b.name] = 'ready';
+    }
+    setStatuses(nextStatuses);
+    setThinking(nextThinking);
+    setTools(nextTools);
+    setLiveMetrics(nextMetrics);
+
+    const actions = Array.isArray(driver.pending_actions) ? driver.pending_actions : [];
+    const cards = actions.filter((a) => a && a.kind === 'approval' && a.request_id).map((a) => {
+      const m = memberFor(a.member_id);
+      const info = a.approval || {};
+      return {
+        request_id: a.request_id,
+        bot: { name: m ? m.name : String(a.member_id || 'member') },
+        tool_name: info.tool_name || info.tool || '',
+        command: info.command || info.description || '',
+        choices: Array.isArray(info.choices) && info.choices.length ? info.choices : ['once', 'deny'],
+        action: a,
+      };
+    });
+    setApprovals(cards);
+  }, [memberFor]);
+
+  const normalizeMentions = React.useCallback((text) => {
+    let body = String(text);
+    for (const m of membersRef.current.values()) {
+      const short = m.name.split(' · ')[0];
+      const rx = new RegExp(`@(${escapeRe(short)}|${escapeRe(m.profile)})\\b`, 'gi');
+      body = body.replace(rx, `@${m.profile}`);
+    }
+    return body;
+  }, []);
+
+  const submit = React.useCallback(async (text, defaultTarget) => {
+    const client = clientRef.current;
+    if (!client) { setNotice('hosted room: not connected'); return false; }
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return false;
+    if (trimmed === '/stop') {
+      try {
+        await client.stop(newId('stop'));
+        setNotice('stop requested');
+        return true;
+      } catch (e) {
+        setNotice(`stop: ${e.message}`);
+        return false;
+      }
+    }
+    if (trimmed === '/continue') {
+      if (!boundedRef.current) { setNotice('room is not paused'); return false; }
+      try {
+        await client.continueDiscussion(boundedRef.current);
+        boundedRef.current = null;
+        setNotice('continued');
+        return true;
+      } catch (e) {
+        setNotice(`continue: ${e.message}`);
+        return false;
+      }
+    }
+    let body = normalizeMentions(trimmed);
+    if (defaultTarget) {
+      const target = [...membersRef.current.values()].find(
+        (m) => m.name === defaultTarget || m.profile === defaultTarget);
+      if (target && !new RegExp(`@${escapeRe(target.profile)}\\b`, 'i').test(body)) {
+        body = `@${target.profile} ${body}`;
+      }
+    }
+    try {
+      const result = await client.send(body, {
+        threadId: newId('thread'),
+        eventId: newId('u'),
+      });
+      if (result && result.event) applyEvents([result.event]);
+      return true;
+    } catch (e) {
+      setNotice(`send: ${e.message}`);
+      return false;
+    }
+  }, [applyEvents, normalizeMentions]);
+
+  const respond = React.useCallback(async (choice) => {
+    const approval = approvalsRef.current[0];
+    if (!approval) return;
+    try {
+      await clientRef.current.approve(approval.action, choice);
+      setNotice(`approval ${choice}`);
+    } catch (e) {
+      setNotice(`approval: ${e.message}`);
+    }
+  }, []);
+
+  const clearUnread = React.useCallback((name) => {
+    setUnread((prev) => {
+      if (!prev[name]) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+  }, []);
+
+  const setFocus = React.useCallback((name, announce = false) => {
+    setFocusName(name);
+    if (announce) setNotice(`focus: ${name}`);
+  }, []);
+
+  const cycleFocus = React.useCallback((direction = 1) => {
+    const names = rosterRef.current.map((r) => r.name);
+    if (!names.length) return null;
+    const current = focusNameRef.current || names[0];
+    const index = names.indexOf(current);
+    const next = names[((index < 0 ? 0 : index) + direction + names.length) % names.length];
+    setFocusName(next);
+    return rosterRef.current.find((r) => r.name === next) || null;
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await connectRaw(DEFAULT_HOME, () => {}, undefined, (err) => {
+          if (!cancelled) {
+            setOnline(false);
+            setNotice(`gateway closed: ${err.message}`);
+          }
+        });
+        if (cancelled) { try { raw.ws.close(); } catch {} return; }
+        wsRef.current = raw.ws;
+        skinRef.current = raw.skin || {};
+        const palette = buildTheme(skinRef.current);
+        themeRef.current = palette;
+        setTheme(palette);
+        defaultAgentRef.current = skinAgentName(skinRef.current);
+
+        const profs = await raw.rpc('profiles.list', { include_sessions: false });
+        const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
+        profilesRef.current = rows;
+
+        let selected = PROFILE_FILTER ? rows.filter((p) => PROFILE_FILTER.has(p.name)) : rows;
+        const defaultRow = rows.find((p) => p.is_default);
+        if (defaultRow && !selected.some((p) => p.is_default)) selected = [defaultRow, ...selected];
+        if (!selected.length) selected = rows.filter((p) => p.is_default);
+        selected.sort((a, b) => {
+          if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
+          if (PROFILE_RANK) {
+            const ra = PROFILE_RANK.get(a.name);
+            const rb = PROFILE_RANK.get(b.name);
+            return (ra === undefined ? 1e9 : ra) - (rb === undefined ? 1e9 : rb);
+          }
+          return 0;
+        });
+
+        const rosterEntries = selected.map((p) => ({
+          profile: p.name,
+          name: displayName(p, skinRef.current, defaultAgentRef.current),
+          isDefault: !!p.is_default,
+          icon: profileIcon(p, skinRef.current),
+          connected: true,
+          model: p.model || '',
+          home: p.path || '',
+        }));
+        rosterRef.current = rosterEntries;
+        setRoster(rosterEntries);
+
+        const botEntries = rosterEntries.map((r) => ({
+          name: r.name,
+          profile: r.profile,
+          color: palette.label,
+          borderColor: palette.bubbleBorder || palette.border,
+          icon: r.icon,
+          primary: r.isDefault,
+          modelHint: r.model,
+          endpoint: '',
+          offline: false,
+          placeholder: false,
+        }));
+        botsRef.current = botEntries;
+
+        const runtimesNext = {};
+        const statusesNext = {};
+        for (const bot of botEntries) {
+          runtimesNext[bot.name] = { model: bot.modelHint };
+          statusesNext[bot.name] = 'ready';
+        }
+        setRuntimes(runtimesNext);
+        setStatuses(statusesNext);
+
+        const members = buildRoomMembers(selected, (p) => displayName(p, skinRef.current, defaultAgentRef.current));
+        const client = new HostedRoom(raw.rpc);
+        clientRef.current = client;
+        const { room } = await client.ensureRoom(members);
+        if (cancelled) return;
+
+        const roomMembers = Array.isArray(room.members) ? room.members : members;
+        const memberMap = new Map();
+        for (const member of roomMembers) {
+          const profile = profilesRef.current.find((p) => p.name === member.profile) || { name: member.profile };
+          const name = displayName(profile, skinRef.current, defaultAgentRef.current);
+          memberMap.set(member.member_id, {
+            memberId: member.member_id,
+            profile: member.profile,
+            handle: member.handle,
+            name,
+            color: palette.label,
+            borderColor: palette.bubbleBorder || palette.border,
+            icon: profileIcon(profile, skinRef.current),
+          });
+        }
+        membersRef.current = memberMap;
+
+        // Roster/bots follow the room's frozen member order, not the profiles list.
+        const ordered = roomMembers.map((m) => memberMap.get(m.member_id)).filter(Boolean);
+        const roomRoster = ordered.map((m) => ({
+          profile: m.profile,
+          name: m.name,
+          isDefault: m.profile === defaultRow?.name,
+          icon: m.icon,
+          connected: true,
+          model: (profilesRef.current.find((p) => p.name === m.profile) || {}).model || '',
+          home: (profilesRef.current.find((p) => p.name === m.profile) || {}).path || '',
+        }));
+        rosterRef.current = roomRoster;
+        setRoster(roomRoster);
+        const roomBots = roomRoster.map((r) => ({
+          name: r.name, profile: r.profile,
+          color: palette.label, borderColor: palette.bubbleBorder || palette.border,
+          icon: r.icon, primary: r.isDefault, modelHint: r.model,
+          endpoint: '', offline: false, placeholder: false,
+        }));
+        botsRef.current = roomBots;
+        setFocusName(roomBots.find((b) => b.primary)?.name || roomBots[0]?.name || '');
+        setOnline(true);
+
+        client.seq = Math.max(0, (room.next_seq || 1) - 300);
+        const poll = async () => {
+          if (cancelled || deadRef.current) return;
+          try {
+            const { events, state } = await client.poll();
+            if (cancelled) return;
+            applyEvents(events);
+            applyState(state);
+          } catch (e) {
+            if (!cancelled) setNotice(`room: ${e.message}`);
+          }
+        };
+        await poll();
+        timerRef.current = setInterval(poll, 2000);
+      } catch (e) {
+        if (!cancelled) {
+          setOnline(false);
+          setNotice(`hosted room: ${e.message}`);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      deadRef.current = true;
+      if (timerRef.current) clearInterval(timerRef.current);
+      try { wsRef.current?.close(); } catch {}
+    };
+  }, [applyEvents, applyState]);
+
+  return {
+    bubbles, statuses, notice, setNotice, tick, online, submit, approvals, respond,
+    runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
+    bots: botsRef.current, tools, thinking, unread, clearUnread,
+    queues: {}, pending: {}, gates: new Map(), capacity,
+  };
+}
+
+function escapeRe(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function Stage() {
   const app = useApp();
   const { columns, rows } = useWindowSize();
@@ -2877,7 +3354,7 @@ function Stage() {
   const viewRef = React.useRef('stage');
   const lastLensRef = React.useRef('');
   viewRef.current = view;
-  const room = useRoom(viewRef);
+  const room = useHostedRoom(viewRef);
   const [approvalSel, setApprovalSel] = React.useState(0);
   const approvalKey = room.approvals.map((approval) => approval.request_id).join('|');
   React.useEffect(() => { setApprovalSel(0); }, [approvalKey]);

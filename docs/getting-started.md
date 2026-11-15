@@ -4,9 +4,12 @@ This page covers the shortest path from a clean checkout to a running room.
 
 ## Requirements
 
-- Hermes Agent **v0.23.1+** with a local gateway runtime exposing the `tui` session source.
+- Hermes Agent with the native hosted-room surface (`groups.create`, `groups.log`,
+  `groups.state`, `groups.send`). This install's gateway exposes it.
 - **Node 22.5+** on `PATH` (Node 26 tested).
 - The Stage dependencies installed once with npm.
+- `hosted_rooms.profiles` entries for every non-default profile you want in the room
+  (see [Configuration](configuration.md)).
 
 ## Install from a local checkout
 
@@ -32,9 +35,9 @@ hermes plugins enable hermes-stage
 hermes stage
 ```
 
-The default profile connects first and establishes the room. Other profiles are listed
-from `profiles.list` but stay cold until focused, mentioned, or woken by a due cron job.
-The roster is not hardcoded.
+Stage connects once to the default profile's gateway and creates (or adopts) one
+hosted room. Every roster profile becomes a room member; their turns land on hidden
+`Group: <room>` sessions. The roster is not hardcoded.
 
 To restrict or order the roster:
 
@@ -44,12 +47,9 @@ HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
 
 Use `HERMES_STAGE_PROFILES=all` for the full roster.
 
-## Clean demo state
+## Relaunching
 
-```sh
-scripts/reset-stage-room.sh
-```
-
-This removes the local room transcript so the next run starts fresh.
+Relaunching reuses the same room and member sessions. If the room was deliberately
+disbanded, Stage falls back to the next stable room generation.
 
 See also: [Using Stage](using-stage.md), [Configuration](configuration.md).

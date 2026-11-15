@@ -12,6 +12,38 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.67.0] - 2026-11-14
+
+### Changed
+
+- Stage now runs on the gateway's durable hosted-room API. It creates or adopts
+  one room with `groups.create` instead of opening a fresh `Hermes Stage Room`
+  session for every roster profile on each launch; relaunching reuses the room
+  and the hidden `Group: <room>` member sessions.
+- Room traffic moved to `groups.send` with `groups.log` / `groups.state` polling.
+  `/stop` and `/continue` map to `groups.stop` / `groups.continue`, and approvals
+  are delivered from `groups.state` pending actions to `groups.approve`.
+- The per-profile feed, cron watcher, per-profile reconnect, capacity gates and
+  local room persistence are retired for the hosted path; the room log is
+  gateway-owned.
+- A missing or retired room answers `permission_denied` / `invalid_params`, so the
+  client falls back across `stage-room` and `stage-room-2` through `stage-room-5`.
+- Room rosters are frozen at creation, so adoption now compares the stored member
+  set with the current profile set. A generation created with fewer profiles is
+  left intact and the next generation is used, instead of silently seating only
+  the original speakers.
+
+### Removed
+
+- Per-launch `Hermes Stage Room` session creation, which repeated a room session
+  in the session list each time Stage started.
+
+### Tests
+
+- Hosted-client suite covers create/adopt, log polling, send, stop/continue,
+  approval routing, and missing or retired room handling; the full local suite
+  passes.
+
 ## [0.66.8] - 2026-11-14
 
 ### Changed
