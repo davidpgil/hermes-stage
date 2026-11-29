@@ -1,42 +1,43 @@
 # Architecture
 
-Hermes Stage is a terminal client over Hermes' local canonical gateway. It uses the
-gateway's native hosted-room surface (`groups.*`): one durable room entity, one hidden
-member session per profile, and one shared transcript.
+Hermes Stage is a terminal client over Hermes' local canonical gateway. It owns a
+plugin-side hosted room: one shared event log, one room driver, and one host-scoped
+gateway connection. It does not use the gateway's `groups.*` room, so the roster is
+not capped at six and no sharding is needed.
 
 ## Main components
 
-- **Gateway connection** — one authenticated WebSocket connection to the default
-  profile's gateway. It is profile-bound, so it seats its own profile plus the
-  profiles named in `hosted_rooms.profiles`.
-- **Hosted room** — `groups.create` creates (or adopts) one stable room id. The room
-  lives in the gateway's store (`hosted_rooms` / `hosted_room_events`). Relaunching
-  Stage reuses the same room and member sessions.
-- **Hidden member sessions** — a member's turns run on a hidden session titled
-  `Group: <room>` with source `bot_room`; it never appears in the session picker.
-- **Shared transcript** — Stage polls `groups.log` every 2 s and renders the room's
-  `message.user` / `message.member` / `turn.*` / `room.activity` events.
-- **Profile lenses** — tabs render a filtered view of the same room log.
-- **Discussion policy** — the gateway enforces round/message budgets and schedules
-  responders. Stage does not build per-member prompts or run its own round scheduler.
-- **Status board** — fed by `groups.state`: member activity, tool progress, pending
-  actions, and room counts.
-- **Approvals** — rendered from `groups.state` pending actions and answered with
-  `groups.approve`.
-- **Stop / continue** — `/stop` uses `groups.stop`; `/continue` uses
-  `groups.continue` for a bounded discussion.
-- **Screen-budgeted dialogs** — approval and profile-picker rows are deducted from the
-  transcript viewport. Approval text truncates with a marker; the picker scrolls.
+- **Host-scoped gateway connection** — one authenticated WebSocket connection to
+  the gateway, minted by the plugin's `host-grant.py` using the public attach API.
+  A host-scoped ticket serves every profile the gateway serves.
+- **Plugin room driver** — `PluginRoom` owns the room log, sequence, roster,
+  rounds, message budget, member activity, and approvals. The log is local; the UI
+  persists the visible transcript in `state/hermes-stage-room.json`.
+- **Member sessions** — the driver creates a session per profile on demand with
+  `session.create {profile}`, submits prompts with `prompt.submit {profile}`, and
+  reads the completed turn with `session.resume {profile}`. Sessions are titled
+  `Group: <room>` and hidden from the session picker.
+- **Shared transcript** — Stage polls the plugin driver's event log every 2 s and
+  renders `message.user` / `message.member` / `turn.*` / `room.activity`.
+- **Profile lenses** — tabs render a filtered view of the same plugin room log.
+- **Discussion policy** — the plugin schedules responders (mentions or everyone),
+  runs up to three rounds, and uses `max(10, members × 3)` messages per discussion.
+- **Status board** — fed by the driver's `member_activity`: running, waiting for
+  approval, and the member's model.
+- **Approvals** — the driver polls `approval.pending` for each member session and
+  answers with `approval.respond`.
+- **Stop / continue** — `/stop` calls `session.interrupt` for active sessions;
+  `/continue` clears a bounded pause.
+- **Screen-budgeted dialogs** — approval and profile-picker rows are deducted from
+  the transcript viewport. Approval text truncates with a marker; the picker scrolls.
 
 ## Event flow
 
-Stage sends user text with `groups.send` and polls the room log after the last event
-it rendered. A changed `authority_epoch` means the room state moved and the log is
-read again. Approval requests and retry actions come from `groups.state`
-`pending_actions`. Reads and writes surface failures as notices; Stage does not
-silently retry a send. A room preparation failure is a gateway `member.unavailable`
-event and renders as a machine notice, so an unanswerable send is visible instead
-of looking like silence.
+Stage sends user text into the plugin room. The room driver appends the user event,
+plans responders, and drives member turns one at a time through the gateway session
+RPCs. It appends `turn.started`, `message.member`, `turn.settled`, and
+`room.activity` events to the local log; the UI polls that log. A member that cannot
+be started surfaces a `member.unavailable` machine notice instead of silence.
 
 ## Rendering model
 
@@ -53,27 +54,24 @@ full-width centred row with no frame or speaker label.
 - Completed bubbles are memoized; polling replaces status only, not the whole log.
 - The transcript is windowed to the visible tail (viewport plus scroll offset,
   capped at eight screens).
-- The animation tick runs on a 1 s interval; there is no per-token stream in hosted
-  mode.
-- The initial replay starts near the room's current `next_seq`, not at the beginning
-  of history.
+- The animation tick runs on a 1 s interval; there is no per-token stream.
+- Member turns are driven sequentially and read via `session.resume`; the roster
+  size is not capped by the gateway.
 
 ## Limitations
 
-- The gateway does not stream token deltas to a hosted-room client. Replies appear
-  when the member's `message.member` event lands; tool progress comes from
-  `groups.state`.
+- The plugin reads each member's completed turn with `session.resume`; it does not
+  stream token deltas. Replies appear when the member turn settles.
 - Member sessions are per-profile execution contexts by design. A single shared
   session across profiles is not supported.
-- The room member roster must be seatable by the owning gateway. In a profile-bound
-  connection that means `hosted_rooms.profiles` entries; a host-scoped connection
-  (Desktop) seats served siblings without entries.
+- Every roster profile must be served by the gateway; the plugin mints one
+  host-scoped ticket and creates member sessions with `session.create {profile}`.
 - Cron jobs, public profile speech, and background-process / delegation
   notifications are mirrored plugin-side from each profile's `state.db`; they do
-  not live in the gateway log.
-- The gateway does not expose per-member session usage through `groups.state`, so
-  the status board shows context, latency and token rate as unavailable.
-- The store's storage cap is 128 members; the Discussion policy no longer enforces
-  the old 6-member ceiling.
+  not live in the plugin room log.
+- The status board shows context, latency and token rate as unavailable; the
+  plugin driver does not expose per-member session usage.
+- The plugin room roster has no gateway cap and uses no sharding. Its message
+  budget scales with the roster (`max(10, members × 3)`).
 
 See also: [Development](development.md), [Security and disclosures](security.md).

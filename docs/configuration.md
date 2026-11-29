@@ -3,43 +3,26 @@
 Stage reads the roster from Hermes profiles and uses profile skins for presentation.
 No profile names are hardcoded.
 
-## Hosted-room prerequisites
+## Gateway prerequisites
 
-Stage uses one gateway-owned hosted room. A profile-bound connection seats its own
-profile plus the profiles named in `hosted_rooms.profiles`:
+Stage uses one plugin-owned hosted room over a host-scoped gateway connection. The
+plugin mints a host-scoped ticket with its `host-grant.py` helper; no
+`hosted_rooms.profiles` entries are required.
 
-```yaml
-hosted_rooms:
-  profiles:
-    nei: /home/<user>/.hermes/profiles/nei
-    alys: /home/<user>/.hermes/profiles/alys
-```
+Every roster profile must be served by that gateway. On the normal multiplex
+gateway, the host-scoped ticket serves every served profile, and the plugin creates
+member sessions with `session.create {profile}`.
 
-The name must match the destination profile name and the value must be that profile's
-absolute, resolved home. A served profile must have a live owner (the multiplex
-gateway or its own standalone gateway).
-
-A host-scoped connection (Desktop's shared socket) seats served siblings without
-entries. Stage connects as a profile-bound client, so the entries are required for a
-multi-profile room.
+A standalone profile gateway can still serve its own profile; profiles owned by
+another gateway would need that gateway's owner to be reachable. Stage does not use
+`groups.*` room membership.
 
 ## Discussion limits
 
-The gateway owns scheduling. Set the ceilings in the root home that holds the room
-store (`~/.hermes/config.yaml`):
-
-```yaml
-hosted_rooms:
-  discussion:
-    max_rounds: 3
-    max_messages: 30
-```
-
-Both are positive integers; invalid values fall back to the defaults (3 rounds / 10
-replies) with a warning. `max_messages` must be at least the number of members you
-expect to reply in one round. The store's own member cap is 128.
-
-Restart the owning gateway after changing these values.
+The plugin sets rounds and budget in `stage/plugin-room.mjs`:
+`MAX_ROUNDS = 3` and `budgetFor(rosterSize) = max(10, rosterSize × 3)`.
+There is no gateway `hosted_rooms` setting and no six-member roster cap. A full
+round of the seated roster fits the budget.
 
 ## Roster filtering
 
@@ -87,17 +70,19 @@ failure degrades to a single-slot label rather than blocking the room.
 
 ## Room polling
 
-Stage reads `groups.state` and `groups.log` every 2 s while the room is open. It
-starts near the room's current `next_seq`, so a relaunch does not replay the whole
-history. There is no per-token stream in hosted mode.
+Stage polls the plugin room's local event log every 2 s while the room is open. It
+does not replay the whole history; the visible transcript is persisted locally.
+There is no per-token stream; the driver reads each completed turn with
+`session.resume`.
 
 ## Controls
 
-- `/stop` — `groups.stop`; asks the gateway to stop the room's live work.
-- `/continue` — `groups.continue`; grants one more budget after a bounded discussion.
-- Approvals — pending actions from `groups.state`, answered with `groups.approve`.
-- `@name` — routed through the gateway's member handles; display names are normalized
-  to profile handles before sending.
+- `/stop` — `session.interrupt` for active member sessions.
+- `/continue` — clears a bounded pause.
+- Approvals — polled per member session with `approval.pending`, answered with
+  `approval.respond`.
+- `@name` — routed by the plugin room's handles; display names are normalized to
+  profile handles before sending.
 
 ## Removed plugin-side controls
 

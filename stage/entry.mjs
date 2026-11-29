@@ -2,9 +2,9 @@
 /**
  * Hermes Stage - Bot Room.
  *
- * One authenticated gateway connection per profile. Each connection opens a Stage Room
- * session (`Hermes Stage Room …`); Stage owns one ordered room log, feeds each addressed
- * member only the new room lines, and posts one reply per member. No message_agent relay.
+ * One host-scoped gateway connection serves every profile. Stage owns one plugin
+ * room log, and drives member turns through gateway sessions (`session.create` /
+ * `prompt.submit` / `session.resume`). It does not use the gateway's groups.* room.
  *
  * Speakers are derived from `profiles.list`; `HERMES_STAGE_PROFILES` is an optional
  * allow-list, not a hardcoded roster. Names come from skin branding first, then
@@ -33,7 +33,8 @@ import { serializeRoomBubbles, restoreRoomBubbles } from './persistence.mjs';
 import { resolveStatusRefreshMs, shouldRefreshRuntime } from './status-refresh.mjs';
 import { CronWatcher, DEFAULT_WATCH_HOLD_MS } from './cron-watch.mjs';
 import { automationText, isAutomationTurn, isCronReport, cronReportText, makeAutomationBubble, makeReportBubble } from './automation.mjs';
-import { HostedRoom, buildRoomMembers } from './hosted-client.mjs';
+import { buildRoomMembers } from './hosted-client.mjs';
+import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep } from './presence.mjs';
 import { readModelConfig, resolveEnv } from './profile-config.mjs';
@@ -87,13 +88,13 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.67.2';
+const STAGE_VERSION = '0.68.0';
 
 function getGrant(home) {
-  const helper = `${ROOT}/ui-tui/dist/scripts/gateway_bootstrap.py`;
+  const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
   // Async so the Ink frame keeps repainting while a profile's ticket is minted.
   return new Promise((resolve, reject) => {
-    execFile(PY, [helper, '--start'], {
+    execFile(PY, [helper, home], {
       cwd: ROOT,
       env: { ...process.env, HERMES_HOME: home, PYTHONPATH: ROOT, HERMES_PYTHON_SRC_ROOT: ROOT },
       timeout: 90000,
@@ -3429,7 +3430,7 @@ function useHostedRoom(viewRef) {
         setStatuses(statusesNext);
 
         const members = buildRoomMembers(selected, (p) => displayName(p, skinRef.current, defaultAgentRef.current));
-        const client = new HostedRoom(raw.rpc);
+        const client = new PluginRoom(raw.rpc, members);
         clientRef.current = client;
         const { room } = await client.ensureRoom(members);
         if (cancelled) return;

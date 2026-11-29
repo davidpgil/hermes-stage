@@ -12,6 +12,26 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.68.0] - 2026-11-29
+
+### Changed
+
+- Stage now owns the hosted room in the plugin instead of using the gateway's
+  `groups.*` room. One host-scoped gateway ticket serves every profile; member
+  turns use `session.create {profile}`, `prompt.submit {profile}`, and
+  `session.resume {profile}`. The roster is therefore not capped at six and no
+  sharding is used.
+- The room driver owns the log, rounds, responder planning, and a message budget
+  that scales with the roster (`max(10, members × 3)`).
+- Approvals are polled with `approval.pending` and answered with
+  `approval.respond`; `/stop` interrupts active member sessions.
+
+### Fixed
+
+- `member.unavailable` events render as a machine row instead of silent drops.
+- The room poll cursor is separate from the append sequence, so newly appended
+  events are not skipped.
+
 ## [0.67.2] - 2026-11-29
 
 ### Fixed

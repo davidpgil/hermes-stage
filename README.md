@@ -1,57 +1,49 @@
 # Hermes Stage
 
 Hermes Stage is a terminal-based, multi-profile bot room for Hermes Agent. Running
-`hermes stage` opens one shared transcript on a **gateway-owned hosted room**: the
+`hermes stage` opens one shared transcript in a **plugin-owned hosted room**: the
 `STAGE` view shows the full room, while each profile tab is a lens over the same
 conversation.
 
-The room is durable and room-first. Stage does not create one session per profile
-per launch. It creates (or adopts) one room id, and each member's turns land on a
-hidden `Group: <room>` session in that member's own profile store.
+The room is owned by the plugin. It does not use the gateway's `groups.*` room,
+so the gateway's six-member roster cap does not apply, and there is no sharding.
+One host-scoped gateway connection serves every profile the gateway serves; the
+plugin creates a member session with `session.create {profile}`, submits turns
+with `prompt.submit {profile}`, and reads replies with `session.resume {profile}`.
+The room log, rounds, budget, presence, and approvals live in the plugin.
 
 Messages are public room messages. Address one profile with `@name`; there is no
 broadcast address.
 
 ## What it gives you
 
-- One gateway-owned room instead of one session per profile.
+- One plugin-owned room for any roster size instead of one session per profile.
 - Profile tabs that act as display lenses over the same transcript.
-- Hidden per-member room sessions (source `bot_room`, title `Group: <room>`) that
-  never appear in the session picker.
-- Durable room identity: relaunching Stage reuses the same room and member sessions.
-- Approvals surfaced as in-room cards and answered through `groups.approve`.
+- Member sessions created per profile on demand, titled `Group: <room>`, hidden
+  from the session picker.
+- Local transcript persistence across Stage restarts.
+- Approvals surfaced as in-room cards and answered with `approval.respond`.
 - Sleep/awake presence: the default profile is awake; other members start dim and
   wake on focus, mention, a member turn, or a due cron job, then sleep again after
   the cron hold when idle.
 - The profile feed: public Bot Chat speech, cron reports, and background-process /
   delegation notifications mirrored from each profile's `state.db`.
-- A focused status board for each profile, fed by `groups.state` member activity,
-  with the model and the brain's `cap n/n serial` label.
-- Local transcript persistence across Stage restarts.
-- Serial rounds and reply budgets enforced by the gateway's Discussion policy.
-- `/stop` and `/continue` through the native `groups.stop` / `groups.continue` controls.
+- A focused status board for each profile, fed by the plugin driver's member
+  activity, with the model and the brain's `cap n/n serial` label.
+- Rounds and a reply budget that scales with the seated roster.
+- `/stop` interrupts active member sessions; `/continue` clears a bounded pause.
 - Failures are surfaced as notices instead of silently swallowed.
 - A configurable roster of Hermes profiles.
 
 ## Requirements
 
-- Hermes Agent with the native hosted-room surface (`groups.create`, `groups.log`,
-  `groups.state`, `groups.send`). This install's gateway exposes it.
+- Hermes Agent whose gateway serves the profiles in the roster. Stage mints a
+  host-scoped ticket from the gateway's public attach API; no `groups.*` methods
+  are required.
+- A gateway that serves all roster profiles (the normal multiplex gateway).
 - **Node 22.5+** on `PATH` (Node 26 tested).
 - The Stage dependencies `ink`, `react`, and `string-width` installed once with npm.
-- Each non-default profile must be seatable by the owning gateway. A profile-bound
-  connection (Stage's default connection) seats its own profile plus entries in
-  `hosted_rooms.profiles`:
-
-```yaml
-hosted_rooms:
-  profiles:
-    nei: /home/<user>/.hermes/profiles/nei
-```
-
-  A host-scoped connection (Desktop's shared socket) seats served siblings without
-  entries. Stage uses a profile-bound connection, so the entries are required for
-  a multi-profile room.
+- Each non-default profile must be served by that gateway.
 
 ## Install
 
@@ -83,48 +75,36 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 
 ## Using the room
 
-- Type a message and press **Enter**. Stage sends it with `groups.send`.
-- A bare message in `STAGE` triggers the gateway's round-0 responders (everyone when
-  nobody is mentioned).
+- Type a message and press **Enter**. Stage sends it into the plugin room.
+- A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.
-- `@name` routes the message through the gateway's member handles. Display names are
-  normalized to profile handles before sending.
-- `@all` / `@everyone` are handled by the gateway.
+- `@name` routes the message through the plugin room's member handles. Display names
+  are normalized to profile handles before sending.
+- `@all` / `@everyone` are resolved by the plugin room.
 - **Tab / Shift+Tab** cycles profile lenses.
 - **Esc** returns to the `STAGE` room.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript.
-- **`/stop`** asks the gateway to stop the room's live work.
-- **`/continue`** grants one more budget after a bounded discussion.
+- **`/stop`** interrupts the room's active member sessions.
+- **`/continue`** clears a bounded pause.
 
 Approval cards use number keys, Up/Down plus Enter, or Esc to deny. Existing
 `a` / `d` shortcuts remain available.
 
 ## Polling and streaming
 
-Like Desktop's canonical group workspace, Stage polls `groups.state` and
-`groups.log` every 2 s while the room is open. Member transcripts render when their
-`message.member` event lands; tool progress is shown from `groups.state` member
-activity. The gateway does not stream token deltas to a hosted-room client, so there
-is no per-token preview.
+Stage polls the plugin room's local event log every 2 s. Member transcripts render
+when their `message.member` event lands; the plugin reads each member's completed
+turn with `session.resume` and does not stream token deltas. Tool progress is shown
+from the plugin driver's member activity.
 
 ## Discussion limits
 
-The gateway's hosted Discussion policy enforces rounds and replies. Configure it in
-the root home that holds the room store (`~/.hermes/config.yaml` beside
-`state.db`):
-
-```yaml
-hosted_rooms:
-  discussion:
-    max_rounds: 3
-    max_messages: 30
-```
-
-`max_messages` must be at least the number of members you expect to reply in one
-round. The member roster itself is bounded by the store's 128-member storage cap.
+The plugin owns the discussion policy. It runs up to three rounds and uses a
+message budget of `max(10, members × 3)`, so a full round of the seated roster fits.
+There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Documentation
 
@@ -139,7 +119,7 @@ round. The member roster itself is bounded by the store's 128-member storage cap
 
 ## Version
 
-Current release: **0.67.2**
+Current release: **0.68.0**
 
 ## License
 

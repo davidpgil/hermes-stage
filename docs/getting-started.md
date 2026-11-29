@@ -4,12 +4,12 @@ This page covers the shortest path from a clean checkout to a running room.
 
 ## Requirements
 
-- Hermes Agent with the native hosted-room surface (`groups.create`, `groups.log`,
-  `groups.state`, `groups.send`). This install's gateway exposes it.
+- Hermes Agent whose gateway serves the roster profiles. Stage mints a host-scoped
+  ticket from the public attach API; `groups.*` methods are not required.
 - **Node 22.5+** on `PATH` (Node 26 tested).
 - The Stage dependencies installed once with npm.
-- `hosted_rooms.profiles` entries for every non-default profile you want in the room
-  (see [Configuration](configuration.md)).
+- Every non-default profile must be served by the gateway (see
+  [Configuration](configuration.md)).
 
 ## Install from a local checkout
 
@@ -35,9 +35,10 @@ hermes plugins enable hermes-stage
 hermes stage
 ```
 
-Stage connects once to the default profile's gateway and creates (or adopts) one
-hosted room. Every roster profile becomes a room member; their turns land on hidden
-`Group: <room>` sessions. The roster is not hardcoded.
+Stage connects once with a host-scoped gateway ticket and owns one plugin room.
+Every roster profile becomes a room member; the driver creates member sessions with
+`session.create {profile}` and reads turns with `session.resume`. The roster is not
+hardcoded and is not capped at six.
 
 To restrict or order the roster:
 

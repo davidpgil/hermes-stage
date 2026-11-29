@@ -1,24 +1,25 @@
 # Using Stage
 
-Hermes Stage is one shared hosted room with multiple profiles. Profile tabs are
-display lenses over the same transcript, not separate private chats.
+Hermes Stage is one plugin-owned hosted room with multiple profiles. Profile tabs
+are display lenses over the same transcript, not separate private chats.
 
 ## Room model
 
 - `STAGE` shows the unfiltered room.
 - Each profile tab filters the same room log to that profile's lens.
-- A bare message in `STAGE` triggers the gateway's round-0 responders (everyone when
-  nobody is mentioned).
+- A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.
 - A bot reply containing `@name` is public and can pull that member into the next
   discussion round.
-- Member turns are hidden `Group: <room>` sessions in each profile's own store; they
-  are not visible in the session picker.
-- Relaunching Stage reuses the same room and member sessions.
+- Member turns run through `session.create {profile}` / `prompt.submit {profile}`
+  and are read with `session.resume {profile}`; the sessions are hidden from the
+  session picker.
+- Relaunching Stage restores the locally persisted transcript.
 
-The gateway owns the round/message budget. `hosted_rooms.discussion.max_rounds` and
-`max_messages` control it; configure them in the root home that holds the room store.
+The plugin owns the round and message budget: three rounds and
+`max(10, members × 3)` messages per discussion. The gateway's six-member roster cap
+does not apply, and no sharding is used.
 
 ## Controls
 
@@ -53,43 +54,41 @@ its reply/round budget.
 
 ## Approvals and recovery
 
-Approvals come from `groups.state` pending actions and are answered with
-`groups.approve`. Failed, cancelled, deferred and retryable turns surface as machine
-notices. Use `/stop` to stop the room's live work; use `groups.retry` (surfaced by the
-gateway) for a retryable attempt.
+Approvals are polled per member session with `approval.pending` and answered with
+`approval.respond`. Failed and cancelled turns surface as machine notices. Use
+`/stop` to interrupt the room's active member sessions.
 
 ## Status board
 
 The status row shows the focused member: model, tool, activity and elapsed time from
-`groups.state`. It does not stream per-token output.
+the plugin driver. It does not stream per-token output; replies arrive when the
+member turn is read via `session.resume`.
 
 ## Plugin-side layers
 
-The gateway owns the room log, rounds and approvals. Several surfaces remain
-plugin-side because the gateway contract does not carry them:
+The plugin owns the room log, rounds, approvals and member activity. The layers
+around it remain plugin-side:
 
 - **Presence** — the default profile is awake; other members start asleep and wake
   on focus, mention, a member turn, or a due cron job. A cron-woken member sleeps
   again after the hold window when idle.
 - **Profile feed** — public Bot Chat speech, cron reports, and background-process /
-  delegation notifications are read from each profile's `state.db`. Hosted
-  `Group: <room>` replies are excluded because the room log already carries them.
-- **Cron** — due jobs wake their profile; reports appear through the feed (and a
-  gateway-delivered cron post is deduplicated against the feed copy).
+  delegation notifications are read from each profile's `state.db`. Member room
+  replies are excluded because the plugin room log already carries them.
+- **Cron** — due jobs wake their profile; reports appear through the feed.
 - **Capacity** — the status board probes each profile's configured endpoint for
-  the `cap n/n serial` label. The gateway still owns admission.
+  the `cap n/n serial` label.
 - **Persistence** — the local transcript is restored on restart, filtered to the
-  profiles seated in the current room.
+  profiles in the current roster.
 
-The status board does not currently show context usage, latency or token rate:
-`groups.state` exposes member activity, not per-member session usage. Tool calls
-and diffs still stream only as `message.member` and `member_activity` frames; there
-are no token deltas.
+The status board does not currently show context usage, latency or token rate: the
+driver exposes activity, not per-member session usage. Tool calls and diffs are
+rendered from member replies and activity frames; there are no token deltas.
 
 ## Tool calls and diffs
 
 Member turns are rendered when their `message.member` event lands. Tool activity is
-shown from `groups.state` member activity (`tool`, `progress_at`). Inline streamed tool
-diffs are not delivered to a hosted-room client.
+shown from the plugin driver's member activity. Inline streamed tool diffs are not
+delivered; the driver reads the completed turn with `session.resume`.
 
 See also: [Configuration](configuration.md), [Architecture](architecture.md).
