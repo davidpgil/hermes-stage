@@ -35,6 +35,8 @@ import { CronWatcher, DEFAULT_WATCH_HOLD_MS } from './cron-watch.mjs';
 import { automationText, isAutomationTurn, isCronReport, cronReportText, makeAutomationBubble, makeReportBubble } from './automation.mjs';
 import { HostedRoom, buildRoomMembers } from './hosted-client.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
+import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep } from './presence.mjs';
+import { readModelConfig, resolveEnv } from './profile-config.mjs';
 import { wakeColdMentions } from './cold-wake.mjs';
 
 const h = React.createElement;
@@ -85,7 +87,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.67.0';
+const STAGE_VERSION = '0.67.1';
 
 function getGrant(home) {
   const helper = `${ROOT}/ui-tui/dist/scripts/gateway_bootstrap.py`;
@@ -2877,7 +2879,7 @@ function useRoom(viewRef) {
 // per-profile session and polls `groups.state` + `groups.log` every 2 s.
 
 function useHostedRoom(viewRef) {
-  const [bubbles, setBubbles] = React.useState([]);
+  const [bubbles, setBubbles] = React.useState(() => loadRoomState());
   const bubblesRef = React.useRef(bubbles);
   const setLog = React.useCallback((updater) => {
     const next = typeof updater === 'function' ? updater(bubblesRef.current) : updater;
@@ -2898,7 +2900,8 @@ function useHostedRoom(viewRef) {
   const [tools, setTools] = React.useState({});
   const [thinking, setThinking] = React.useState({});
   const [focusName, setFocusName] = React.useState('');
-  const [capacity] = React.useState({ mode: 'serial', slots: 1, ctx: 0 });
+  const [capacity, setCapacity] = React.useState({ mode: 'serial', slots: 1, ctx: 0 });
+  const gatesRef = React.useRef(new Map());
 
   const membersRef = React.useRef(new Map());
   const profilesRef = React.useRef([]);
@@ -2920,11 +2923,63 @@ function useHostedRoom(viewRef) {
   const focusNameRef = React.useRef('');
   focusNameRef.current = focusName;
   const deadRef = React.useRef(false);
+  const presenceRef = React.useRef({ awake: {}, holdUntil: {} });
+  const cronSeenRef = React.useRef(new Set());
+
+  const normCron = React.useCallback((text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 400), []);
+
+  const syncPresence = React.useCallback(() => {
+    const presence = presenceRef.current;
+    const rows = rosterRef.current;
+    setRoster((prev) => {
+      const next = prev.map((r) => ({ ...r, connected: isAwake(presence, r.profile) }));
+      rosterRef.current = next;
+      return next;
+    });
+    setStatuses((prev) => {
+      const next = { ...prev };
+      for (const row of rows) {
+        if (!isAwake(presence, row.profile)) next[row.name] = 'not-ready';
+        else if (next[row.name] === 'not-ready') next[row.name] = 'ready';
+      }
+      return next;
+    });
+  }, []);
+
+  const markAwake = React.useCallback((profile, { holdMs = 0 } = {}) => {
+    if (!profile) return;
+    wakePresence(presenceRef.current, profile, { holdMs });
+    syncPresence();
+  }, [syncPresence]);
 
   React.useEffect(() => {
     const timer = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  React.useEffect(() => {
+    const t = setTimeout(() => saveRoomState(bubblesRef.current), 250);
+    return () => clearTimeout(t);
+  }, [bubbles]);
+
+  // Hold-expiry sweep: a cron-woken member goes back to sleep once its hold
+  // elapses and it is not focused, busy, or holding an approval.
+  React.useEffect(() => {
+    const timer = setInterval(() => {
+      const locked = new Set();
+      const focused = rosterRef.current.find((r) => r.name === focusNameRef.current);
+      if (focused) locked.add(focused.profile);
+      for (const bot of botsRef.current) {
+        if (bot.primary) locked.add(bot.profile);
+        if (approvalsRef.current.some((a) => a && a.bot && a.bot.name === bot.name)) locked.add(bot.profile);
+        const st = String(statusesRef.current[bot.name] || '');
+        if (st.startsWith('streaming') || st.startsWith('waiting') || st.startsWith('queued')) locked.add(bot.profile);
+      }
+      const slept = expireSleep(presenceRef.current, { lockedProfiles: [...locked] });
+      if (slept.length) syncPresence();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [syncPresence]);
 
   React.useEffect(() => () => {
     deadRef.current = true;
@@ -2970,6 +3025,22 @@ function useHostedRoom(viewRef) {
       const payload = ev.payload || {};
       if (ev.kind === 'message.user') {
         const text = String(payload.text || '');
+        const actor = ev.actor || {};
+        const actorId = String(actor.id || '');
+        const scheduled = actor.kind === 'user'
+          && (actorId.startsWith('cron:') || actorId.startsWith('cron-notice:'));
+        if (scheduled) {
+          // A gateway-delivered cron post: a scheduler-authored message.user.
+          // Render it as a machine row with the job tag, and remember the text so
+          // the state.db feed does not mirror the same report twice.
+          const job = String(actor.display_name || actorId.replace(/^cron(-notice)?:/, ''));
+          const key = normCron(text);
+          if (!cronSeenRef.current.has(key)) {
+            cronSeenRef.current.add(key);
+            fresh.push(machineBubble(`⚙ cron · ${job} · ${text}`, ev.event_id, at));
+          }
+          continue;
+        }
         const targets = [];
         for (const match of text.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
           const handle = match[1].toLowerCase();
@@ -2981,6 +3052,12 @@ function useHostedRoom(viewRef) {
             if (m.profile.toLowerCase() === handle || m.name.split(' · ')[0].toLowerCase() === handle) {
               targets.push(m.name);
             }
+          }
+        }
+        // Only new messages wake cold members; replaying the log must not.
+        if (at > bootAtRef.current) {
+          for (const m of membersRef.current.values()) {
+            if (targets.includes(m.name)) markAwake(m.profile);
           }
         }
         fresh.push({
@@ -3002,19 +3079,29 @@ function useHostedRoom(viewRef) {
         });
         statusPatch[m.name] = 'streaming…';
         thinkPatch[m.name] = true;
-        if (at > bootAtRef.current && viewRef.current !== m.name) {
-          setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
+        if (at > bootAtRef.current) {
+          markAwake(m.profile);
+          if (viewRef.current !== m.name) {
+            setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
+          }
         }
         continue;
       }
       if (ev.kind === 'turn.started') {
         const m = memberFor(payload.member_id);
-        if (m) { statusPatch[m.name] = 'streaming…'; thinkPatch[m.name] = true; }
+        if (m) {
+          statusPatch[m.name] = 'streaming…';
+          thinkPatch[m.name] = true;
+          if (at > bootAtRef.current) markAwake(m.profile);
+        }
         continue;
       }
       if (ev.kind === 'turn.settled') {
         const m = memberFor(payload.member_id);
-        if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; }
+        if (m) {
+          statusPatch[m.name] = payload.status === 'queued' ? 'queued…' : 'ready';
+          thinkPatch[m.name] = false;
+        }
         continue;
       }
       if (ev.kind === 'turn.failed') {
@@ -3047,14 +3134,20 @@ function useHostedRoom(viewRef) {
         fresh.push(machineBubble('⏹ stop requested', ev.event_id, at));
       }
     }
-    if (fresh.length) setLog((prev) => [...prev, ...fresh]);
+    if (fresh.length) {
+      setLog((prev) => {
+        const ids = new Set(prev.map((b) => b.id));
+        const add = fresh.filter((b) => !ids.has(b.id));
+        return add.length ? [...prev, ...add] : prev;
+      });
+    }
     if (Object.keys(statusPatch).length) {
       setStatuses((prev) => ({ ...prev, ...statusPatch }));
     }
     if (Object.keys(thinkPatch).length) {
       setThinking((prev) => ({ ...prev, ...thinkPatch }));
     }
-  }, [memberFor, machineBubble, mentionsAny, setLog, viewRef]);
+  }, [memberFor, machineBubble, mentionsAny, setLog, viewRef, markAwake, normCron]);
 
   const applyState = React.useCallback((state) => {
     if (!state || !state.driver_status) return;
@@ -3067,13 +3160,24 @@ function useHostedRoom(viewRef) {
     for (const row of activity) {
       const m = memberFor(row.member_id);
       if (!m) continue;
-      nextStatuses[m.name] = 'streaming…';
-      nextThinking[m.name] = true;
+      const rowStatus = String(row.status || 'running');
+      if (rowStatus === 'queued') {
+        nextStatuses[m.name] = 'queued…';
+        nextThinking[m.name] = false;
+      } else if (rowStatus === 'stopping') {
+        nextStatuses[m.name] = 'stopping…';
+        nextThinking[m.name] = false;
+      } else {
+        nextStatuses[m.name] = 'streaming…';
+        nextThinking[m.name] = true;
+      }
+      markAwake(m.profile);
       if (row.tool) nextTools[m.name] = { name: row.tool, started_at: (row.progress_at || Date.now() / 1000) * 1000 };
       nextMetrics[m.name] = { startedAt: (row.started_at || Date.now() / 1000) * 1000, chars: 0, tps: 0 };
     }
     for (const b of botsRef.current) {
-      if (!nextStatuses[b.name]) nextStatuses[b.name] = 'ready';
+      if (nextStatuses[b.name]) continue;
+      nextStatuses[b.name] = isAwake(presenceRef.current, b.profile) ? 'ready' : 'not-ready';
     }
     setStatuses(nextStatuses);
     setThinking(nextThinking);
@@ -3084,6 +3188,7 @@ function useHostedRoom(viewRef) {
     const cards = actions.filter((a) => a && a.kind === 'approval' && a.request_id).map((a) => {
       const m = memberFor(a.member_id);
       const info = a.approval || {};
+      if (m) markAwake(m.profile);
       return {
         request_id: a.request_id,
         bot: { name: m ? m.name : String(a.member_id || 'member') },
@@ -3094,7 +3199,60 @@ function useHostedRoom(viewRef) {
       };
     });
     setApprovals(cards);
-  }, [memberFor]);
+  }, [memberFor, markAwake]);
+
+  const rosterKey = roster.map((r) => r.profile).join('|');
+
+  const addFeedBubble = React.useCallback((bubble) => {
+    setLog((prev) => (prev.some((b) => b.id === bubble.id) ? prev : [...prev, bubble]));
+  }, [setLog]);
+
+  const markFeedUnread = React.useCallback((name) => {
+    if (!name || viewRef.current === name) return;
+    setUnread((prev) => ({ ...prev, [name]: (prev[name] || 0) + 1 }));
+  }, [viewRef, setUnread]);
+
+  // Restore the profile-side layers the hosted room does not carry: public Bot
+  // Chat speech, cron reports, and background-process / delegation notifications.
+  React.useEffect(() => {
+    if (!rosterKey) return;
+    const feed = startProfileFeed({
+      roster,
+      addBubble: addFeedBubble,
+      markUnread: markFeedUnread,
+      onError: (profile, err) => setNotice(`${profile}: profile feed — ${err.message}`),
+      statePath: PROFILE_FEED_STATE_PATH,
+      intervalMs: PROFILE_FEED_MS,
+      shouldAdd: (bubble) => {
+        if (!bubble.tag || !bubble.tag.startsWith('⚙ cron')) return true;
+        const key = normCron(bubble.text);
+        if (cronSeenRef.current.has(key)) return false;
+        cronSeenRef.current.add(key);
+        const row = rosterRef.current.find((r) => r.name === bubble.speaker);
+        if (row) markAwake(row.profile);
+        return true;
+      },
+    });
+    return () => feed.stop();
+  }, [rosterKey, addFeedBubble, markFeedUnread, setNotice, markAwake, normCron]);
+
+  // Due cron jobs wake their profile for the old hold window, then it sleeps again.
+  React.useEffect(() => {
+    if (!rosterKey) return;
+    const profiles = rosterRef.current
+      .filter((r) => !r.isDefault && r.home)
+      .map((r) => ({ name: r.profile, home: r.home }));
+    if (!profiles.length) return;
+    const watcher = new CronWatcher({
+      profiles,
+      onWake: async (profile) => {
+        markAwake(profile.name, { holdMs: DEFAULT_WATCH_HOLD_MS });
+      },
+      onError: (err) => setNotice(`cron watch: ${err.message}`),
+    });
+    watcher.start();
+    return () => watcher.stop();
+  }, [rosterKey, markAwake, setNotice]);
 
   const normalizeMentions = React.useCallback((text) => {
     let body = String(text);
@@ -3174,10 +3332,13 @@ function useHostedRoom(viewRef) {
     });
   }, []);
 
-  const setFocus = React.useCallback((name, announce = false) => {
+  const setFocus = React.useCallback((name, wake = false) => {
     setFocusName(name);
-    if (announce) setNotice(`focus: ${name}`);
-  }, []);
+    if (!wake) return;
+    const row = rosterRef.current.find((r) => r.name === name || r.profile === name);
+    if (row) markAwake(row.profile);
+    setNotice(`focus: ${name}`);
+  }, [markAwake]);
 
   const cycleFocus = React.useCallback((direction = 1) => {
     const names = rosterRef.current.map((r) => r.name);
@@ -3210,6 +3371,7 @@ function useHostedRoom(viewRef) {
         const profs = await raw.rpc('profiles.list', { include_sessions: false });
         const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
         profilesRef.current = rows;
+        const modelConfigs = new Map(rows.map((p) => [p.name, readModelConfig(p.path)]));
 
         let selected = PROFILE_FILTER ? rows.filter((p) => PROFILE_FILTER.has(p.name)) : rows;
         const defaultRow = rows.find((p) => p.is_default);
@@ -3230,8 +3392,8 @@ function useHostedRoom(viewRef) {
           name: displayName(p, skinRef.current, defaultAgentRef.current),
           isDefault: !!p.is_default,
           icon: profileIcon(p, skinRef.current),
-          connected: true,
-          model: p.model || '',
+          connected: !!p.is_default,
+          model: p.model || (modelConfigs.get(p.name)?.default || ''),
           home: p.path || '',
         }));
         rosterRef.current = rosterEntries;
@@ -3255,7 +3417,7 @@ function useHostedRoom(viewRef) {
         const statusesNext = {};
         for (const bot of botEntries) {
           runtimesNext[bot.name] = { model: bot.modelHint };
-          statusesNext[bot.name] = 'ready';
+          statusesNext[bot.name] = bot.primary ? 'ready' : 'not-ready';
         }
         setRuntimes(runtimesNext);
         setStatuses(statusesNext);
@@ -3285,26 +3447,87 @@ function useHostedRoom(viewRef) {
 
         // Roster/bots follow the room's frozen member order, not the profiles list.
         const ordered = roomMembers.map((m) => memberMap.get(m.member_id)).filter(Boolean);
-        const roomRoster = ordered.map((m) => ({
-          profile: m.profile,
-          name: m.name,
-          isDefault: m.profile === defaultRow?.name,
-          icon: m.icon,
-          connected: true,
-          model: (profilesRef.current.find((p) => p.name === m.profile) || {}).model || '',
-          home: (profilesRef.current.find((p) => p.name === m.profile) || {}).path || '',
-        }));
+        const roomRoster = ordered.map((m) => {
+          const cfg = modelConfigs.get(m.profile);
+          const profileRow = profilesRef.current.find((p) => p.name === m.profile) || {};
+          return {
+            profile: m.profile,
+            name: m.name,
+            isDefault: m.profile === defaultRow?.name,
+            icon: m.icon,
+            connected: m.profile === defaultRow?.name,
+            model: profileRow.model || (cfg?.default || ''),
+            home: profileRow.path || '',
+          };
+        });
+        const presence = initialPresence(roomRoster);
+        presenceRef.current = presence;
+        for (const row of roomRoster) row.connected = isAwake(presence, row.profile);
         rosterRef.current = roomRoster;
         setRoster(roomRoster);
-        const roomBots = roomRoster.map((r) => ({
-          name: r.name, profile: r.profile,
-          color: palette.label, borderColor: palette.bubbleBorder || palette.border,
-          icon: r.icon, primary: r.isDefault, modelHint: r.model,
-          endpoint: '', offline: false, placeholder: false,
-        }));
+        const presenceStatuses = {};
+        for (const row of roomRoster) {
+          presenceStatuses[row.name] = isAwake(presence, row.profile) ? 'ready' : 'not-ready';
+        }
+        setStatuses(presenceStatuses);
+        const roomBots = roomRoster.map((r) => {
+          const cfg = modelConfigs.get(r.profile);
+          return {
+            name: r.name, profile: r.profile,
+            color: palette.label, borderColor: palette.bubbleBorder || palette.border,
+            icon: r.icon, primary: r.isDefault, modelHint: r.model,
+            endpoint: cfg?.base_url ? normalizeEndpoint(cfg.base_url) : '',
+            offline: false, placeholder: false,
+          };
+        });
         botsRef.current = roomBots;
+        const runtimeNext = {};
+        for (const b of roomBots) runtimeNext[b.name] = { model: b.modelHint };
+        setRuntimes(runtimeNext);
         setFocusName(roomBots.find((b) => b.primary)?.name || roomBots[0]?.name || '');
         setOnline(true);
+
+        // Persisted transcript is local; drop bubbles from profiles that are not
+        // seated in this room so an older room's speakers never leak into it.
+        const seatedNames = new Set(roomRoster.map((r) => r.name));
+        setLog((prev) => {
+          const kept = prev.filter((b) =>
+            b && (b.speaker === 'You' || b.speaker === '' || seatedNames.has(b.speaker)));
+          return kept.length === prev.length ? prev : kept;
+        });
+
+        // Capacity display: probe each distinct profile endpoint. The gateway owns
+        // admission; this is the status-board cap/serial label, not a send gate.
+        (async () => {
+          const endpoints = new Map();
+          for (const bot of roomBots) {
+            if (!bot.endpoint) continue;
+            const cfg = modelConfigs.get(bot.profile);
+            endpoints.set(bot.endpoint, resolveEnv(cfg?.key_env));
+          }
+          if (!endpoints.size) return;
+          const gates = new Map();
+          let minSlots = Infinity;
+          let maxCtx = 0;
+          for (const [endpoint, key] of endpoints) {
+            try {
+              const cap = await probeCapacity(endpoint, key);
+              gates.set(endpoint, makeGate(cap.slots));
+              minSlots = Math.min(minSlots, cap.slots);
+              maxCtx = Math.max(maxCtx, cap.ctx || 0);
+            } catch {
+              gates.set(endpoint, makeGate(1));
+              minSlots = Math.min(minSlots, 1);
+            }
+          }
+          if (cancelled) return;
+          gatesRef.current = gates;
+          setCapacity({
+            mode: roomMode(gates),
+            slots: Number.isFinite(minSlots) ? minSlots : 1,
+            ctx: maxCtx,
+          });
+        })();
 
         client.seq = Math.max(0, (room.next_seq || 1) - 300);
         const poll = async () => {
@@ -3339,7 +3562,7 @@ function useHostedRoom(viewRef) {
     bubbles, statuses, notice, setNotice, tick, online, submit, approvals, respond,
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     bots: botsRef.current, tools, thinking, unread, clearUnread,
-    queues: {}, pending: {}, gates: new Map(), capacity,
+    queues: {}, pending: {}, gates: gatesRef.current, capacity,
   };
 }
 

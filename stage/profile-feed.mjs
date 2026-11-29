@@ -2,8 +2,13 @@
  * Public profile speech feed for Hermes Stage.
  *
  * Stage already owns the shared room transcript. This module makes each
- * profile's public Bot Chat speech and cron notification text visible in that
- * room without importing tool calls, reasoning, or private session machinery.
+ * profile's public Bot Chat speech, cron reports, and background-process /
+ * delegation notifications visible in that room without importing tool calls,
+ * reasoning, or private session machinery.
+ *
+ * In hosted-room mode a member's turn lands in a hidden `Group: <room>` session;
+ * that reply is already in the gateway room log, so bot_room assistant rows are
+ * excluded here and only their notification rows are mirrored.
  *
  * It reads profile state.db files directly with node:sqlite. No gateway or
  * core changes are involved.
@@ -23,17 +28,55 @@ const CRON_JOB_NAME = /^\[Cronjob\s+"?([^"\]]*?)"?\s+output\s+—/;
 
 const PUBLIC_FEED_FILTER = `
   s.title NOT LIKE 'Hermes Stage Room%'
-  AND (s.title = 'Bot Chat' OR s.source = 'cron')
+  AND (s.title = 'Bot Chat' OR s.source = 'cron' OR s.source = 'bot_room')
   AND m.role IN ('assistant', 'user')
   AND (m.display_kind IS NULL OR m.display_kind NOT IN ('hidden', 'failed_turn'))
   AND m.content IS NOT NULL AND TRIM(m.content) <> ''
   AND NOT (m.role = 'assistant' AND TRIM(m.content) = '(pass)')
   AND (
-    (m.role = 'assistant' AND (m.display_kind IS NULL OR m.display_kind <> 'internal_notification'))
-    OR (m.role = 'user' AND m.display_kind = 'internal_notification'
-        AND SUBSTR(m.content, 1, 8) = '[Cronjob')
+    -- Public speech: Bot Chat and cron-session replies. A hosted room's hidden
+    -- Group session replies are already in the room log, so they are excluded.
+    (m.role = 'assistant' AND s.source <> 'bot_room'
+      AND (m.display_kind IS NULL OR m.display_kind <> 'internal_notification'))
+    -- Cron reports and ambient automation notifications (background process /
+    -- delegation completions), which the gateway room log does not carry.
+    OR (m.role = 'user' AND (
+        (m.display_kind = 'internal_notification' AND SUBSTR(m.content, 1, 8) = '[Cronjob')
+        OR m.display_kind IN ('process_complete', 'async_delegation_complete')
+    ))
   )
 `;
+
+export const AUTOMATION_KINDS = new Set(['process_complete', 'async_delegation_complete']);
+
+/** Classify one feed row: 'speech' | 'cron' | 'automation' | null. */
+export function feedKind(row) {
+  if (!row) return null;
+  if (row.role === 'assistant') return 'speech';
+  if (row.role !== 'user') return null;
+  if (row.display_kind === 'internal_notification'
+      && String(row.content || '').trim().startsWith('[Cronjob')) return 'cron';
+  if (AUTOMATION_KINDS.has(row.display_kind)) return 'automation';
+  return null;
+}
+
+/** A short, single-machine-row description for an automation notification. */
+export function automationDisplayText(row) {
+  let meta = null;
+  try {
+    meta = row && row.display_metadata ? JSON.parse(row.display_metadata) : null;
+  } catch {
+    meta = null;
+  }
+  if (meta && typeof meta.display_text === 'string' && meta.display_text.trim()) {
+    return meta.display_text.trim();
+  }
+  const body = String((row && row.content) || '')
+    .replace(/^\[IMPORTANT:\s*([\s\S]*?)\]\s*/, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return body;
+}
 
 export function cleanCronNotification(text) {
   return String(text || '').replace(CRON_PREFIX, '').trim();
@@ -105,7 +148,7 @@ export function speechRows(dbPath, cursor = { ts: 0, id: 0 }) {
   try {
     db.exec('PRAGMA busy_timeout = 5000');
     return db.prepare(`
-      SELECT m.id, m.session_id, m.role, m.display_kind, m.content, m.timestamp,
+      SELECT m.id, m.session_id, m.role, m.display_kind, m.content, m.display_metadata, m.timestamp,
              s.title, s.source
       FROM messages AS m
       JOIN sessions AS s ON s.id = m.session_id
@@ -150,6 +193,7 @@ export function startProfileFeed({
   onError,
   statePath,
   intervalMs = DEFAULT_FEED_MS,
+  shouldAdd = null,
 }) {
   const state = loadFeedState(statePath);
   const cursors = state.cursors && typeof state.cursors === 'object' ? state.cursors : {};
@@ -188,25 +232,42 @@ export function startProfileFeed({
         continue;
       }
       for (const message of rows) {
-        // A cron row is a report the job delivered, so it renders as content
-        // (normal text) with a dim tag naming the job — not as a machine note.
-        const isReport = message.role === 'user';
-        const rawText = String(message.content || '').trim();
-        if (message.role === 'assistant' && rawText === '(pass)') continue;
-        const text = isReport ? cleanCronNotification(rawText) : rawText;
-        if (!text) continue;
-        const id = `feed:${profile}:${message.id}`;
-        const at = Number(message.timestamp || 0) * 1000;
-        addBubble(makeFeedBubble({
-          speaker: row.name,
-          icon: row.icon,
-          text,
-          machine: false,
-          tag: isReport ? `⚙ cron · ${cronJobNameFromText(rawText) || 'scheduled'}` : null,
-          at,
-          id,
-        }));
-        markUnread?.(row.name);
+        const kind = feedKind(message);
+        if (kind) {
+          const rawText = String(message.content || '').trim();
+          let text = '';
+          let machine = false;
+          let tag = null;
+          if (kind === 'cron') {
+            // A cron row is a report the job delivered: real content with a dim
+            // tag naming the job, not a machine note.
+            text = cleanCronNotification(rawText);
+            tag = `⚙ cron · ${cronJobNameFromText(rawText) || 'scheduled'}`;
+          } else if (kind === 'automation') {
+            // Background-process / delegation completion: ambient machine chatter.
+            text = automationDisplayText(message);
+            machine = true;
+          } else {
+            if (rawText === '(pass)') text = '';
+            else text = rawText;
+          }
+          if (text) {
+            const bubble = makeFeedBubble({
+              speaker: row.name,
+              icon: row.icon,
+              text,
+              machine,
+              tag,
+              at: Number(message.timestamp || 0) * 1000,
+              id: `feed:${profile}:${message.id}`,
+            });
+            const add = shouldAdd ? shouldAdd(bubble) : true;
+            if (add) {
+              addBubble(bubble);
+              markUnread?.(row.name);
+            }
+          }
+        }
         cursors[profile] = { ts: Number(message.timestamp || 0), id: Number(message.id || 0) };
       }
     }

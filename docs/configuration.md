@@ -72,6 +72,19 @@ colors:
   bubble_border: "#2c6cf2"
 ```
 
+## Profile model and capacity
+
+`profiles.list` returns an empty `model` for non-default profiles, and the hosted
+room exposes no per-member session runtime. Stage therefore reads each profile's
+`config.yaml` `model:` block for:
+
+- the model shown on the status board;
+- the `base_url` probed for the brain's `cap n/n serial` label;
+- the `key_env` resolved from the process or the root `~/.hermes/.env`.
+
+The probe is display-only: the gateway's Discussion policy owns admission. A probe
+failure degrades to a single-slot label rather than blocking the room.
+
 ## Room polling
 
 Stage reads `groups.state` and `groups.log` every 2 s while the room is open. It

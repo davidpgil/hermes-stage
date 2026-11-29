@@ -20,7 +20,14 @@ broadcast address.
   never appear in the session picker.
 - Durable room identity: relaunching Stage reuses the same room and member sessions.
 - Approvals surfaced as in-room cards and answered through `groups.approve`.
-- A focused status board for each profile, fed by `groups.state` member activity.
+- Sleep/awake presence: the default profile is awake; other members start dim and
+  wake on focus, mention, a member turn, or a due cron job, then sleep again after
+  the cron hold when idle.
+- The profile feed: public Bot Chat speech, cron reports, and background-process /
+  delegation notifications mirrored from each profile's `state.db`.
+- A focused status board for each profile, fed by `groups.state` member activity,
+  with the model and the brain's `cap n/n serial` label.
+- Local transcript persistence across Stage restarts.
 - Serial rounds and reply budgets enforced by the gateway's Discussion policy.
 - `/stop` and `/continue` through the native `groups.stop` / `groups.continue` controls.
 - Failures are surfaced as notices instead of silently swallowed.
@@ -132,7 +139,7 @@ round. The member roster itself is bounded by the store's 128-member storage cap
 
 ## Version
 
-Current release: **0.67.0**
+Current release: **0.67.1**
 
 ## License
 

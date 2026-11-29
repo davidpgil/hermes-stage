@@ -63,11 +63,28 @@ gateway) for a retryable attempt.
 The status row shows the focused member: model, tool, activity and elapsed time from
 `groups.state`. It does not stream per-token output.
 
-## Not in hosted mode
+## Plugin-side layers
 
-The previous session-per-profile design's cron watcher, profile speech feed,
-capacity gates, per-profile reconnect, and local transcript persistence are not used.
-Cron output is not mirrored into the hosted room.
+The gateway owns the room log, rounds and approvals. Several surfaces remain
+plugin-side because the gateway contract does not carry them:
+
+- **Presence** — the default profile is awake; other members start asleep and wake
+  on focus, mention, a member turn, or a due cron job. A cron-woken member sleeps
+  again after the hold window when idle.
+- **Profile feed** — public Bot Chat speech, cron reports, and background-process /
+  delegation notifications are read from each profile's `state.db`. Hosted
+  `Group: <room>` replies are excluded because the room log already carries them.
+- **Cron** — due jobs wake their profile; reports appear through the feed (and a
+  gateway-delivered cron post is deduplicated against the feed copy).
+- **Capacity** — the status board probes each profile's configured endpoint for
+  the `cap n/n serial` label. The gateway still owns admission.
+- **Persistence** — the local transcript is restored on restart, filtered to the
+  profiles seated in the current room.
+
+The status board does not currently show context usage, latency or token rate:
+`groups.state` exposes member activity, not per-member session usage. Tool calls
+and diffs still stream only as `message.member` and `member_activity` frames; there
+are no token deltas.
 
 ## Tool calls and diffs
 

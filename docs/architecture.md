@@ -66,8 +66,11 @@ full-width centred row with no frame or speaker label.
 - The room member roster must be seatable by the owning gateway. In a profile-bound
   connection that means `hosted_rooms.profiles` entries; a host-scoped connection
   (Desktop) seats served siblings without entries.
-- Cron jobs and the public profile speech feed are not mirrored into this hosted
-  room; those were plugin-side features of the previous session-per-profile design.
+- Cron jobs, public profile speech, and background-process / delegation
+  notifications are mirrored plugin-side from each profile's `state.db`; they do
+  not live in the gateway log.
+- The gateway does not expose per-member session usage through `groups.state`, so
+  the status board shows context, latency and token rate as unavailable.
 - The store's storage cap is 128 members; the Discussion policy no longer enforces
   the old 6-member ceiling.
 

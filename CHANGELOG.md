@@ -12,6 +12,34 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.67.1] - 2026-11-29
+
+### Added
+
+- A plugin-side presence layer for the hosted room. The default profile is awake;
+  every other member starts asleep (`not-ready`, dim tab). Focus, a mention, a
+  member turn, or a due cron job wakes it, and a cron wake falls back asleep after
+  the hold window once the member is idle.
+- The profile feed is back on the hosted path: public Bot Chat speech, cron
+  reports, and background-process / delegation notifications are mirrored into
+  the Stage room from each profile's `state.db`. Hosted `Group: <room>` replies are
+  excluded because the room log already carries them.
+- Gateway-delivered cron posts (`message.user` with a `cron:` / `cron-notice:`
+  actor) render as machine rows with a `⚙ cron · <job>` tag, deduplicated against
+  the state.db feed copy.
+- The status board resolves each non-default profile's model from its
+  `config.yaml` model block, and probes its endpoint for the `cap n/n serial`
+  label.
+- Local room-transcript persistence is restored; restored bubbles from profiles
+  that are not seated in the current room are dropped.
+
+### Changed
+
+- `groups.state` member activity now distinguishes `queued…` from `streaming…`,
+  and a pending approval keeps its member awake.
+- Docs no longer claim that cron and public profile speech are unmirrored; the
+  hosted room plus plugin-side layers now carry them.
+
 ## [0.67.0] - 2026-11-14
 
 ### Changed
