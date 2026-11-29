@@ -12,6 +12,14 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.67.2] - 2026-11-29
+
+### Fixed
+
+- `member.unavailable` events now render as a machine row. Room preparation
+  failures (for example, an over-large roster rejected by the gateway) were
+  previously dropped silently, so a send could look unanswered.
+
 ## [0.67.1] - 2026-11-29
 
 ### Added

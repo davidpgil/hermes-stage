@@ -34,7 +34,9 @@ Stage sends user text with `groups.send` and polls the room log after the last e
 it rendered. A changed `authority_epoch` means the room state moved and the log is
 read again. Approval requests and retry actions come from `groups.state`
 `pending_actions`. Reads and writes surface failures as notices; Stage does not
-silently retry a send.
+silently retry a send. A room preparation failure is a gateway `member.unavailable`
+event and renders as a machine notice, so an unanswerable send is visible instead
+of looking like silence.
 
 ## Rendering model
 

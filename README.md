@@ -139,7 +139,7 @@ round. The member roster itself is bounded by the store's 128-member storage cap
 
 ## Version
 
-Current release: **0.67.1**
+Current release: **0.67.2**
 
 ## License
 

@@ -87,7 +87,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.67.1';
+const STAGE_VERSION = '0.67.2';
 
 function getGrant(home) {
   const helper = `${ROOT}/ui-tui/dist/scripts/gateway_bootstrap.py`;
@@ -3128,6 +3128,12 @@ function useHostedRoom(viewRef) {
           boundedRef.current = payload.discussion_event_id || null;
           fresh.push(machineBubble(`⏸ room paused after ${payload.reason_code || 'the reply budget'} — /continue to resume`, ev.event_id, at));
         }
+        continue;
+      }
+      if (ev.kind === 'member.unavailable') {
+        const detail = payload.error || 'members could not be woken';
+        const code = payload.reason_code ? ` (${payload.reason_code})` : '';
+        fresh.push(machineBubble(`⚠ ${detail}${code}`, ev.event_id, at));
         continue;
       }
       if (ev.kind === 'room.stop_requested') {
