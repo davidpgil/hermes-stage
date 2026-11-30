@@ -33,7 +33,8 @@ log still stores the reply body.
 - The profile feed: public Bot Chat speech, cron reports, and background-process /
   delegation notifications mirrored from each profile's `state.db`.
 - A focused status board for each profile, fed by the plugin driver's member
-  activity, with the model and the brain's `cap n/n serial` label.
+  activity, with the model and the brain's `cap n/n serial` label from a
+  profile-scoped broker (no credential enters Stage).
 - Rounds and a reply budget that scales with the seated roster.
 - `/stop` interrupts active member sessions; `/continue` clears a bounded pause.
 - Failures are surfaced as notices instead of silently swallowed.

@@ -3562,8 +3562,12 @@ function useHostedRoom(viewRef) {
             ctx: maxCtx,
           });
           if (modelUpdates.size) {
-            setRoster((prev) => prev.map((r) =>
-              modelUpdates.has(r.profile) ? { ...r, model: modelUpdates.get(r.profile) } : r));
+            setRoster((prev) => {
+              const next = prev.map((r) =>
+                modelUpdates.has(r.profile) ? { ...r, model: modelUpdates.get(r.profile) } : r);
+              rosterRef.current = next;
+              return next;
+            });
             setRuntimes((prev) => {
               const next = { ...prev };
               for (const bot of roomBots) next[bot.name] = { model: bot.modelHint };

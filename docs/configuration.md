@@ -76,7 +76,8 @@ The broker runs inside one profile's own home. It reads only that profile's
 top-level `model:` block, resolves that profile's own `key_env` from that profile's
 `.env`, probes only that profile's endpoint, and returns only `{slots, ctx, model,
 base_url}`. Stage never receives a credential. A remote endpoint without a profile
-credential is not probed; a local endpoint may be probed unauthenticated.
+credential is not probed; a local endpoint may be probed unauthenticated. The status
+board updates non-default model labels from the broker after startup.
 
 The probe is display-only: the gateway's Discussion policy owns admission. A probe
 failure degrades to a single-slot label rather than blocking the room.
