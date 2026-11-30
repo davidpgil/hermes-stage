@@ -17,7 +17,6 @@ fi
 # denylist so the public hook itself stays neutral.
 private_re='(/home/[A-Za-z0-9._-]+/|/Users/[A-Za-z0-9._-]+/|192\.168\.[0-9]+\.[0-9]+|10\.10\.10\.[0-9]+|GITHUB_TOKEN|ghp_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|BEGIN (RSA|OPENSSH|EC|DSA) PRIVATE KEY)'
 profile_count_re='([0-9]+[[:space:]]+profiles?|profiles?[[:space:]]*:[[:space:]]*[0-9]+)'
-workspace_re='(workspace[[:space:]]*GOAL|GOAL\.md|workspace/hermes-stage|check-goal-sync)'
 local_denylist="$ROOT/.private-sanitize.txt"
 local_names=()
 if [ -f "$local_denylist" ]; then
@@ -39,13 +38,9 @@ for path in "${staged[@]}"; do
     note "sanitization ERROR: fixed profile count found in $path"
     fail=1
   fi
-  if printf '%s\n' "$content" | grep -nEi "$workspace_re"; then
-    note "public-surface ERROR: private workspace-design marker found in $path"
-    fail=1
-  fi
   for name in "${local_names[@]}"; do
     if printf '%s\n' "$content" | grep -Fwq -- "$name"; then
-      note "sanitization ERROR: local example '$name' found in $path"
+      note "sanitization ERROR: local example or private marker found in $path"
       fail=1
     fi
   done
@@ -177,12 +172,15 @@ if [ -n "$previous_plugin_version" ] && [ "$plugin_version" != "$previous_plugin
   fi
 fi
 
-# Code changes must keep the workspace GOAL.md (the design source of truth) at
-# least as new as the code they touch. Public clones have no workspace tree, so
-# the guard is local-only.
+# Code changes must keep the private design source at least as new as the code
+# they touch. Public clones have no private design tree, so the guard is local-only:
+# set HERMES_STAGE_GOAL_SYNC, or put its path in the ignored .private-goal-sync file.
 if printf '%s\n' "${staged[@]}" | grep -qE '^stage/[^/]+\.mjs$'; then
-  goal_sync="${HERMES_STAGE_GOAL_SYNC:-$HOME/.hermes/workspace/hermes-stage/scripts/check-goal-sync.sh}"
-  if [ -x "$goal_sync" ]; then
+  goal_sync="${HERMES_STAGE_GOAL_SYNC:-}"
+  if [ -z "$goal_sync" ] && [ -f "$ROOT/.private-goal-sync" ]; then
+    goal_sync="$(cat "$ROOT/.private-goal-sync")"
+  fi
+  if [ -n "$goal_sync" ] && [ -x "$goal_sync" ]; then
     if ! STAGE_CODE_DIR="$ROOT/stage" "$goal_sync"; then
       fail=1
     fi

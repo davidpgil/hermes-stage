@@ -12,7 +12,6 @@ set -euo pipefail
 
 private_re='(/home/[A-Za-z0-9._-]+/|/Users/[A-Za-z0-9._-]+/|192\.168\.[0-9]+\.[0-9]+|10\.10\.10\.[0-9]+|GITHUB_TOKEN|ghp_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|BEGIN (RSA|OPENSSH|EC|DSA) PRIVATE KEY)'
 profile_count_re='([0-9]+[[:space:]]+profiles?|profiles?[[:space:]]*:[[:space:]]*[0-9]+)'
-workspace_re='(workspace[[:space:]]*GOAL|GOAL\.md|workspace/hermes-stage|check-goal-sync)'
 local_denylist="$(git rev-parse --show-toplevel)/.private-sanitize.txt"
 local_names=()
 if [ -f "$local_denylist" ]; then
@@ -43,13 +42,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       printf 'push refused: fixed profile count found in %s (%s)\n' "$path" "${remote_ref#refs/heads/}" >&2
       fail=1
     fi
-    if printf '%s\n' "$content" | grep -nEi "$workspace_re"; then
-      printf 'push refused: private workspace-design marker found in %s (%s)\n' "$path" "${remote_ref#refs/heads/}" >&2
-      fail=1
-    fi
     for name in "${local_names[@]}"; do
       if printf '%s\n' "$content" | grep -Fwq -- "$name"; then
-        printf 'push refused: local example %s found in %s (%s)\n' "$name" "$path" "${remote_ref#refs/heads/}" >&2
+        printf 'push refused: local example or private marker found in %s (%s)\n' "$path" "${remote_ref#refs/heads/}" >&2
         fail=1
       fi
     done

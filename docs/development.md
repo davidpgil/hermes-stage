@@ -88,7 +88,7 @@ scripts/install-hooks.sh
 The hooks enforce:
 
 - no private paths, credentials, fixed profile counts, local example names, or
-  private workspace-design notes in staged content;
+  private design-note markers in staged content;
 - the commit-message hook applies the same public-surface gate to commit messages;
 - local project/crew and topology names come from an optional ignored
   `.private-sanitize.txt` denylist, so those names are not published in the hook
