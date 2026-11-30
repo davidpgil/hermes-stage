@@ -121,6 +121,11 @@ if notes:
 PY
 )"
 
+if ! scripts/pr-text-gate.sh "catalog PR body" <<<"$BODY"; then
+  echo "Catalog PR body failed the public-surface gate." >&2
+  exit 1
+fi
+
 if [ -n "$EXISTING_URL" ]; then
   gh pr edit "$EXISTING_URL" --body "$BODY" >/dev/null
   echo "$EXISTING_URL"

@@ -28,7 +28,7 @@ fi
 
 for path in "${staged[@]}"; do
   case "$path" in
-    .githooks/*) continue ;;
+    .githooks/*|scripts/pr-text-gate.sh) continue ;;
   esac
   content="$(git show ":$path" 2>/dev/null || true)"
   if printf '%s\n' "$content" | grep -nEI "$private_re"; then

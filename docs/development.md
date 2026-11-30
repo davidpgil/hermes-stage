@@ -21,7 +21,8 @@ stage/automation.mjs   Automation-event classification, cron-report split, dim-n
 stage/persistence.mjs  Transcript persistence and interrupted-turn marking
 stage/status-refresh.mjs  Idle status-refresh policy
 stage/package.json     JavaScript package metadata
-scripts/               Installation, reset, and hook helpers
+scripts/               Installation, reset, hook, and PR-text helpers
+scripts/pr-text-gate.sh Public-surface check for PR body/comment text
 .githooks/pre-commit   Tracked sanitization/docs gate
 .githooks/commit-msg   Refuses private markers in commit messages
 .githooks/pre-push     Refuses pushing tests or private markers
@@ -102,6 +103,22 @@ The hooks enforce:
 
 Do not use `--no-verify` to bypass a violation you introduced. Fix the flagged file
 and stage the documentation update.
+
+## PR text gate
+
+Git hooks cover repository content and commit messages, not GitHub PR bodies or
+comments. Before posting text manually, run:
+
+```sh
+scripts/pr-text-gate.sh "PR comment" body.md
+# or
+scripts/pr-text-gate.sh "PR comment" < body.md
+```
+
+The gate checks private paths/credentials, fixed profile counts, and local/private
+markers from the ignored denylist. It prints only a generic diagnostic, not the
+matched line, so a secret is not echoed. `scripts/hermes-catalog-pr.sh` applies the
+gate to its generated catalog body before editing or creating a PR.
 
 ## Hermes catalog release
 

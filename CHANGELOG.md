@@ -35,6 +35,9 @@ All notable changes to Hermes Stage are documented here. The format follows
 - Public-surface git gates reject private topology names and private workspace-design
   markers in staged content, commit messages, and pushed trees; `.githooks/commit-msg`
   applies the commit-message half of the gate.
+- `scripts/pr-text-gate.sh` applies the same private/local marker gate to manually
+  written PR bodies and comments; `scripts/hermes-catalog-pr.sh` applies it to its
+  generated catalog body.
 
 ## [0.68.5] - 2026-11-30
 

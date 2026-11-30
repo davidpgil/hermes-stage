@@ -32,7 +32,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   fi
   while IFS= read -r path; do
     case "$path" in
-      .githooks/*) continue ;;
+      .githooks/*|scripts/pr-text-gate.sh) continue ;;
     esac
     content="$(git show "$local_sha:$path" 2>/dev/null || true)"
     if printf '%s\n' "$content" | grep -nEI "$private_re"; then
