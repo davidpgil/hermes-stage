@@ -32,10 +32,10 @@ async function fetchJson(url, headers, fetchImpl) {
  * and its context window. Throws on any probe failure; the caller must fall back to
  * the conservative single-slot assumption.
  */
-export async function probeCapacity(endpoint, apiKey, fetchImpl = globalThis.fetch) {
+export async function probeCapacity(endpoint, fetchImpl = globalThis.fetch) {
   const base = normalizeEndpoint(endpoint);
   if (!base) throw new Error('no model endpoint');
-  const headers = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+  const headers = {};
 
   const props = await fetchJson(`${base}/props`, headers, fetchImpl);
   let slots = Number(props && props.total_slots);
@@ -146,10 +146,10 @@ export const LIVE_OCCUPANCY_TTL_MS = 3000;
  * Desktop) is already inside the brain. ``/slots`` is optional; a failure means
  * "assume not busy" rather than blocking the room.
  */
-export async function probeOccupancy(endpoint, apiKey, fetchImpl = globalThis.fetch) {
+export async function probeOccupancy(endpoint, fetchImpl = globalThis.fetch) {
   const base = normalizeEndpoint(endpoint);
   if (!base) throw new Error('no model endpoint');
-  const headers = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+  const headers = {};
   const info = await fetchJson(`${base}/slots`, headers, fetchImpl);
   const arr = Array.isArray(info) ? info : [];
   return {

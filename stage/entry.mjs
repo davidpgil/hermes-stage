@@ -37,13 +37,13 @@ import { buildRoomMembers } from './hosted-client.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep } from './presence.mjs';
-import { readModelConfig, resolveEnv } from './profile-config.mjs';
+import { readModelConfig } from './profile-config.mjs';
 import { wakeColdMentions } from './cold-wake.mjs';
 
 const h = React.createElement;
 const ROOT = process.env.HERMES_STAGE_ROOT || '';
 const PY = process.env.HERMES_STAGE_PY || 'python3';
-const DEFAULT_HOME = process.env.HERMES_STAGE_HOME || '';
+const DEFAULT_HOME = process.env.HERMES_STAGE_HOME || process.env.HERMES_HOME || '';
 const ENV_PROFILES = (process.env.HERMES_STAGE_PROFILES || '').trim();
 const PROFILE_ORDER = ENV_PROFILES
   ? (ENV_PROFILES === 'all' ? null : ENV_PROFILES.split(',').map((s) => s.trim()).filter(Boolean))
@@ -79,19 +79,20 @@ const BUSY_TTL_MS = 3000;
 const BUSY_RETRY_MS = 2000;
 const BUSY_MAX_WAIT_MS = 60000;
 const STATUS_REFRESH_MS = resolveStatusRefreshMs(process.env.HERMES_STAGE_STATUS_REFRESH_MS);
+// `hermes stage` sets HERMES_STAGE_HOME from the active profile home, resolved by
+// hermes_constants.get_hermes_home. There is no $HOME/.hermes fallback here: a bare
+// `node entry.mjs` run without a home keeps the room in memory only.
 const ROOM_STATE_PATH = process.env.HERMES_STAGE_ROOM_STATE
-  || (DEFAULT_HOME
-    ? `${DEFAULT_HOME}/state/hermes-stage-room.json`
-    : `${process.env.HOME || '.'}/.hermes/hermes-stage-room.json`);
+  || (DEFAULT_HOME ? `${DEFAULT_HOME}/state/hermes-stage-room.json` : '');
 const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
-  || `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json`;
+  || (ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json` : '');
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 // Peer-addressed member messages are shown as a gray sender→recipient indicator in a
 // profile lens; the body stays withheld unless this flag asks for it (STAGE always shows it).
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES === '1';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.68.4';
+const STAGE_VERSION = '0.68.5';
 
 function getGrant(home) {
   const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
@@ -117,6 +118,7 @@ function getGrant(home) {
 const newId = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 function loadRoomState() {
+  if (!ROOM_STATE_PATH) return [];
   try {
     const raw = readFileSync(ROOM_STATE_PATH, 'utf8');
     const data = JSON.parse(raw);
@@ -128,6 +130,7 @@ function loadRoomState() {
 }
 
 function saveRoomState(bubbles) {
+  if (!ROOM_STATE_PATH) return;
   try {
     const clean = serializeRoomBubbles(bubbles, MAX_STATE_MESSAGES);
     const dir = dirname(ROOM_STATE_PATH);
@@ -1553,7 +1556,7 @@ function useRoom(viewRef) {
     let live = occupancyCacheRef.current.get(key);
     if (!live || Date.now() - live.at >= BUSY_TTL_MS) {
       try {
-        live = await probeOccupancy(bot.endpoint, gate.apiKey || '');
+        live = await probeOccupancy(bot.endpoint);
       } catch {
         return false;
       }
@@ -1632,12 +1635,10 @@ function useRoom(viewRef) {
       const endpoint = normalizeEndpoint(conf?.model?.base_url || '');
       if (!endpoint) return;
       bot.endpoint = endpoint;
-      const providerName = conf?.model?.default || '';
-      const apiKey = (conf.providers && conf.providers[providerName] && conf.providers[providerName].api_key) || '';
       let cap = capacityCacheRef.current.get(endpoint);
       if (!cap || Date.now() - cap.at > CAPACITY_TTL_MS) {
         try {
-          const probed = await probeCapacity(endpoint, apiKey);
+          const probed = await probeCapacity(endpoint);
           cap = { ...probed, at: Date.now(), failed: false };
         } catch (e) {
           cap = { slots: 1, ctx: 0, at: Date.now(), failed: true, error: e.message };
@@ -1650,10 +1651,8 @@ function useRoom(viewRef) {
       if (existing) {
         existing.slots = fresh.slots;
         existing.max = fresh.max;
-        existing.apiKey = apiKey;
         existing.endpoint = endpoint;
       } else {
-        fresh.apiKey = apiKey;
         fresh.endpoint = endpoint;
         gatesRef.current.set(endpoint, fresh);
       }
@@ -3520,22 +3519,21 @@ function useHostedRoom(viewRef) {
           return kept.length === prev.length ? prev : kept;
         });
 
-        // Capacity display: probe each distinct profile endpoint. The gateway owns
-        // admission; this is the status-board cap/serial label, not a send gate.
+        // Capacity display: probe each distinct profile endpoint unauthenticated.
+        // The gateway owns admission; this is the status-board cap/serial label,
+        // not a send gate, and no profile credential is read or transmitted.
         (async () => {
-          const endpoints = new Map();
+          const endpoints = new Set();
           for (const bot of roomBots) {
-            if (!bot.endpoint) continue;
-            const cfg = modelConfigs.get(bot.profile);
-            endpoints.set(bot.endpoint, resolveEnv(cfg?.key_env));
+            if (bot.endpoint) endpoints.add(bot.endpoint);
           }
           if (!endpoints.size) return;
           const gates = new Map();
           let minSlots = Infinity;
           let maxCtx = 0;
-          for (const [endpoint, key] of endpoints) {
+          for (const endpoint of endpoints) {
             try {
-              const cap = await probeCapacity(endpoint, key);
+              const cap = await probeCapacity(endpoint);
               gates.set(endpoint, makeGate(cap.slots));
               minSlots = Math.min(minSlots, cap.slots);
               maxCtx = Math.max(maxCtx, cap.ctx || 0);

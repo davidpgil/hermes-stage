@@ -5,11 +5,12 @@
  * hosted room exposes no session runtime, so Stage reads each profile's
  * `config.yaml` model block to fill the status board and the capacity gate.
  * Small line reader, not a YAML parser: only the top-level `model:` block.
+ * Credential names are deliberately not read; capacity probes are unauthenticated.
  */
 
 import { readFileSync } from 'node:fs';
 
-const FIELDS = ['default', 'provider', 'base_url', 'context_length', 'api_mode', 'key_env'];
+const FIELDS = ['default', 'provider', 'base_url', 'context_length', 'api_mode'];
 
 export function readModelConfig(home) {
   if (!home) return null;
@@ -32,27 +33,4 @@ export function readModelConfig(home) {
     }
   }
   return Object.keys(out).length ? out : null;
-}
-
-let envCache = null;
-
-/** Resolve a key env from the process, then the root Hermes `.env`. */
-export function resolveEnv(keyEnv) {
-  if (!keyEnv) return '';
-  if (process.env[keyEnv]) return process.env[keyEnv];
-  if (envCache === null) {
-    envCache = {};
-    const root = process.env.HERMES_STAGE_HOME || '';
-    if (root) {
-      try {
-        for (const line of readFileSync(`${root}/.env`, 'utf8').split(/\r?\n/)) {
-          const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
-          if (m) envCache[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
-        }
-      } catch {
-        // No .env is fine; an unauthenticated probe is the fallback.
-      }
-    }
-  }
-  return envCache[keyEnv] || '';
 }

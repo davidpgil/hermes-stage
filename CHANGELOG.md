@@ -12,6 +12,28 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.68.5] - 2026-11-30
+
+### Security
+
+- Capacity and occupancy probes are now **unauthenticated**. The hosted-room path no
+  longer resolves `key_env` from the launching profile's environment or root `.env`,
+  so a launch-profile credential can never be sent to another seated profile's
+  endpoint. The legacy `registerCapacity` path and `probeOccupancy` stop reading the
+  provider `api_key` as well. `resolveEnv`/`envCache` and the `key_env` field were
+  deleted; probes fail closed to the one-slot label.
+- Home resolution uses the allowlisted public helper `hermes_constants.get_hermes_home`
+  instead of the `HERMES_HOME`/`HERMES_REAL_HOME` guesswork; Stage's state path honors
+  `HERMES_STAGE_HOME` then `HERMES_HOME`.
+- Disclosure corrected: the plugin sends unauthenticated probes to each profile's
+  configured model endpoint (which may be remote) but reads and transmits no API
+  credentials.
+
+### Fixed
+
+- Unit tests now assert `probeCapacity` / `probeOccupancy` send **no** `Authorization`
+  header, and that `readModelConfig` no longer surfaces `key_env`.
+
 ## [0.68.4] - 2026-11-30
 
 ### Added

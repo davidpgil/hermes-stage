@@ -125,7 +125,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.68.4**
+Current release: **0.68.5**
 
 ## License
 

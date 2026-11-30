@@ -69,8 +69,10 @@ room exposes no per-member session runtime. Stage therefore reads each profile's
 `config.yaml` `model:` block for:
 
 - the model shown on the status board;
-- the `base_url` probed for the brain's `cap n/n serial` label;
-- the `key_env` resolved from the process or the root `~/.hermes/.env`.
+- the `base_url` probed for the brain's `cap n/n serial` label.
+
+The probes are unauthenticated: no `key_env`, API key, or `.env` secret is read, so
+no profile credential is ever sent to another profile's endpoint.
 
 The probe is display-only: the gateway's Discussion policy owns admission. A probe
 failure degrades to a single-slot label rather than blocking the room.

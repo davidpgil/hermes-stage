@@ -1,8 +1,9 @@
 """Hermes Stage — `hermes stage` CLI entrypoint.
 
 Public surfaces only: the plugin registers a CLI subcommand and launches its own
-Ink host. It does not import Hermes core modules, patch core code, or touch the
-`hermes --tui` renderer.
+Ink host. It imports only the allowlisted public helper
+`hermes_constants.get_hermes_home`; no private Hermes internals, no core patches,
+and no `hermes --tui` renderer changes.
 """
 
 from __future__ import annotations
@@ -13,17 +14,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+from hermes_constants import get_hermes_home
+
 PLUGIN_ROOT = Path(__file__).resolve().parent
 STAGE_ENTRY = PLUGIN_ROOT / "stage" / "entry.mjs"
 
 
 def _profile_home() -> Path:
-    """Active profile home; default profile home is ~/.hermes."""
-    env = os.environ.get("HERMES_HOME")
-    if env:
-        return Path(env)
-    base = os.environ.get("HERMES_REAL_HOME") or str(Path.home())
-    return Path(base) / ".hermes"
+    """Active profile home, resolved through the public Hermes helper."""
+    return Path(get_hermes_home())
 
 
 def _install_root() -> Path | None:
