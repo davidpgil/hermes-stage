@@ -24,6 +24,9 @@ All notable changes to Hermes Stage are documented here. The format follows
 - Alignment is explicit: user bubbles and peer-initiator bubbles sit left, ordinary
   bot replies sit right, and ambient machine notices remain centred.
 - Hidden peer markers render as a gray label without an empty speaker header.
+- The pre-commit design-sync gate now checks the workspace design document's plugin
+  version and requires it to be committed, not only newer than the code, and it
+  covers both Stage JavaScript and Python sources.
 
 ## [0.68.6] - 2026-11-30
 

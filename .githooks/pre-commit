@@ -172,16 +172,17 @@ if [ -n "$previous_plugin_version" ] && [ "$plugin_version" != "$previous_plugin
   fi
 fi
 
-# Code changes must keep the private design source at least as new as the code
-# they touch. Public clones have no private design tree, so the guard is local-only:
-# set HERMES_STAGE_GOAL_SYNC, or put its path in the ignored .private-goal-sync file.
-if printf '%s\n' "${staged[@]}" | grep -qE '^stage/[^/]+\.mjs$'; then
+# Code changes must keep the private design source current, version-matched, and
+# committed in its own repository — not merely newer than the code. Public clones
+# have no private design tree, so the guard is local-only: set HERMES_STAGE_GOAL_SYNC,
+# or put its path in the ignored .private-goal-sync file.
+if printf '%s\n' "${staged[@]}" | grep -qE '^stage/[^/]+\.(mjs|py)$'; then
   goal_sync="${HERMES_STAGE_GOAL_SYNC:-}"
   if [ -z "$goal_sync" ] && [ -f "$ROOT/.private-goal-sync" ]; then
     goal_sync="$(cat "$ROOT/.private-goal-sync")"
   fi
   if [ -n "$goal_sync" ] && [ -x "$goal_sync" ]; then
-    if ! STAGE_CODE_DIR="$ROOT/stage" "$goal_sync"; then
+    if ! GOAL_SYNC_REQUIRE_CLEAN=1 STAGE_CODE_DIR="$ROOT/stage" "$goal_sync"; then
       fail=1
     fi
   fi
