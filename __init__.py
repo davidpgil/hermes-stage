@@ -19,6 +19,20 @@ from hermes_constants import get_hermes_home
 PLUGIN_ROOT = Path(__file__).resolve().parent
 STAGE_ENTRY = PLUGIN_ROOT / "stage" / "entry.mjs"
 
+# Stage needs paths and process basics, not the launch profile's credentials.
+STAGE_ENV_KEEP = {
+    "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR",
+    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+    "HERMES_INSTALL_DIR", "NODE_PATH", "NODE_OPTIONS",
+    "HERMES_STAGE_HERMES_BIN",
+}
+
+
+def _stage_env() -> dict[str, str]:
+    """Environment for the Stage host: allowlisted basics, no provider secrets."""
+    return {k: v for k, v in os.environ.items()
+            if k in STAGE_ENV_KEEP or k.startswith("HERMES_STAGE_")}
+
 
 def _profile_home() -> Path:
     """Active profile home, resolved through the public Hermes helper."""
@@ -130,7 +144,7 @@ def _handler(args) -> int:
         )
         return 5
 
-    env = dict(os.environ)
+    env = _stage_env()
     env["HERMES_STAGE_ROOT"] = str(root)
     env["HERMES_STAGE_PY"] = sys.executable
     env["HERMES_STAGE_HOME"] = str(default_home)

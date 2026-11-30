@@ -12,6 +12,26 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.68.6] - 2026-11-30
+
+### Security
+
+- Capacity is read by a **plugin-local, profile-scoped broker**. `stage/profile-capacity.py`
+  runs inside one profile's own home, reads only that profile's top-level `model:` block,
+  resolves that profile's own `key_env` from that profile's `.env`, probes only that
+  profile's endpoint, and returns only `{slots, ctx, model, base_url}`. Stage never receives
+  a credential and never reads a profile's config or `.env`.
+- Stage's host environment is allowlisted (no provider secrets); `host-grant.py` gives the
+  documented Hermes CLI the same minimal environment. Removed the whole-file config reader
+  (`profile-config.mjs`) and its test; no dead credential-adjacent path remains.
+- Remote endpoints are not probed without a profile credential; a local endpoint can still
+  be probed unauthenticated. Failure degrades to the conservative one-slot gate.
+
+### Changed
+
+- `probeCapacity` is no longer called by Stage; the broker supplies capacity and model
+  metadata. `probeOccupancy` remains the unauthenticated, display-only `/slots` read.
+
 ## [0.68.5] - 2026-11-30
 
 ### Security

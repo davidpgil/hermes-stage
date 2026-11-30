@@ -29,6 +29,22 @@ import sys
 USAGE = "usage: host-grant.py <home>"
 START_TIMEOUT = "30"
 
+# The CLI needs paths and its runtime, not the launch profile's provider secrets.
+CLI_ENV_KEEP = {
+    "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR",
+    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+    "HERMES_INSTALL_DIR", "HERMES_STAGE_HERMES_BIN",
+    "PYTHONPATH", "HERMES_PYTHON_SRC_ROOT", "VIRTUAL_ENV", "NODE_PATH",
+}
+
+
+def cli_env(home: str) -> dict[str, str]:
+    """Environment for the documented Hermes CLI, scoped to one profile home."""
+    env = {k: v for k, v in os.environ.items()
+           if k in CLI_ENV_KEEP or k.startswith("HERMES_STAGE_")}
+    env["HERMES_HOME"] = home
+    return env
+
 
 def hermes_binary() -> str:
     """The Hermes CLI to invoke: explicit override first, then ``hermes`` on PATH."""
@@ -76,8 +92,7 @@ def main() -> int:
     if not binary:
         return fail("hermes CLI not found (set HERMES_STAGE_HERMES_BIN)")
 
-    env = dict(os.environ)
-    env["HERMES_HOME"] = home
+    env = cli_env(home)
 
     # 1. Ensure/start the owner and read the dial URL from the documented attach reply.
     try:

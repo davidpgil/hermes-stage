@@ -22,7 +22,7 @@ import React from 'react';
 import { render, Box, Text, useApp, useInput, useBoxMetrics, useWindowSize } from 'ink';
 import stringWidth from 'string-width';
 import {
-  normalizeEndpoint, probeCapacity, makeGate, admit, release as releaseGate,
+  normalizeEndpoint, makeGate, admit, release as releaseGate,
   enqueue, pump, roomMode, responderLimit, pickResponders, resolveReserved,
   probeOccupancy, foreignOccupancyLeavesRoom,
 } from './capacity.mjs';
@@ -37,7 +37,7 @@ import { buildRoomMembers } from './hosted-client.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep } from './presence.mjs';
-import { readModelConfig } from './profile-config.mjs';
+import { probeProfileCapacity } from './profile-capacity.mjs';
 import { wakeColdMentions } from './cold-wake.mjs';
 
 const h = React.createElement;
@@ -92,15 +92,27 @@ const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_F
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES === '1';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.68.5';
+const STAGE_VERSION = '0.68.6';
 
 function getGrant(home) {
   const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
   // Async so the Ink frame keeps repainting while a profile's ticket is minted.
   return new Promise((resolve, reject) => {
+    const env = {
+      PATH: process.env.PATH || '',
+      HOME: process.env.HOME || '',
+      LANG: process.env.LANG || '',
+      LC_ALL: process.env.LC_ALL || '',
+      TMPDIR: process.env.TMPDIR || '',
+      HERMES_HOME: home,
+      PYTHONPATH: ROOT,
+      HERMES_PYTHON_SRC_ROOT: ROOT,
+    };
+    if (process.env.HERMES_STAGE_HERMES_BIN) env.HERMES_STAGE_HERMES_BIN = process.env.HERMES_STAGE_HERMES_BIN;
+    if (process.env.VIRTUAL_ENV) env.VIRTUAL_ENV = process.env.VIRTUAL_ENV;
     execFile(PY, [helper, home], {
       cwd: ROOT,
-      env: { ...process.env, HERMES_HOME: home, PYTHONPATH: ROOT, HERMES_PYTHON_SRC_ROOT: ROOT },
+      env,
       timeout: 90000,
       maxBuffer: 1024 * 1024,
     }, (err, stdout) => {
@@ -1630,23 +1642,25 @@ function useRoom(viewRef) {
 
   async function registerCapacity(bot) {
     try {
-      const cfg = await bot.rpc('config.get', { key: 'full' });
-      const conf = (cfg && cfg.config) || {};
-      const endpoint = normalizeEndpoint(conf?.model?.base_url || '');
+      // Profile-scoped broker: Stage never reads the profile's config or key.
+      const cap = await probeProfileCapacity(bot.home);
+      const endpoint = normalizeEndpoint(cap.base_url || '');
       if (!endpoint) return;
       bot.endpoint = endpoint;
-      let cap = capacityCacheRef.current.get(endpoint);
-      if (!cap || Date.now() - cap.at > CAPACITY_TTL_MS) {
-        try {
-          const probed = await probeCapacity(endpoint);
-          cap = { ...probed, at: Date.now(), failed: false };
-        } catch (e) {
-          cap = { slots: 1, ctx: 0, at: Date.now(), failed: true, error: e.message };
-        }
-        capacityCacheRef.current.set(endpoint, cap);
+      if (cap.model) bot.modelHint = cap.model;
+      let cached = capacityCacheRef.current.get(endpoint);
+      if (!cached || Date.now() - cached.at > CAPACITY_TTL_MS) {
+        cached = {
+          slots: cap.slots || 1,
+          ctx: cap.ctx || 0,
+          at: Date.now(),
+          failed: !cap.available,
+          error: cap.error || '',
+        };
+        capacityCacheRef.current.set(endpoint, cached);
       }
-      bot.capacity = cap;
-      const fresh = makeGate(cap.slots, RESERVED_SLOTS);
+      bot.capacity = cached;
+      const fresh = makeGate(cached.slots, RESERVED_SLOTS);
       const existing = gatesRef.current.get(endpoint);
       if (existing) {
         existing.slots = fresh.slots;
@@ -1657,8 +1671,8 @@ function useRoom(viewRef) {
         gatesRef.current.set(endpoint, fresh);
       }
       refreshCapacity();
-      if (cap.failed) {
-        setNotice(`capacity probe failed for ${endpoint}; assuming 1 slot`);
+      if (cached.failed) {
+        setNotice(`capacity probe failed for ${endpoint}; assuming ${cached.slots} slot(s)`);
       }
     } catch {
       // Capacity is an optimization. A failure must never break the room.
@@ -3394,7 +3408,6 @@ function useHostedRoom(viewRef) {
         const profs = await raw.rpc('profiles.list', { include_sessions: false });
         const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
         profilesRef.current = rows;
-        const modelConfigs = new Map(rows.map((p) => [p.name, readModelConfig(p.path)]));
 
         let selected = PROFILE_FILTER ? rows.filter((p) => PROFILE_FILTER.has(p.name)) : rows;
         const defaultRow = rows.find((p) => p.is_default);
@@ -3416,7 +3429,7 @@ function useHostedRoom(viewRef) {
           isDefault: !!p.is_default,
           icon: profileIcon(p, skinRef.current),
           connected: !!p.is_default,
-          model: p.model || (modelConfigs.get(p.name)?.default || ''),
+          model: p.model || '',
           home: p.path || '',
         }));
         rosterRef.current = rosterEntries;
@@ -3471,7 +3484,6 @@ function useHostedRoom(viewRef) {
         // Roster/bots follow the room's frozen member order, not the profiles list.
         const ordered = roomMembers.map((m) => memberMap.get(m.member_id)).filter(Boolean);
         const roomRoster = ordered.map((m) => {
-          const cfg = modelConfigs.get(m.profile);
           const profileRow = profilesRef.current.find((p) => p.name === m.profile) || {};
           return {
             profile: m.profile,
@@ -3479,7 +3491,7 @@ function useHostedRoom(viewRef) {
             isDefault: m.profile === defaultRow?.name,
             icon: m.icon,
             connected: m.profile === defaultRow?.name,
-            model: profileRow.model || (cfg?.default || ''),
+            model: profileRow.model || '',
             home: profileRow.path || '',
           };
         });
@@ -3493,16 +3505,13 @@ function useHostedRoom(viewRef) {
           presenceStatuses[row.name] = isAwake(presence, row.profile) ? 'ready' : 'not-ready';
         }
         setStatuses(presenceStatuses);
-        const roomBots = roomRoster.map((r) => {
-          const cfg = modelConfigs.get(r.profile);
-          return {
-            name: r.name, profile: r.profile,
-            color: palette.label, borderColor: palette.bubbleBorder || palette.border,
-            icon: r.icon, primary: r.isDefault, modelHint: r.model,
-            endpoint: cfg?.base_url ? normalizeEndpoint(cfg.base_url) : '',
-            offline: false, placeholder: false,
-          };
-        });
+        const roomBots = roomRoster.map((r) => ({
+          name: r.name, profile: r.profile,
+          color: palette.label, borderColor: palette.bubbleBorder || palette.border,
+          icon: r.icon, primary: r.isDefault, modelHint: r.model,
+          home: r.home, endpoint: '',
+          offline: false, placeholder: false,
+        }));
         botsRef.current = roomBots;
         const runtimeNext = {};
         for (const b of roomBots) runtimeNext[b.name] = { model: b.modelHint };
@@ -3519,28 +3528,31 @@ function useHostedRoom(viewRef) {
           return kept.length === prev.length ? prev : kept;
         });
 
-        // Capacity display: probe each distinct profile endpoint unauthenticated.
-        // The gateway owns admission; this is the status-board cap/serial label,
-        // not a send gate, and no profile credential is read or transmitted.
+        // Capacity: a plugin-local, profile-scoped broker probes each profile's own
+        // endpoint inside that profile's home. Stage never reads config or credentials;
+        // only slots/ctx and display metadata come back.
         (async () => {
-          const endpoints = new Set();
-          for (const bot of roomBots) {
-            if (bot.endpoint) endpoints.add(bot.endpoint);
-          }
-          if (!endpoints.size) return;
           const gates = new Map();
+          const modelUpdates = new Map();
           let minSlots = Infinity;
           let maxCtx = 0;
-          for (const endpoint of endpoints) {
-            try {
-              const cap = await probeCapacity(endpoint);
-              gates.set(endpoint, makeGate(cap.slots));
-              minSlots = Math.min(minSlots, cap.slots);
-              maxCtx = Math.max(maxCtx, cap.ctx || 0);
-            } catch {
-              gates.set(endpoint, makeGate(1));
+          for (const bot of roomBots) {
+            const cap = await probeProfileCapacity(bot.home);
+            const endpoint = normalizeEndpoint(cap.base_url || '');
+            if (cap.model) modelUpdates.set(bot.profile, cap.model);
+            if (!endpoint) {
+              gates.set(`profile:${bot.profile}`, makeGate(1));
               minSlots = Math.min(minSlots, 1);
+              continue;
             }
+            bot.endpoint = endpoint;
+            if (cap.model) bot.modelHint = cap.model;
+            const slots = Math.max(1, Number(cap.slots) || 1);
+            const gate = makeGate(slots, RESERVED_SLOTS);
+            gate.endpoint = endpoint;
+            gates.set(endpoint, gate);
+            minSlots = Math.min(minSlots, slots);
+            maxCtx = Math.max(maxCtx, Number(cap.ctx) || 0);
           }
           if (cancelled) return;
           gatesRef.current = gates;
@@ -3549,6 +3561,15 @@ function useHostedRoom(viewRef) {
             slots: Number.isFinite(minSlots) ? minSlots : 1,
             ctx: maxCtx,
           });
+          if (modelUpdates.size) {
+            setRoster((prev) => prev.map((r) =>
+              modelUpdates.has(r.profile) ? { ...r, model: modelUpdates.get(r.profile) } : r));
+            setRuntimes((prev) => {
+              const next = { ...prev };
+              for (const bot of roomBots) next[bot.name] = { model: bot.modelHint };
+              return next;
+            });
+          }
         })();
 
         client.seq = Math.max(0, (room.next_seq || 1) - 300);

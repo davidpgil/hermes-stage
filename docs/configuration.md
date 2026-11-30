@@ -65,14 +65,18 @@ colors:
 ## Profile model and capacity
 
 `profiles.list` returns an empty `model` for non-default profiles, and the hosted
-room exposes no per-member session runtime. Stage therefore reads each profile's
-`config.yaml` `model:` block for:
+room exposes no per-member session runtime. Stage therefore asks a **plugin-local,
+profile-scoped capacity broker** (`stage/profile-capacity.py`) for:
 
 - the model shown on the status board;
-- the `base_url` probed for the brain's `cap n/n serial` label.
+- the `base_url` for the brain's `cap n/n serial` label;
+- the endpoint's slot count and context window.
 
-The probes are unauthenticated: no `key_env`, API key, or `.env` secret is read, so
-no profile credential is ever sent to another profile's endpoint.
+The broker runs inside one profile's own home. It reads only that profile's
+top-level `model:` block, resolves that profile's own `key_env` from that profile's
+`.env`, probes only that profile's endpoint, and returns only `{slots, ctx, model,
+base_url}`. Stage never receives a credential. A remote endpoint without a profile
+credential is not probed; a local endpoint may be probed unauthenticated.
 
 The probe is display-only: the gateway's Discussion policy owns admission. A probe
 failure degrades to a single-slot label rather than blocking the room.

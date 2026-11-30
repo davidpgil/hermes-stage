@@ -1,9 +1,10 @@
 # Security and Disclosures
 
 Hermes Stage is a local terminal client. It does not modify Hermes core. It opens
-loopback WebSocket connections to local gateways and sends **unauthenticated**
-capacity probes to each profile's configured model endpoint (which may be remote);
-it does not read or transmit API credentials, and it opens no other connections.
+loopback WebSocket connections to local gateways. Capacity is read by a plugin-local,
+profile-scoped broker: each probe runs inside one profile's own home and returns only
+slot/context numbers and display metadata to Stage. Stage never receives a profile
+credential, and it opens no other connections.
 
 ## Disclosure summary
 
@@ -12,10 +13,17 @@ it does not read or transmit API credentials, and it opens no other connections.
   The plugin imports only the allowlisted public `hermes_constants.get_hermes_home`
   helper; it uses no private Hermes internals.
 - Opens loopback WebSocket connections to local Hermes gateways.
-- Sends unauthenticated `GET /props` and `GET /slots` probes to each profile's
-  configured model `base_url` for the display-only capacity label; no API key or
-  `.env` secret is read or sent.
-- Does not read or transmit credentials.
+- Runs `stage/profile-capacity.py` once per profile home for the display-only capacity
+  label. That helper reads only the profile's top-level `model:` block and resolves
+  that profile's own `key_env` from that profile's `.env`; it probes only that
+  profile's configured endpoint and returns only `{slots, ctx, model, base_url}`.
+  Stage never receives a provider credential. Remote endpoints are not probed
+  without a profile credential.
+- Stage does hold the one host-scoped gateway ticket it must dial; the ticket is
+  never printed or logged.
+- The occupancy `/slots` read remains unauthenticated.
+- Stage's host environment and the Hermes CLI environment are allowlisted; provider
+  secrets are not passed to Stage or inherited by the helper/CLI.
 - Writes the room transcript to `$HERMES_HOME/state/hermes-stage-room.json`, or to the
   path set by `HERMES_STAGE_ROOM_STATE`.
 - Uses only public npm dependencies (`ink`, `react`, `string-width`); no private Hermes
