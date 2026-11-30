@@ -22,9 +22,10 @@ All notable changes to Hermes Stage are documented here. The format follows
   endpoint. The legacy `registerCapacity` path and `probeOccupancy` stop reading the
   provider `api_key` as well. `resolveEnv`/`envCache` and the `key_env` field were
   deleted; probes fail closed to the one-slot label.
-- Home resolution uses the allowlisted public helper `hermes_constants.get_hermes_home`
-  instead of the `HERMES_HOME`/`HERMES_REAL_HOME` guesswork; Stage's state path honors
-  `HERMES_STAGE_HOME` then `HERMES_HOME`.
+- Home and install-root resolution use the allowlisted public helper
+  `hermes_constants.get_hermes_home` instead of the bare `HERMES_HOME` / `HERMES_REAL_HOME`
+  guesses; Stage's state path honors `HERMES_STAGE_HOME` then `HERMES_HOME`, with no
+  `$HOME/.hermes` fallback.
 - Disclosure corrected: the plugin sends unauthenticated probes to each profile's
   configured model endpoint (which may be remote) but reads and transmits no API
   credentials.

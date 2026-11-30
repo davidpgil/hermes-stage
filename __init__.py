@@ -40,9 +40,7 @@ def _install_root() -> Path | None:
 
     candidates.extend(Path(sys.executable).resolve().parents)
 
-    for base in (os.environ.get("HERMES_INSTALL_DIR"),
-                 os.environ.get("HERMES_HOME"),
-                 os.path.join(os.environ.get("HERMES_REAL_HOME", "") or str(Path.home()), ".hermes")):
+    for base in (os.environ.get("HERMES_INSTALL_DIR"), str(get_hermes_home())):
         if base:
             candidates.append(Path(base))
             candidates.append(Path(base) / "hermes-agent")
