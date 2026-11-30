@@ -28,11 +28,11 @@ not capped at six and no sharding is needed.
 - **Status board** — fed by the driver's `member_activity`: running, waiting for
   approval, and the member's model.
 - **Peer sends** — `message.member` carries `peer_targets` / `peer_names` for a reply
-  that cites other members. The UI renders that reply as a gray indicator row in a
-  profile lens (body withheld) unless `HERMES_STAGE_PEER_BODIES=1`; `STAGE` always
-  shows the body. The name resolver trims trailing `:`/`.` so a mid-sentence mention
-  routes. The lens row is a render-time projection (`displayBubble`); the room log
-  still stores the reply body.
+  that cites other members. The UI renders that reply with a gray indicator marker in
+  a profile lens and keeps the body by default; `HERMES_STAGE_PEER_BODIES=0` hides
+  the body, and `STAGE` always shows it. The name resolver trims trailing `:`/`.` so
+  a mid-sentence mention routes. The marker is a render-time projection
+  (`displayBubble`); the room log still stores the reply body.
 - **Approvals** — each member poll reads `session.resume`, whose `prompts` table
   carries `prompt_id` and `execution_generation`; the card answers with the
   canonical `approval.respond` key set (`session_id`, `execution_generation`,
@@ -59,9 +59,9 @@ Stage uses Ink with a fixed transcript viewport and incremental repainting. Prof
 tabs are not separate sessions; they are lens views over the shared room state.
 The status board shows the focused member's activity and model.
 
-Bubbles are directional: the user's own bubbles and a bot bubble that addresses a
-peer sit left; ordinary bot replies sit right; ambient machine notices render as a
-full-width centred row with no frame or speaker label.
+Bubbles are directional: the user's own bubbles and a peer-initiating bot bubble sit
+left; ordinary bot replies sit right; peer markers stay left; ambient machine
+notices render as a full-width centred row with no frame or speaker label.
 
 ## Performance
 

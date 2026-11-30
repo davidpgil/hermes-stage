@@ -36,8 +36,9 @@ HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
 
 - The default profile is always included and placed first.
 - `HERMES_STAGE_PROFILES=all` selects the full roster.
-- `HERMES_STAGE_PEER_BODIES=1` publishes a peer-addressed member reply's body in a
-  profile lens; the default shows only the gray `<sender> messaged <recipient>` row.
+- `HERMES_STAGE_PEER_BODIES=0` hides a peer-addressed member reply's body in a
+  profile lens; the default keeps the body alongside the gray `<sender> → <recipient>`
+  marker.
   `STAGE` always shows the body.
 - Without the variable, every profile in `profiles.list` is included.
 

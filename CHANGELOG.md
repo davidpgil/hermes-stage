@@ -12,6 +12,19 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.68.7] - 2026-11-30
+
+### Changed
+
+- Profile lenses keep every user message, including untargeted room messages, so a
+  user message no longer disappears when switching tabs.
+- Peer-addressed replies keep their body in a profile lens by default with a gray
+  `<sender> → <recipient>` marker; `HERMES_STAGE_PEER_BODIES=0` hides the body. The
+  marker stays left-aligned instead of being centred as an ambient machine row.
+- Alignment is explicit: user bubbles and peer-initiator bubbles sit left, ordinary
+  bot replies sit right, and ambient machine notices remain centred.
+- Hidden peer markers render as a gray label without an empty speaker header.
+
 ## [0.68.6] - 2026-11-30
 
 ### Security

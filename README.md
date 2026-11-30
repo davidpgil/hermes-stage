@@ -14,10 +14,10 @@ The room log, rounds, budget, presence, and approvals live in the plugin.
 
 Messages are public room messages. Address one profile with `@name`; there is no
 broadcast address. A member reply that names another member is shown in a profile
-lens as a gray `<sender> messaged <recipient>` indicator with the body withheld;
-`STAGE` keeps the full body, and `HERMES_STAGE_PEER_BODIES=1` publishes the body
-in lenses too. The indicator is a render-time projection (`displayBubble`) — the room
-log still stores the reply body.
+lens with a gray `<sender> → <recipient>` marker; the body stays visible by default,
+and `HERMES_STAGE_PEER_BODIES=0` hides it. `STAGE` always keeps the full body. The
+marker is left-aligned and renders without an empty speaker header when hidden. The
+room log still stores the reply body.
 
 ## What it gives you
 
@@ -126,7 +126,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.68.6**
+Current release: **0.68.7**
 
 ## License
 

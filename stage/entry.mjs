@@ -87,12 +87,12 @@ const ROOM_STATE_PATH = process.env.HERMES_STAGE_ROOM_STATE
 const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
   || (ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json` : '');
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
-// Peer-addressed member messages are shown as a gray sender→recipient indicator in a
-// profile lens; the body stays withheld unless this flag asks for it (STAGE always shows it).
-const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES === '1';
+// Peer-addressed member messages keep their body in a profile lens by default and
+// carry a gray sender→recipient marker; HERMES_STAGE_PEER_BODIES=0 hides the body.
+const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.68.6';
+const STAGE_VERSION = '0.68.7';
 
 function getGrant(home) {
   const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
@@ -522,8 +522,18 @@ export function fitText(s, width) {
  * (machine:false), so a profile that actually says or does something keeps its
  * bubble; only unattributed machine chatter loses the frame.
  */
+/** Lens view: keep every user message, the lens profile's own messages, and peer messages that cite it. */
+export function lensBubbles(all, view) {
+  if (view === 'stage') return all;
+  return all.filter((b) =>
+    b.role === 'user' ||
+    b.speaker === 'You' ||
+    b.speaker === view ||
+    (b.role === 'bot' && b.speaker !== view && mentionsMember(view, b.text)));
+}
+
 export function isAmbientMachine(b) {
-  return Boolean(b && b.machine === true);
+  return Boolean(b && b.machine === true && b.peerIndicator !== true);
 }
 
 /**
@@ -532,20 +542,24 @@ export function isAmbientMachine(b) {
  */
 export function displayBubble(b, view, peerBodies = PEER_BODIES) {
   const peerNames = Array.isArray(b && b.peerNames) ? b.peerNames.filter(Boolean) : [];
-  if (!peerNames.length || view === 'stage' || peerBodies) return b;
+  if (!peerNames.length || view === 'stage') return b;
   const sender = String(b.speaker || '').split(' · ')[0];
-  const label = `${sender} messaged ${peerNames.join(', ')}`;
+  const label = `${sender} → ${peerNames.join(', ')}`;
+  if (peerBodies) {
+    return { ...b, peerIndicator: true, speaker: label };
+  }
   return {
-    ...b, machine: true, speaker: '', text: label,
+    ...b, machine: true, peerIndicator: true, speaker: '', text: label,
     parts: [{ kind: 'text', text: label }],
   };
 }
 
-/** Left for the user and for a bot addressing a peer; right for ordinary replies. */
+/** Left for the user and for a peer initiator; right for ordinary replies. */
 export function bubbleAlignment(b) {
   if (!b) return 'flex-end';
   if (isAmbientMachine(b)) return 'center';
   if (b.speaker === 'You') return 'flex-start';
+  if (b.peerIndicator === true) return 'flex-start';
   return b.asksPeer === true ? 'flex-start' : 'flex-end';
 }
 
@@ -1120,7 +1134,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
     },
       h(Text, { color: edgeColor, dimColor: machine }, topRule),
       h(Box, { flexDirection: 'column', paddingX: 1 },
-        user ? null : h(Text, { color: machine ? 'gray' : t.label, bold: !machine, dimColor: machine, wrap: 'truncate-end' },
+        user || machine ? null : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
           `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}`),
         b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
         parts.map((part, i) => {
@@ -4096,12 +4110,7 @@ function Stage() {
   const bodyWidth = Math.min(96, Math.max(20, columns - 2));
   const bubbleWidth = Math.max(20, Math.min(90, bodyWidth - 6));
   const all = room.bubbles;
-  const lens = view === 'stage'
-    ? all
-    : all.filter((b) =>
-      b.speaker === view ||
-      (b.role === 'user' && Array.isArray(b.targets) && b.targets.includes(view)) ||
-      (b.role === 'bot' && b.speaker !== view && mentionsMember(view, b.text)));
+  const lens = lensBubbles(all, view);
   const lastResponse = view === 'stage'
     ? null
     : lens.filter((b) => b.speaker === view && b.text && b.text.trim()).slice(-1)[0];

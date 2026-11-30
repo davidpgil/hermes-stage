@@ -13,9 +13,9 @@ are display lenses over the same transcript, not separate private chats.
 - A bot reply containing `@name` is public and can pull that member into the next
   discussion round.
 - **Peer-send indicator** — when a member reply addresses another member, a profile
-  lens shows a gray `<sender> messaged <recipient>` row instead of the body. `STAGE`
-  still shows the body, and `HERMES_STAGE_PEER_BODIES=1` publishes it in lenses as
-  well. A handle glued to punctuation (`@name:`, `@name.`) resolves normally.
+  lens shows a gray `<sender> → <recipient>` marker and keeps the reply body by
+  default; `HERMES_STAGE_PEER_BODIES=0` hides the body. `STAGE` always keeps the body.
+  A handle glued to punctuation (`@name:`, `@name.`) resolves normally.
 - Member turns run through `session.create {profile}` / `prompt.submit {profile}`
   and are read with `session.resume {profile}`; the sessions are hidden from the
   session picker.
@@ -46,9 +46,10 @@ Stage normalizes display-name mentions to profile handles before sending, so a t
 name such as `Scout · Navigator` can be addressed as `@Scout` and arrives at the room as
 `@scout`.
 
-Bot bubbles that address a peer are left-aligned; ordinary bot replies are
-right-aligned. Ambient machine notices render as full-width centered rows with no
-speaker label.
+Bot bubbles that initiate a peer exchange are left-aligned; ordinary bot replies are
+right-aligned; peer markers stay left-aligned and render without an empty speaker
+header. Ambient machine notices render as full-width centered rows with no speaker
+label.
 
 ## Member sessions and context
 
