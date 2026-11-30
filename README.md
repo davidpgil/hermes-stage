@@ -13,7 +13,10 @@ with `prompt.submit {profile}`, and reads replies with `session.resume {profile}
 The room log, rounds, budget, presence, and approvals live in the plugin.
 
 Messages are public room messages. Address one profile with `@name`; there is no
-broadcast address.
+broadcast address. A member reply that names another member is shown in a profile
+lens as a gray `<sender> messaged <recipient>` indicator with the body withheld;
+`STAGE` keeps the full body, and `HERMES_STAGE_PEER_BODIES=1` publishes the body
+in lenses too.
 
 ## What it gives you
 
@@ -121,7 +124,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.68.3**
+Current release: **0.68.4**
 
 ## License
 

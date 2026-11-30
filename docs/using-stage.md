@@ -12,6 +12,10 @@ are display lenses over the same transcript, not separate private chats.
   member is routed.
 - A bot reply containing `@name` is public and can pull that member into the next
   discussion round.
+- **Peer-send indicator** — when a member reply addresses another member, a profile
+  lens shows a gray `<sender> messaged <recipient>` row instead of the body. `STAGE`
+  still shows the body, and `HERMES_STAGE_PEER_BODIES=1` publishes it in lenses as
+  well. A handle glued to punctuation (`@name:`, `@name.`) resolves normally.
 - Member turns run through `session.create {profile}` / `prompt.submit {profile}`
   and are read with `session.resume {profile}`; the sessions are hidden from the
   session picker.

@@ -12,6 +12,26 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.68.4] - 2026-11-30
+
+### Added
+
+- Peer-send indicator: a member reply that names another member is rendered in a
+  profile lens as a gray `<sender> messaged <recipient>` row instead of a bubble, so
+  the peer send is visible without the body. `STAGE` keeps the full body, and
+  `HERMES_STAGE_PEER_BODIES=1` publishes the body in lenses too. The room log carries
+  `peer_targets` / `peer_names` on `message.member`.
+
+### Fixed
+
+- A handle glued to sentence punctuation (`@mieu:`, `@mieu.`) now resolves. The name
+  resolver trims trailing `:`/`.` instead of swallowing them into the token, which
+  previously made a mid-sentence mention route to nobody (a user typing `@nei:` fell
+  back to the whole room).
+- A settled approval card no longer lingers in the UI. Approvals are re-read at turn
+  end and dropped for that session, and dropped on `/stop` or turn cancellation, so a
+  resolved prompt cannot keep painting an "Approve for session" card over every view.
+
 ## [0.68.3] - 2026-11-30
 
 ### Changed

@@ -32,7 +32,9 @@ export function resolveMentions(text, members) {
   const out = [];
   const seen = new Set();
   for (const match of raw.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
-    const h = match[1].toLowerCase();
+    // A handle glued to sentence punctuation (`@mieu:` / `@mieu.`) must still resolve:
+    // trim trailing separators that are not part of a profile name.
+    const h = match[1].toLowerCase().replace(/[.:]+$/, '');
     const profile = handles.get(h);
     if (profile && !seen.has(profile)) { seen.add(profile); out.push(profile); }
   }
@@ -211,6 +213,14 @@ export class PluginRoom {
     }
   }
 
+  /** Drop every approval card bound to a session that is no longer running. */
+  dropApprovalsForSession(sessionId) {
+    for (const [id, approval] of this.approvals) {
+      if (approval.session_id === sessionId) this.approvals.delete(id);
+    }
+    this._notify();
+  }
+
   async stop(cancelId) {
     this.stoppedThrough = this.seq + 1;
     const ev = this._append('room.stop_requested', { cancel_id: cancelId });
@@ -221,6 +231,7 @@ export class PluginRoom {
       } catch {
         // the turn loop will surface cancellation
       }
+      this.dropApprovalsForSession(row.sessionId);
     }
     return ev;
   }
@@ -335,6 +346,7 @@ export class PluginRoom {
     while (Date.now() < deadline) {
       if (row.cancelled) {
         this.active.delete(member.profile);
+        this.dropApprovalsForSession(sessionId);
         this._append('turn.cancelled', {
           member_id: member.member_id,
           member_index: this.members.findIndex((m) => m.profile === member.profile),
@@ -392,8 +404,20 @@ export class PluginRoom {
         task_id: `task-${this.seq}`,
         text: reply,
         thread_id: disc.threadId,
+        peer_targets: cited,
+        peer_names: cited.map((p) => this.members.find((m) => m.profile === p)?.display_name || p),
       });
     }
+    // The turn is over: re-read the prompt table so settled approvals do not linger
+    // as a stale card (the poll loop runs only while the turn is live).
+    try {
+      const finalSnapshot = await this.resume(member, sessionId);
+      this.syncApprovals(member, sessionId, finalSnapshot);
+    } catch {
+      // the session may already be gone; its approvals are dropped below
+    }
+    this.dropApprovalsForSession(sessionId);
+    this.active.delete(member.profile);
     this._append('turn.settled', {
       discussion_event_id: disc.eventId,
       member_id: member.member_id,

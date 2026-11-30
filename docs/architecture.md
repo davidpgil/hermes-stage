@@ -27,6 +27,11 @@ not capped at six and no sharding is needed.
   `max(10, members × 3)` messages per discussion.
 - **Status board** — fed by the driver's `member_activity`: running, waiting for
   approval, and the member's model.
+- **Peer sends** — `message.member` carries `peer_targets` / `peer_names` for a reply
+  that cites other members. The UI renders that reply as a gray indicator row in a
+  profile lens (body withheld) unless `HERMES_STAGE_PEER_BODIES=1`; `STAGE` always
+  shows the body. The name resolver trims trailing `:`/`.` so a mid-sentence mention
+  routes.
 - **Approvals** — each member poll reads `session.resume`, whose `prompts` table
   carries `prompt_id` and `execution_generation`; the card answers with the
   canonical `approval.respond` key set (`session_id`, `execution_generation`,

@@ -86,9 +86,12 @@ const ROOM_STATE_PATH = process.env.HERMES_STAGE_ROOM_STATE
 const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
   || `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json`;
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
+// Peer-addressed member messages are shown as a gray sender→recipient indicator in a
+// profile lens; the body stays withheld unless this flag asks for it (STAGE always shows it).
+const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES === '1';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.68.3';
+const STAGE_VERSION = '0.68.4';
 
 function getGrant(home) {
   const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
@@ -3072,6 +3075,8 @@ function useHostedRoom(viewRef) {
           id: `ev-${ev.event_id}`, speaker: m.name, color: m.color, borderColor: m.borderColor,
           text, done: true, at, role: 'bot', icon: m.icon,
           parts: [{ kind: 'text', text }], asksPeer: mentionsAny(text, m.name),
+          peerTargets: Array.isArray(payload.peer_targets) ? payload.peer_targets : [],
+          peerNames: Array.isArray(payload.peer_names) ? payload.peer_names : [],
           auto: false,
         });
         statusPatch[m.name] = 'streaming…';
@@ -4217,7 +4222,18 @@ function Stage() {
       },
         h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0 },
           h(StageBanner, { columns, t }),
-          ...completed.map((b) => h(MemoBubble, bubbleProps(b, null, 0))),
+          ...completed.map((b) => {
+            const peerNames = Array.isArray(b.peerNames) ? b.peerNames.filter(Boolean) : [];
+            if (!peerNames.length || view === 'stage' || PEER_BODIES) {
+              return h(MemoBubble, bubbleProps(b, null, 0));
+            }
+            const sender = String(b.speaker || '').split(' · ')[0];
+            const label = `${sender} messaged ${peerNames.join(', ')}`;
+            return h(MemoBubble, bubbleProps({
+              ...b, machine: true, speaker: '', text: label,
+              parts: [{ kind: 'text', text: label }],
+            }, null, 0));
+          }),
           ...streaming))),
     room.approvals.length ? renderApprovalCard({
       approval: room.approvals[0],
