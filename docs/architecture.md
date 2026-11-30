@@ -8,7 +8,9 @@ not capped at six and no sharding is needed.
 ## Main components
 
 - **Host-scoped gateway connection** — one authenticated WebSocket connection to
-  the gateway, minted by the plugin's `host-grant.py` using the public attach API.
+  the gateway, minted by the plugin's `host-grant.py` through the documented
+  `hermes gateway attach` / `hermes gateway tickets` CLI. The helper imports no
+  Hermes internals, so it survives releases that move core modules.
   A host-scoped ticket serves every profile the gateway serves.
 - **Plugin room driver** — `PluginRoom` owns the room log, sequence, roster,
   rounds, message budget, member activity, and approvals. The log is local; the UI

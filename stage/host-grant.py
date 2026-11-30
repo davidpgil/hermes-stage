@@ -1,55 +1,120 @@
 #!/usr/bin/env python3
 """Mint a host-scoped gateway ticket for Hermes Stage.
 
-This is a plugin-owned client helper. It uses Hermes' public attach API; it does
-not modify or import-write Hermes core. A host-scoped ticket lets one Stage
-connection serve every profile the gateway serves, which is what the plugin-owned
-room needs to create member sessions without one connection per profile.
+Two documented CLI surfaces, no Hermes internals:
+
+1. ``hermes gateway attach --json --start`` ensures (or starts) the owner and
+   prints the owner's WebSocket ``url``, ``protocol`` and its dial ``protocols``.
+   That ticket is bound to one profile, so it is used only for the dial URL.
+2. ``hermes gateway tickets --serve`` answers one request line with an
+   ``interactive`` ticket, which is the host-scoped grant: one socket may select
+   every profile the gateway serves.
+
+On stdout the helper prints the dial target the room driver needs:
+
+    {"url": "...", "protocols": ["hermes-gateway-v1", "hermes-gateway-ticket.<ticket>"]}
+
+The ticket is a credential for the one process that dials: it is never printed
+on its own and never logged. The ticket subprotocol prefix is read from the
+attach reply, so no private constant is copied into this file.
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import os
-from pathlib import Path
+import shutil
+import subprocess
 import sys
 
-ROOT = Path(os.environ.get("HERMES_PYTHON_SRC_ROOT") or Path(__file__).resolve().parents[2])
-sys.path.insert(0, str(ROOT))
+USAGE = "usage: host-grant.py <home>"
+START_TIMEOUT = "30"
+
+
+def hermes_binary() -> str:
+    """The Hermes CLI to invoke: explicit override first, then ``hermes`` on PATH."""
+    return os.environ.get("HERMES_STAGE_HERMES_BIN") or shutil.which("hermes") or ""
+
+
+def run_cli(binary: str, args: list[str], env: dict[str, str],
+            stdin_text: str | None = None) -> tuple[int, str, str]:
+    proc = subprocess.run(
+        [binary, *args],
+        env=env,
+        input=stdin_text,
+        stdin=None if stdin_text is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=90,
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def last_json(stdout: str) -> dict | None:
+    for line in reversed([line for line in stdout.splitlines() if line.strip()]):
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict):
+            return payload
+    return None
+
+
+def fail(message: str) -> int:
+    print(f"gateway unavailable: {message}", file=sys.stderr)
+    return 1
 
 
 def main() -> int:
     if len(sys.argv) != 2:
-        print("usage: host-grant.py <home>", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
     home = sys.argv[1]
 
-    try:
-        from pm.environments import activate_dependencies
-        activate_dependencies(ROOT)
-    except Exception as exc:  # dependency environment is terminal
-        print(f"gateway unavailable: bootstrap_dependencies\n{exc}", file=sys.stderr)
-        return 1
+    binary = hermes_binary()
+    if not binary:
+        return fail("hermes CLI not found (set HERMES_STAGE_HERMES_BIN)")
 
-    try:
-        from hermes_cli.gateway_runtime_attach import attach_gateway, mint_ticket
-        from hermes_cli.gateway_client import gateway_ws_target
-    except Exception as exc:
-        print(f"gateway unavailable: import failed\n{exc}", file=sys.stderr)
-        return 1
+    env = dict(os.environ)
+    env["HERMES_HOME"] = home
 
+    # 1. Ensure/start the owner and read the dial URL from the documented attach reply.
     try:
-        attached = attach_gateway(home, start=True, timeout=30)
-        if attached.ticket is None:
-            print(f"gateway starting: deadline", file=sys.stderr)
-            return 1
-        ticket = mint_ticket(home, attached.receipt.endpoint, scope="host")
-        url, protocols = gateway_ws_target(attached.receipt.endpoint, ticket)
-    except Exception as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
+        code, out, err = run_cli(binary, ["gateway", "attach", "--json", "--start",
+                                          "--timeout", START_TIMEOUT], env)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return fail(f"attach failed ({type(exc).__name__})")
+    attached = last_json(out) if code == 0 else None
+    if not attached or not attached.get("url") or not attached.get("protocols") \
+            or not attached.get("ticket"):
+        first = err.strip().splitlines()[0] if err.strip() else "no attach verdict"
+        return fail(first)
+    url = attached["url"]
+    protocol = attached.get("protocol") or attached["protocols"][0]
+    ticket = attached["ticket"]
+    dial_protocols = attached["protocols"]
+    prefix = dial_protocols[1][:-len(ticket)] if len(dial_protocols) > 1 \
+        and dial_protocols[1].endswith(ticket) else ""
 
-    print(json.dumps({"url": url, "protocols": protocols}))
+    # 2. Mint the host-scoped interactive ticket for the profile's owner.
+    try:
+        code, out, err = run_cli(binary, ["gateway", "tickets", "--serve"], env,
+                                 stdin_text=json.dumps({"id": 1, "purpose": "interactive"}) + "\n")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return fail(f"tickets failed ({type(exc).__name__})")
+    reply = last_json(out)
+    if code != 0 or not reply or not reply.get("ok") or not reply.get("ticket"):
+        detail = "no ticket"
+        if isinstance(reply, dict) and reply.get("error"):
+            detail = str(reply["error"].get("message") or reply["error"].get("code") or "refused")
+        elif err.strip():
+            detail = err.strip().splitlines()[0]
+        return fail(detail)
+    if not prefix:
+        return fail("attach reply carried no ticket subprotocol")
+
+    print(json.dumps({"url": url, "protocols": [protocol, prefix + reply["ticket"]]}))
     return 0
 
 

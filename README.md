@@ -38,10 +38,12 @@ broadcast address.
 ## Requirements
 
 - Hermes Agent whose gateway serves the profiles in the roster. Stage mints a
-  host-scoped ticket from the gateway's public attach API; no `groups.*` methods
-  are required.
+  host-scoped ticket through the documented `hermes gateway attach` and
+  `hermes gateway tickets` CLI; no `groups.*` methods are required.
 - A gateway that serves all roster profiles (the normal multiplex gateway).
 - **Node 22.5+** on `PATH` (Node 26 tested).
+- The `hermes` CLI on `PATH` (or point `HERMES_STAGE_HERMES_BIN` at it):
+  `stage/host-grant.py` mints the ticket through it.
 - The Stage dependencies `ink`, `react`, and `string-width` installed once with npm.
 - Each non-default profile must be served by that gateway.
 
@@ -119,7 +121,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.68.2**
+Current release: **0.68.3**
 
 ## License
 

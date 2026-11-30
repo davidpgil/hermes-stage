@@ -12,6 +12,20 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.68.3] - 2026-11-30
+
+### Changed
+
+- `stage/host-grant.py` no longer imports Hermes internals (`pm.environments`,
+  `hermes_cli.gateway_runtime_attach`, `hermes_cli.gateway_client`). It now mints the
+  ticket through two documented CLI surfaces: `hermes gateway attach --json --start`
+  for the dial URL, then `hermes gateway tickets --serve` with purpose `interactive`
+  for the host-scoped ticket. `interactive` is the grant that may select every profile
+  the gateway serves, so the room's multi-profile behavior is unchanged — a
+  profile-bound `gateway attach` ticket is refused with `profile_mismatch` for any
+  sibling profile. `HERMES_STAGE_HERMES_BIN` overrides the CLI path when `hermes` is
+  not on `PATH`. This clears the catalog rule-9 private-core-import warning.
+
 ## [0.68.2] - 2026-11-30
 
 ### Fixed

@@ -5,8 +5,9 @@ open third-party network connections.
 
 ## Disclosure summary
 
-- Launches the plugin's local `host-grant.py` helper (public Hermes attach API) and a
-  local Node process.
+- Launches the plugin's local `host-grant.py` helper — which invokes the documented
+  `hermes gateway attach` / `hermes gateway tickets` CLI (it imports no Hermes
+  internals) — and a local Node process.
 - Opens loopback WebSocket connections to local Hermes gateways.
 - Does not read credentials.
 - Writes the room transcript to `$HERMES_HOME/state/hermes-stage-room.json`, or to the

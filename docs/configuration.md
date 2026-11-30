@@ -6,8 +6,12 @@ No profile names are hardcoded.
 ## Gateway prerequisites
 
 Stage uses one plugin-owned hosted room over a host-scoped gateway connection. The
-plugin mints a host-scoped ticket with its `host-grant.py` helper; no
-`hosted_rooms.profiles` entries are required.
+plugin's `host-grant.py` helper mints that ticket through the documented CLI: it
+calls `hermes gateway attach --json --start` for the dial URL, then
+`hermes gateway tickets --serve` with purpose `interactive` for the host-scoped
+grant. No `hosted_rooms.profiles` entries are required, and the helper imports no
+Hermes internals — so a Hermes release that moves core modules does not break it.
+Set `HERMES_STAGE_HERMES_BIN` if the `hermes` CLI is not on `PATH`.
 
 Every roster profile must be served by that gateway. On the normal multiplex
 gateway, the host-scoped ticket serves every served profile, and the plugin creates
