@@ -32,6 +32,12 @@ All notable changes to Hermes Stage are documented here. The format follows
   end and dropped for that session, and dropped on `/stop` or turn cancellation, so a
   resolved prompt cannot keep painting an "Approve for session" card over every view.
 
+### Internal
+
+- The peer indicator row is projected at render time by `displayBubble()` (exported
+  from `stage/entry.mjs`), so it is unit-tested without a terminal; the room log
+  keeps the reply body untouched.
+
 ## [0.68.3] - 2026-11-30
 
 ### Changed

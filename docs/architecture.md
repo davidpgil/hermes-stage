@@ -31,7 +31,8 @@ not capped at six and no sharding is needed.
   that cites other members. The UI renders that reply as a gray indicator row in a
   profile lens (body withheld) unless `HERMES_STAGE_PEER_BODIES=1`; `STAGE` always
   shows the body. The name resolver trims trailing `:`/`.` so a mid-sentence mention
-  routes.
+  routes. The lens row is a render-time projection (`displayBubble`); the room log
+  still stores the reply body.
 - **Approvals** — each member poll reads `session.resume`, whose `prompts` table
   carries `prompt_id` and `execution_generation`; the card answers with the
   canonical `approval.respond` key set (`session_id`, `execution_generation`,

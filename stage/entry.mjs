@@ -511,6 +511,21 @@ export function isAmbientMachine(b) {
   return Boolean(b && b.machine === true);
 }
 
+/**
+ * A peer-addressed member reply is shown in a profile lens as a gray
+ * "sender messaged recipient" machine row; STAGE (or PEER_BODIES) keeps the body.
+ */
+export function displayBubble(b, view, peerBodies = PEER_BODIES) {
+  const peerNames = Array.isArray(b && b.peerNames) ? b.peerNames.filter(Boolean) : [];
+  if (!peerNames.length || view === 'stage' || peerBodies) return b;
+  const sender = String(b.speaker || '').split(' · ')[0];
+  const label = `${sender} messaged ${peerNames.join(', ')}`;
+  return {
+    ...b, machine: true, speaker: '', text: label,
+    parts: [{ kind: 'text', text: label }],
+  };
+}
+
 /** Left for the user and for a bot addressing a peer; right for ordinary replies. */
 export function bubbleAlignment(b) {
   if (!b) return 'flex-end';
@@ -4222,18 +4237,7 @@ function Stage() {
       },
         h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0 },
           h(StageBanner, { columns, t }),
-          ...completed.map((b) => {
-            const peerNames = Array.isArray(b.peerNames) ? b.peerNames.filter(Boolean) : [];
-            if (!peerNames.length || view === 'stage' || PEER_BODIES) {
-              return h(MemoBubble, bubbleProps(b, null, 0));
-            }
-            const sender = String(b.speaker || '').split(' · ')[0];
-            const label = `${sender} messaged ${peerNames.join(', ')}`;
-            return h(MemoBubble, bubbleProps({
-              ...b, machine: true, speaker: '', text: label,
-              parts: [{ kind: 'text', text: label }],
-            }, null, 0));
-          }),
+          ...completed.map((b) => h(MemoBubble, bubbleProps(displayBubble(b, view), null, 0))),
           ...streaming))),
     room.approvals.length ? renderApprovalCard({
       approval: room.approvals[0],

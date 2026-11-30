@@ -16,7 +16,8 @@ Messages are public room messages. Address one profile with `@name`; there is no
 broadcast address. A member reply that names another member is shown in a profile
 lens as a gray `<sender> messaged <recipient>` indicator with the body withheld;
 `STAGE` keeps the full body, and `HERMES_STAGE_PEER_BODIES=1` publishes the body
-in lenses too.
+in lenses too. The indicator is a render-time projection (`displayBubble`) — the room
+log still stores the reply body.
 
 ## What it gives you
 
