@@ -32,6 +32,9 @@ All notable changes to Hermes Stage are documented here. The format follows
 - `probeCapacity` is no longer called by Stage; the broker supplies capacity and model
   metadata. `probeOccupancy` remains the unauthenticated, display-only `/slots` read.
   The status board updates non-default model labels from the broker after startup.
+- Public-surface git gates reject private topology names and private workspace-design
+  markers in staged content, commit messages, and pushed trees; `.githooks/commit-msg`
+  applies the commit-message half of the gate.
 
 ## [0.68.5] - 2026-11-30
 

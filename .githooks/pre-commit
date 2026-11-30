@@ -17,6 +17,7 @@ fi
 # denylist so the public hook itself stays neutral.
 private_re='(/home/[A-Za-z0-9._-]+/|/Users/[A-Za-z0-9._-]+/|192\.168\.[0-9]+\.[0-9]+|10\.10\.10\.[0-9]+|GITHUB_TOKEN|ghp_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|BEGIN (RSA|OPENSSH|EC|DSA) PRIVATE KEY)'
 profile_count_re='([0-9]+[[:space:]]+profiles?|profiles?[[:space:]]*:[[:space:]]*[0-9]+)'
+workspace_re='(workspace[[:space:]]*GOAL|GOAL\.md|workspace/hermes-stage|check-goal-sync)'
 local_denylist="$ROOT/.private-sanitize.txt"
 local_names=()
 if [ -f "$local_denylist" ]; then
@@ -36,6 +37,10 @@ for path in "${staged[@]}"; do
   fi
   if printf '%s\n' "$content" | grep -nEi "$profile_count_re"; then
     note "sanitization ERROR: fixed profile count found in $path"
+    fail=1
+  fi
+  if printf '%s\n' "$content" | grep -nEi "$workspace_re"; then
+    note "public-surface ERROR: private workspace-design marker found in $path"
     fail=1
   fi
   for name in "${local_names[@]}"; do

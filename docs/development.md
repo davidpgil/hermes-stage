@@ -23,7 +23,8 @@ stage/status-refresh.mjs  Idle status-refresh policy
 stage/package.json     JavaScript package metadata
 scripts/               Installation, reset, and hook helpers
 .githooks/pre-commit   Tracked sanitization/docs gate
-.githooks/pre-push     Refuses pushing tests to GitHub
+.githooks/commit-msg   Refuses private markers in commit messages
+.githooks/pre-push     Refuses pushing tests or private markers
 ```
 
 Local test files live in `stage/tests/`. They are intentionally untracked and are
@@ -85,12 +86,14 @@ scripts/install-hooks.sh
 
 The hooks enforce:
 
-- no private paths, credentials, fixed profile counts, or local example names in
-  staged content;
-- local project/crew names come from an optional ignored `.private-sanitize.txt`
-  denylist, so those names are not published in the hook itself;
+- no private paths, credentials, fixed profile counts, local example names, or
+  private workspace-design notes in staged content;
+- the commit-message hook applies the same public-surface gate to commit messages;
+- local project/crew and topology names come from an optional ignored
+  `.private-sanitize.txt` denylist, so those names are not published in the hook
+  itself;
 - tests are local-only: the pre-commit hook refuses staged test files and the
-  pre-push hook refuses any ref whose tree contains them;
+  pre-push hook refuses any ref whose tree contains them or private markers;
 - version consistency across the release surface;
 - a staged README update when code changes are staged;
 - at least one staged documentation update when code changes are staged;

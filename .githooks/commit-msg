@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Refuse commit messages that publish private topology names or private
+# workspace-design markers. This is the commit-message half of the public-surface
+# gate; the pre-commit and pre-push hooks cover staged content and pushed trees.
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+msg_file="${1:?commit message file required}"
+message="$(cat "$msg_file")"
+fail=0
+note() { printf '%s\n' "$*" >&2; }
+
+private_re='(/home/[A-Za-z0-9._-]+/|/Users/[A-Za-z0-9._-]+/|192\.168\.[0-9]+\.[0-9]+|10\.10\.10\.[0-9]+|GITHUB_TOKEN|ghp_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|BEGIN (RSA|OPENSSH|EC|DSA) PRIVATE KEY)'
+profile_count_re='([0-9]+[[:space:]]+profiles?|profiles?[[:space:]]*:[[:space:]]*[0-9]+)'
+workspace_re='(workspace[[:space:]]*GOAL|GOAL\.md|workspace/hermes-stage|check-goal-sync)'
+
+if printf '%s\n' "$message" | grep -nEI "$private_re"; then
+  note 'public-surface ERROR: private/local marker found in the commit message'
+  fail=1
+fi
+if printf '%s\n' "$message" | grep -nEi "$profile_count_re"; then
+  note 'public-surface ERROR: fixed profile count found in the commit message'
+  fail=1
+fi
+if printf '%s\n' "$message" | grep -nEi "$workspace_re"; then
+  note 'public-surface ERROR: private workspace-design marker found in the commit message'
+  fail=1
+fi
+
+local_denylist="$ROOT/.private-sanitize.txt"
+if [ -f "$local_denylist" ]; then
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    if printf '%s\n' "$message" | grep -Fwq -- "$name"; then
+      note "public-surface ERROR: local example '$name' found in the commit message"
+      fail=1
+    fi
+  done < "$local_denylist"
+fi
+
+exit "$fail"
