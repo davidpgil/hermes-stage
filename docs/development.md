@@ -37,7 +37,9 @@ git diff --check
 ```
 
 The tests cover delta assembly, tool-part updates, approval key dispatch and answer
-routing, skin-driven acknowledgements, mention tokenization, and capacity admission
+routing (including the canonical `approval.respond` payload and the room driver's
+`prompt_id`/`execution_generation` projection), skin-driven acknowledgements, mention
+tokenization, and capacity admission
 (probe parsing, gate limits, FIFO queueing, and serial/parallel degradation), plus the
 reconnect policy (backoff, attempt budget, terminal-error classification), the status
 resolver (focused/primary/placeholder and configured-model fallback), and the RPC retry

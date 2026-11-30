@@ -79,7 +79,8 @@ stream; the driver reads each completed turn with `session.resume`.
 
 - `/stop` — `session.interrupt` for active member sessions.
 - `/continue` — clears a bounded pause.
-- Approvals — polled per member session with `approval.pending`, answered with
+- Approvals — read from `session.resume` prompts per member session (each card
+  carries `prompt_id` and `execution_generation`), answered with canonical
   `approval.respond`.
 - `@name` — routed by the plugin room's handles; display names are normalized to
   profile handles before sending.

@@ -55,9 +55,13 @@ its reply/round budget.
 
 ## Approvals and recovery
 
-Approvals are polled per member session with `approval.pending` and answered with
-`approval.respond`. Failed and cancelled turns surface as machine notices. Use
-`/stop` to interrupt the room's active member sessions.
+Approvals are read from each member's `session.resume` snapshot: its `prompts`
+table carries the gateway's generation-bound approval, including `prompt_id` and
+`execution_generation`. A card answers with the canonical `approval.respond` key
+set — `session_id`, `execution_generation`, `prompt_id`, `choice` — because
+`request_id` is not a canonical key and the gateway refuses it. Failed and
+cancelled turns surface as machine notices. Use `/stop` to interrupt the room's
+active member sessions.
 
 ## Status board
 

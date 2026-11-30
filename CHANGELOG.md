@@ -12,6 +12,20 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.68.2] - 2026-11-30
+
+### Fixed
+
+- Approval cards could not be answered in the plugin-owned room. The driver
+  built the card from `approval.pending` and replied with the legacy payload
+  (`request_id`), which the gateway's canonical `approval.respond` contract
+  refuses with `4001 invalid_params` (`fields: ["request_id"]`); pressing Enter
+  just re-sent the invalid request. Cards are now projected from the
+  `session.resume` prompt table (which carries `prompt_id` and
+  `execution_generation`) and answered with the canonical key set
+  (`session_id`, `execution_generation`, `prompt_id`, `choice`). A resolved
+  card is withdrawn from the UI immediately instead of waiting for the next poll.
+
 ## [0.68.1] - 2026-11-29
 
 ### Changed

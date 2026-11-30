@@ -86,6 +86,13 @@ export class PluginRoom {
     return () => { this.listeners.delete(listener); };
   }
 
+  /** Wake subscribers without appending a log row (an out-of-band state change). */
+  _notify() {
+    for (const listener of this.listeners) {
+      try { listener(); } catch { /* a listener must not break the room */ }
+    }
+  }
+
   ensureRoom(members) {
     this.members = members;
     const room = {
@@ -130,6 +137,8 @@ export class PluginRoom {
     const pending = [...this.approvals.values()].map((a) => ({
       kind: 'approval',
       request_id: a.request_id,
+      prompt_id: a.prompt_id,
+      execution_generation: a.execution_generation,
       member_id: a.member.member_id,
       approval: {
         tool_name: a.tool_name,
@@ -163,29 +172,42 @@ export class PluginRoom {
   }
 
   async resume(member, sessionId) {
-    const res = await this.rpc('session.resume', { session_id: sessionId, profile: member.profile });
-    return Array.isArray(res.messages) ? res.messages : [];
+    return await this.rpc('session.resume', { session_id: sessionId, profile: member.profile });
   }
 
-  async syncApprovals(member, sessionId) {
-    try {
-      const res = await this.rpc('approval.pending', { session_id: sessionId, profile: member.profile });
-      for (const a of res.approvals || []) {
-        const id = a.request_id || a.prompt_id || a.id;
-        if (!id) continue;
-        this.approvals.set(id, {
-          request_id: id,
-          session_id: sessionId,
-          profile: member.profile,
-          member,
-          tool_name: a.tool_name || a.tool || '',
-          command: a.command || a.description || '',
-          description: a.description || '',
-          choices: Array.isArray(a.choices) && a.choices.length ? a.choices : ['once', 'deny'],
-        });
-      }
-    } catch {
-      // approval polling is best-effort; it must not fail a turn
+  /**
+   * Project the session's pending approval prompts into the room.
+   *
+   * `session.resume` returns `prompts`, the gateway's generation-bound prompt
+   * table: each approval carries `prompt_id` and `execution_generation` — the
+   * exact keys canonical `approval.respond` accepts. `approval.pending` alone
+   * exposes only `request_id`, so answering from it sends a key the canonical
+   * contract rejects (4001 invalid_params, fields ["request_id"]).
+   */
+  syncApprovals(member, sessionId, snapshot) {
+    const prompts = Array.isArray(snapshot && snapshot.prompts) ? snapshot.prompts : [];
+    const seen = new Set();
+    for (const prompt of prompts) {
+      if (!prompt || prompt.kind !== 'approval') continue;
+      const id = prompt.prompt_id;
+      if (!id) continue;
+      seen.add(id);
+      this.approvals.set(id, {
+        request_id: id,
+        prompt_id: id,
+        session_id: sessionId,
+        profile: member.profile,
+        member,
+        execution_generation: prompt.execution_generation,
+        tool_name: prompt.tool_name || prompt.tool || '',
+        command: prompt.command || prompt.description || '',
+        description: prompt.description || '',
+        choices: Array.isArray(prompt.choices) && prompt.choices.length ? prompt.choices : ['once', 'deny'],
+      });
+    }
+    // A prompt the gateway no longer lists has settled; drop its stale card.
+    for (const [id, approval] of this.approvals) {
+      if (approval.session_id === sessionId && !seen.has(id)) this.approvals.delete(id);
     }
   }
 
@@ -213,13 +235,20 @@ export class PluginRoom {
     const id = pending.request_id || pending.prompt_id;
     const found = this.approvals.get(id);
     if (!found) throw new Error('approval is no longer pending');
+    if (!Number.isFinite(found.execution_generation)) {
+      throw new Error('approval is missing its execution generation');
+    }
+    // The canonical contract is the closed key set {session_id, execution_generation,
+    // prompt_id, choice}; `request_id` is refused as an unknown key.
     await this.rpc('approval.respond', {
       session_id: found.session_id,
       profile: found.profile,
-      request_id: found.request_id,
+      execution_generation: found.execution_generation,
+      prompt_id: found.prompt_id,
       choice,
     });
     this.approvals.delete(found.request_id);
+    this._notify();
     return { choice };
   }
 
@@ -258,7 +287,9 @@ export class PluginRoom {
       return false;
     }
 
-    const baseline = (await this.resume(member, sessionId)).length;
+    const opening = await this.resume(member, sessionId);
+    const baseline = Array.isArray(opening.messages) ? opening.messages.length : 0;
+    this.syncApprovals(member, sessionId, opening);
     const row = {
       member, sessionId, status: 'running', startedAt: now(), cancelled: false,
       roundIndex, discussion: disc,
@@ -314,20 +345,22 @@ export class PluginRoom {
         });
         return false;
       }
-      await this.syncApprovals(member, sessionId);
-      if (this.approvals.size) {
-        row.status = 'waiting approval';
-      }
+      let snapshot = null;
       try {
-        const messages = await this.resume(member, sessionId);
-        const newMessages = messages.slice(baseline);
+        snapshot = await this.resume(member, sessionId);
+      } catch {
+        // transient resume failure: retry until the deadline
+      }
+      if (snapshot) this.syncApprovals(member, sessionId, snapshot);
+      const mineWaiting = [...this.approvals.values()].some((a) => a.session_id === sessionId);
+      row.status = mineWaiting ? 'waiting approval' : 'running';
+      if (snapshot && Array.isArray(snapshot.messages)) {
+        const newMessages = snapshot.messages.slice(baseline);
         const assistant = [...newMessages].reverse().find((m) => m.role === 'assistant' && norm(m.content));
         if (assistant && newMessages.some((m) => m.role === 'user')) {
           reply = norm(assistant.content);
           break;
         }
-      } catch {
-        // transient resume failure: retry until the deadline
       }
       await sleep(POLL_MS);
     }

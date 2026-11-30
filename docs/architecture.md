@@ -25,8 +25,11 @@ not capped at six and no sharding is needed.
   `max(10, members × 3)` messages per discussion.
 - **Status board** — fed by the driver's `member_activity`: running, waiting for
   approval, and the member's model.
-- **Approvals** — the driver polls `approval.pending` for each member session and
-  answers with `approval.respond`.
+- **Approvals** — each member poll reads `session.resume`, whose `prompts` table
+  carries `prompt_id` and `execution_generation`; the card answers with the
+  canonical `approval.respond` key set (`session_id`, `execution_generation`,
+  `prompt_id`, `choice`). `approval.pending` is not needed for the
+  generation-bound wait.
 - **Stop / continue** — `/stop` calls `session.interrupt` for active sessions;
   `/continue` clears a bounded pause.
 - **Screen-budgeted dialogs** — approval and profile-picker rows are deducted from
