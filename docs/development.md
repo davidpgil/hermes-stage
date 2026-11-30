@@ -9,7 +9,10 @@ README.md              New-user guide
 docs/                  Documentation
 plugin.yaml            Plugin manifest and version
 stage/entry.mjs        Stage client
-stage/capacity.mjs     Capacity probe and admission gates
+stage/capacity.mjs     Unauth. occupancy probe and admission gates
+stage/profile-capacity.py  Profile-scoped capacity broker (read-only config/model + own .env)
+stage/profile-capacity.mjs Node wrapper for the broker
+stage/host-grant.py    Host-scoped gateway ticket via documented CLI
 stage/reconnect.mjs    Bounded reconnect policy
 stage/status.mjs       Status-board source resolution
 stage/rpc-retry.mjs    Retry policy for idempotent RPC reads
