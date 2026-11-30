@@ -17,11 +17,12 @@ not capped at six and no sharding is needed.
   `session.create {profile}`, submits prompts with `prompt.submit {profile}`, and
   reads the completed turn with `session.resume {profile}`. Sessions are titled
   `Group: <room>` and hidden from the session picker.
-- **Shared transcript** — Stage polls the plugin driver's event log every 2 s and
-  renders `message.user` / `message.member` / `turn.*` / `room.activity`.
+- **Shared transcript** — the plugin notifies Stage on every appended event; the UI
+  applies it immediately and keeps a slow 15 s poll as a backstop.
 - **Profile lenses** — tabs render a filtered view of the same plugin room log.
-- **Discussion policy** — the plugin schedules responders (mentions or everyone),
-  runs up to three rounds, and uses `max(10, members × 3)` messages per discussion.
+- **Discussion policy** — the plugin schedules responders (a named mention, or all
+  members for a bare `STAGE` message), runs up to three rounds, and uses
+  `max(10, members × 3)` messages per discussion.
 - **Status board** — fed by the driver's `member_activity`: running, waiting for
   approval, and the member's model.
 - **Approvals** — the driver polls `approval.pending` for each member session and
@@ -36,8 +37,10 @@ not capped at six and no sharding is needed.
 Stage sends user text into the plugin room. The room driver appends the user event,
 plans responders, and drives member turns one at a time through the gateway session
 RPCs. It appends `turn.started`, `message.member`, `turn.settled`, and
-`room.activity` events to the local log; the UI polls that log. A member that cannot
-be started surfaces a `member.unavailable` machine notice instead of silence.
+`room.activity` events to the local log. A subscriber in the UI is notified on each
+append, so the transcript updates immediately; the 15 s poll is only a backstop. A
+member that cannot be started surfaces a `member.unavailable` machine notice
+instead of silence.
 
 ## Rendering model
 
@@ -51,7 +54,8 @@ full-width centred row with no frame or speaker label.
 
 ## Performance
 
-- Completed bubbles are memoized; polling replaces status only, not the whole log.
+- Completed bubbles are memoized; event notifications replace only the changed
+  status/bubbles, not the whole log.
 - The transcript is windowed to the visible tail (viewport plus scroll offset,
   capped at eight screens).
 - The animation tick runs on a 1 s interval; there is no per-token stream.

@@ -88,7 +88,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.68.0';
+const STAGE_VERSION = '0.68.1';
 
 function getGrant(home) {
   const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
@@ -3045,10 +3045,6 @@ function useHostedRoom(viewRef) {
         const targets = [];
         for (const match of text.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
           const handle = match[1].toLowerCase();
-          if (handle === 'all' || handle === 'everyone') {
-            for (const m of membersRef.current.values()) targets.push(m.name);
-            continue;
-          }
           for (const m of membersRef.current.values()) {
             if (m.profile.toLowerCase() === handle || m.name.split(' · ')[0].toLowerCase() === handle) {
               targets.push(m.name);
@@ -3359,6 +3355,7 @@ function useHostedRoom(viewRef) {
 
   React.useEffect(() => {
     let cancelled = false;
+    let unsubscribe = null;
     (async () => {
       try {
         const raw = await connectRaw(DEFAULT_HOME, () => {}, undefined, (err) => {
@@ -3549,7 +3546,10 @@ function useHostedRoom(viewRef) {
           }
         };
         await poll();
-        timerRef.current = setInterval(poll, 2000);
+        // Event-driven: the room notifies us on every append, so the reply no
+        // longer waits for the next poll tick. The slow poll is only a backstop.
+        unsubscribe = client.subscribe(() => { void poll(); });
+        timerRef.current = setInterval(poll, 15000);
       } catch (e) {
         if (!cancelled) {
           setOnline(false);
@@ -3561,6 +3561,7 @@ function useHostedRoom(viewRef) {
       cancelled = true;
       deadRef.current = true;
       if (timerRef.current) clearInterval(timerRef.current);
+      try { unsubscribe?.(); } catch {}
       try { wsRef.current?.close(); } catch {}
     };
   }, [applyEvents, applyState]);

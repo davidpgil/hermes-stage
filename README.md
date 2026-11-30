@@ -80,8 +80,7 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.
 - `@name` routes the message through the plugin room's member handles. Display names
-  are normalized to profile handles before sending.
-- `@all` / `@everyone` are resolved by the plugin room.
+  are normalized to profile handles before sending. There is no broadcast address.
 - **Tab / Shift+Tab** cycles profile lenses.
 - **Esc** returns to the `STAGE` room.
 - **Shift+Arrow** changes the focused profile.
@@ -95,10 +94,11 @@ Approval cards use number keys, Up/Down plus Enter, or Esc to deny. Existing
 
 ## Polling and streaming
 
-Stage polls the plugin room's local event log every 2 s. Member transcripts render
-when their `message.member` event lands; the plugin reads each member's completed
-turn with `session.resume` and does not stream token deltas. Tool progress is shown
-from the plugin driver's member activity.
+The plugin room pushes newly appended events to the UI immediately; the UI keeps a
+slow 15 s poll only as a backstop. Member transcripts render when their
+`message.member` event lands; the plugin reads each member's completed turn with
+`session.resume` and does not stream token deltas. Tool progress is shown from the
+plugin driver's member activity.
 
 ## Discussion limits
 
@@ -119,7 +119,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.68.0**
+Current release: **0.68.1**
 
 ## License
 

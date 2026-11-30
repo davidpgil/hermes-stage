@@ -34,8 +34,9 @@ does not apply, and no sharding is used.
 
 ## Mentions and alignment
 
-Mentions are highlighted as blue text tokens only: `@name`. `@all` / `@everyone` are
-handled by the gateway's discussion policy.
+Mentions are highlighted as blue text tokens only: `@name`. There is no
+`@all` or `@everyone` broadcast address; a bare message in `STAGE` is the only
+“everyone” path.
 
 Stage normalizes display-name mentions to profile handles before sending, so a tab
 name such as `Scout · Navigator` can be addressed as `@Scout` and arrives at the room as

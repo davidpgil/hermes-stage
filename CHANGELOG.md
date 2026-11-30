@@ -12,6 +12,16 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.68.1] - 2026-11-29
+
+### Changed
+
+- Room events now notify the Stage UI immediately through `PluginRoom.subscribe()`.
+  The old 2 s UI poll is reduced to a 15 s backstop. In the isolated append-to-UI
+  benchmark the observation latency dropped from **2003.9 ms to about 1.1 ms**.
+- `@all` / `@everyone` broadcast addressing was removed. A bare message in `STAGE`
+  is the room-wide path; profile mentions are `@name` only.
+
 ## [0.68.0] - 2026-11-29
 
 ### Changed

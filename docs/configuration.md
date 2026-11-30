@@ -68,12 +68,12 @@ room exposes no per-member session runtime. Stage therefore reads each profile's
 The probe is display-only: the gateway's Discussion policy owns admission. A probe
 failure degrades to a single-slot label rather than blocking the room.
 
-## Room polling
+## Room updates
 
-Stage polls the plugin room's local event log every 2 s while the room is open. It
-does not replay the whole history; the visible transcript is persisted locally.
-There is no per-token stream; the driver reads each completed turn with
-`session.resume`.
+The plugin notifies Stage immediately whenever it appends a room event; the UI
+applies the new event and state right away. A slow 15 s poll remains only as a
+backstop. The visible transcript is persisted locally. There is no per-token
+stream; the driver reads each completed turn with `session.resume`.
 
 ## Controls
 

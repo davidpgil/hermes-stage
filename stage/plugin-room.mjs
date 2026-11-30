@@ -25,7 +25,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const norm = (s) => String(s || '').trim();
 const isPass = (s) => !norm(s) || /^\(?\s*pass\s*\)?\.?$/i.test(norm(s));
 
-/** Tokens in a user message: @handle / @all / @everyone. */
+/** Tokens in a user message: @handle only. There is no broadcast address. */
 export function resolveMentions(text, members) {
   const raw = String(text || '');
   const handles = new Map(members.map((m) => [String(m.handle || m.profile).toLowerCase(), m.profile]));
@@ -33,12 +33,6 @@ export function resolveMentions(text, members) {
   const seen = new Set();
   for (const match of raw.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
     const h = match[1].toLowerCase();
-    if (h === 'all' || h === 'everyone') {
-      for (const m of members) {
-        if (!seen.has(m.profile)) { seen.add(m.profile); out.push(m.profile); }
-      }
-      continue;
-    }
     const profile = handles.get(h);
     if (profile && !seen.has(profile)) { seen.add(profile); out.push(profile); }
   }
@@ -83,6 +77,13 @@ export class PluginRoom {
     this.approvals = new Map();
     this.discussions = new Map();
     this.stoppedThrough = 0;
+    this.listeners = new Set();
+  }
+
+  /** Observe newly appended room events without the UI polling the local log. */
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
   }
 
   ensureRoom(members) {
@@ -111,6 +112,9 @@ export class PluginRoom {
       created_at: now(),
     };
     this.events.push(event);
+    for (const listener of this.listeners) {
+      try { listener(event); } catch { /* a listener must not break the room */ }
+    }
     return event;
   }
 
