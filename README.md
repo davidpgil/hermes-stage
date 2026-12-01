@@ -41,6 +41,10 @@ room log still stores the reply body.
 - Rounds and a reply budget that scales with the seated roster.
 - Live turn feedback: reasoning, tool calls and their output stream into the
   member's bubble as the gateway emits them, ending with the settled reply.
+- Boot progress: while the gateway ticket, socket and roster settle, the frame
+  shows the current startup step and elapsed seconds.
+- Fast restarts: the gateway dial target is reused after the first successful
+  attach, so later launches mint only the host-scoped ticket.
 - `/stop` interrupts active member sessions; `/continue` clears a bounded pause.
 - Failures are surfaced as notices instead of silently swallowed.
 - A configurable roster of Hermes profiles.
@@ -121,6 +125,30 @@ The default turn deadline is 30 minutes and can be changed with
 `HERMES_STAGE_TURN_TIMEOUT_MS`; on timeout the member session is interrupted and
 the room reports the configured duration.
 
+## Startup
+
+Stage paints a boot frame while it starts. It shows the current step and elapsed
+seconds:
+
+```
+⠋ starting room… [1/3] minting the gateway ticket · 4s
+```
+
+The steps are `[1/3]` minting the gateway ticket, `[2/3]` connecting to the
+gateway, and `[3/3]` seating the roster.
+
+The dial url, protocol and ticket subprotocol prefix are learned from the
+documented `gateway attach` reply and cached per profile home in the Stage state
+directory (`hermes-stage-grants.json`). Later launches and reconnects mint only the
+host-scoped ticket; a gateway restart (changed instance) falls back to the full
+attach path.
+
+The launcher line before Stage paints (`hermes: completing source-update
+dependencies…`) belongs to Hermes' package system, not Stage. Editing plugin files
+changes PM's plugin input stamp, so the first launch after a plugin update can run
+a dependency sync; `hermes pm install` commits that generation once and the sync
+stops.
+
 ## Discussion limits
 
 The plugin owns the discussion policy. It runs up to three rounds and uses a
@@ -140,7 +168,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.69.0**
+Current release: **0.70.0**
 
 ## License
 

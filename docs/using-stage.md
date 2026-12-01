@@ -70,6 +70,28 @@ set — `session_id`, `execution_generation`, `prompt_id`, `choice` — because
 cancelled turns surface as machine notices. Use `/stop` to interrupt the room's
 active member sessions.
 
+## Startup and progress
+
+While the gateway ticket, socket and roster settle, the frame shows the current
+startup step and elapsed seconds:
+
+```
+⠋ starting room… [1/3] minting the gateway ticket · 4s
+```
+
+The steps are `[1/3]` minting the gateway ticket, `[2/3]` connecting to the
+gateway, `[3/3]` seating the roster.
+
+The dial url, protocol and ticket subprotocol prefix are learned from the
+documented `gateway attach` reply and cached per profile home in the Stage state
+directory. Later launches and reconnects mint only the host-scoped ticket; a
+changed gateway instance falls back to the full attach path.
+
+If the terminal instead prints `hermes: completing source-update dependencies…`
+and appears to stall *before* the frame, that is Hermes' package system syncing
+dependencies in front of the command, not Stage. It runs once after a plugin
+change and `hermes pm install` commits that generation.
+
 ## Status board
 
 The status row shows the focused member: model, tool, activity and elapsed time from

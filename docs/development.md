@@ -149,3 +149,6 @@ The pre-commit hook requires this helper to exist and be documented here.
 5. Commit; the pre-commit hook must pass.
 6. Push the plugin release to GitHub.
 7. Run `scripts/hermes-catalog-pr.sh` and link the resulting Hermes catalog PR.
+
+Editing plugin files changes PM's plugin input stamp. After a plugin change, run
+`hermes pm install` so the next launch does not spend time in a dependency sync.

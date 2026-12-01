@@ -26,8 +26,12 @@ import shutil
 import subprocess
 import sys
 
-USAGE = "usage: host-grant.py <home>"
+USAGE = ("usage: host-grant.py <home> [--url URL --protocol PROTOCOL "
+         "--prefix PREFIX --instance INSTANCE]")
 START_TIMEOUT = "30"
+# A cached dial target that no longer answers its gateway: the caller retries the
+# full attach path instead of treating this as a room failure.
+CACHE_STALE_RC = 3
 
 # The CLI needs paths and its runtime, not the launch profile's provider secrets.
 CLI_ENV_KEEP = {
@@ -82,17 +86,81 @@ def fail(message: str) -> int:
     return 1
 
 
+def first_hello(stdout: str) -> dict | None:
+    """The gateway's first frame in a ``tickets --serve`` reply names its instance."""
+    for line in stdout.splitlines():
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict) and payload.get("type") == "hello":
+            return payload
+    return None
+
+
+def endpoint_instance(hello: dict | None) -> str:
+    endpoint = (hello or {}).get("endpoint")
+    return str(endpoint.get("instance_id") or "") if isinstance(endpoint, dict) else ""
+
+
+def mint_ticket(binary: str, env: dict[str, str]) -> tuple[int, dict | None, dict | None, str]:
+    """Mint one host-scoped ``interactive`` ticket from the documented CLI."""
+    code, out, err = run_cli(binary, ["gateway", "tickets", "--serve"], env,
+                             stdin_text=json.dumps({"id": 1, "purpose": "interactive"}) + "\n")
+    return code, last_json(out), first_hello(out), err
+
+
+CACHE_FLAGS = {"--url": "url", "--protocol": "protocol",
+               "--prefix": "prefix", "--instance": "instance"}
+
+
+def parse_cache(args: list[str]) -> dict[str, str]:
+    """Optional cached dial target learned from an earlier documented attach reply."""
+    cached = {"url": "", "protocol": "", "prefix": "", "instance": ""}
+    args = list(args)
+    while args:
+        flag = args.pop(0)
+        key = CACHE_FLAGS.get(flag)
+        if key is None or not args:
+            raise SystemExit(USAGE)
+        cached[key] = args.pop(0)
+    return cached
+
+
 def main() -> int:
-    if len(sys.argv) != 2:
+    if len(sys.argv) < 2:
         print(USAGE, file=sys.stderr)
         return 2
     home = sys.argv[1]
+    cached = parse_cache(sys.argv[2:])
 
     binary = hermes_binary()
     if not binary:
         return fail("hermes CLI not found (set HERMES_STAGE_HERMES_BIN)")
 
     env = cli_env(home)
+
+    # Fast path: the dial target (url/protocol/prefix) was already learned from a
+    # documented attach reply, so only the host-scoped ticket is minted. A changed
+    # gateway instance (restart, new port) refuses the cache and falls back.
+    if cached["url"] and cached["protocol"] and cached["prefix"]:
+        try:
+            code, reply, hello, _err = mint_ticket(binary, env)
+        except (OSError, subprocess.SubprocessError):
+            return CACHE_STALE_RC
+        if code != 0 or not reply or not reply.get("ok") or not reply.get("ticket"):
+            return CACHE_STALE_RC
+        instance = endpoint_instance(hello)
+        if cached["instance"] and instance and instance != cached["instance"]:
+            return CACHE_STALE_RC
+        print(json.dumps({
+            "url": cached["url"],
+            "protocol": cached["protocol"],
+            "prefix": cached["prefix"],
+            "instance": instance,
+            "protocols": [cached["protocol"], cached["prefix"] + reply["ticket"]],
+        }))
+        return 0
 
     # 1. Ensure/start the owner and read the dial URL from the documented attach reply.
     try:
@@ -114,11 +182,9 @@ def main() -> int:
 
     # 2. Mint the host-scoped interactive ticket for the profile's owner.
     try:
-        code, out, err = run_cli(binary, ["gateway", "tickets", "--serve"], env,
-                                 stdin_text=json.dumps({"id": 1, "purpose": "interactive"}) + "\n")
+        code, reply, hello, err = mint_ticket(binary, env)
     except (OSError, subprocess.SubprocessError) as exc:
         return fail(f"tickets failed ({type(exc).__name__})")
-    reply = last_json(out)
     if code != 0 or not reply or not reply.get("ok") or not reply.get("ticket"):
         detail = "no ticket"
         if isinstance(reply, dict) and reply.get("error"):
@@ -129,7 +195,13 @@ def main() -> int:
     if not prefix:
         return fail("attach reply carried no ticket subprotocol")
 
-    print(json.dumps({"url": url, "protocols": [protocol, prefix + reply["ticket"]]}))
+    print(json.dumps({
+        "url": url,
+        "protocol": protocol,
+        "prefix": prefix,
+        "instance": endpoint_instance(hello),
+        "protocols": [protocol, prefix + reply["ticket"]],
+    }))
     return 0
 
 

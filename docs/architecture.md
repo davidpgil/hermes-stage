@@ -76,11 +76,17 @@ notices render as a full-width centred row with no frame or speaker label.
 - The animation tick runs on a 1 s interval. Streamed turn frames
   (`reasoning.delta`, `message.delta`, `tool.*`) are pushed event-driven as they
   arrive, not on the tick.
+- The gateway dial target (url, protocol, ticket prefix) is cached per profile home
+  in `hermes-stage-grants.json`; the gateway `instance_id` validates it, so later
+  launches and reconnects mint only the host-scoped ticket.
 - Member turns are driven sequentially and read via `session.resume`; the roster
   size is not capped by the gateway.
 
 ## Limitations
 
+- Boot progress covers Stage's own startup (ticket, socket, roster). A dependency
+  sync that runs before the plugin is dispatched belongs to Hermes' package system,
+  not Stage.
 - The plugin drives each member turn with `prompt.submit` and reads the settled
   turn with `session.resume`. Live frames (`message.start`, `reasoning.delta`,
   `message.delta`, `tool.start`, `tool.complete`, `message.complete`) stream into

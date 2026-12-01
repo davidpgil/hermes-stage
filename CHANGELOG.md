@@ -12,6 +12,34 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.70.0] - 2026-12-01
+
+### Added
+
+- A boot progress frame. While the room starts, the frame shows the current step
+  and elapsed seconds: `⠋ starting room… [1/3] minting the gateway ticket · 4s`.
+  The steps are the gateway ticket, the gateway connection and roster seating.
+- The gateway dial target (url, protocol and ticket subprotocol prefix) is cached
+  per profile home in `hermes-stage-grants.json`. Later launches and reconnects
+  mint only the host-scoped ticket; the gateway `instance_id` validates the cache
+  and a restart falls back to the full `gateway attach` path. This removes one
+  CLI call from the normal startup and from reconnects.
+
+### Changed
+
+- `connectRaw()` accepts an optional phase callback so the boot frame can report
+  ticket / connecting / roster.
+- Editing plugin files changes PM's plugin input stamp, so the first launch after
+  a plugin update can run a dependency sync. The docs now say to run
+  `hermes pm install` once after a plugin change.
+
+### Verified
+
+- Live: the boot progress line was observed during ticket mint, the room rendered
+  after it, and the grant cache was written to the Stage state directory and
+  reused on the next launch.
+- Grant path timing: full attach plus ticket 12.9 s; cached ticket only 6.3 s.
+
 ## [0.69.0] - 2026-12-01
 
 ### Added

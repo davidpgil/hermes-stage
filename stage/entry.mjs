@@ -97,11 +97,40 @@ const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_F
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.69.0';
+const STAGE_VERSION = '0.70.0';
 
-function getGrant(home) {
-  const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
-  // Async so the Ink frame keeps repainting while a profile's ticket is minted.
+const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
+// Dial target learned from a documented `gateway attach` reply: url, protocol and
+// ticket subprotocol prefix. It is reused while the gateway instance is unchanged.
+const grantCache = new Map();
+
+function loadGrantCache() {
+  if (!GRANT_CACHE_PATH) return;
+  try {
+    const data = JSON.parse(readFileSync(GRANT_CACHE_PATH, 'utf8'));
+    for (const [home, entry] of Object.entries(data || {})) {
+      if (entry && entry.url && entry.protocol && entry.prefix) grantCache.set(home, entry);
+    }
+  } catch {
+    // A cache is best-effort: an unreadable file only costs one attach call.
+  }
+}
+
+function saveGrantCache() {
+  if (!GRANT_CACHE_PATH) return;
+  try {
+    const dir = dirname(GRANT_CACHE_PATH);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const tmp = `${GRANT_CACHE_PATH}.tmp`;
+    writeFileSync(tmp, JSON.stringify(Object.fromEntries(grantCache)), { mode: 0o600 });
+    renameSync(tmp, GRANT_CACHE_PATH);
+  } catch {
+    // Best-effort: a failed save never blocks the room.
+  }
+}
+
+function runGrant(helper, home, extraArgs) {
+  // Async so the Ink frame keeps repainting while a ticket is minted.
   return new Promise((resolve, reject) => {
     const env = {
       PATH: process.env.PATH || '',
@@ -115,7 +144,7 @@ function getGrant(home) {
     };
     if (process.env.HERMES_STAGE_HERMES_BIN) env.HERMES_STAGE_HERMES_BIN = process.env.HERMES_STAGE_HERMES_BIN;
     if (process.env.VIRTUAL_ENV) env.VIRTUAL_ENV = process.env.VIRTUAL_ENV;
-    execFile(PY, [helper, home], {
+    execFile(PY, [helper, home, ...extraArgs], {
       cwd: ROOT,
       env,
       timeout: 90000,
@@ -131,6 +160,40 @@ function getGrant(home) {
     });
   });
 }
+
+export async function getGrant(home) {
+  const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
+  const cached = grantCache.get(home);
+  if (cached) {
+    try {
+      const grant = await runGrant(helper, home, [
+        '--url', cached.url,
+        '--protocol', cached.protocol,
+        '--prefix', cached.prefix,
+        '--instance', cached.instance || '',
+      ]);
+      grantCache.set(home, {
+        url: grant.url, protocol: grant.protocol, prefix: grant.prefix,
+        instance: grant.instance || '',
+      });
+      saveGrantCache();
+      return grant;
+    } catch {
+      // Gateway restarted or moved: fall through to the documented attach path.
+    }
+  }
+  const grant = await runGrant(helper, home, []);
+  if (grant.url && grant.protocol && grant.prefix) {
+    grantCache.set(home, {
+      url: grant.url, protocol: grant.protocol, prefix: grant.prefix,
+      instance: grant.instance || '',
+    });
+    saveGrantCache();
+  }
+  return grant;
+}
+
+loadGrantCache();
 
 const newId = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
@@ -173,8 +236,10 @@ function scheduleRoomStateSave(bubbles) {
   }, 150);
 }
 
-export async function connectRaw(home, onEvent, onRequest, onClose) {
+export async function connectRaw(home, onEvent, onRequest, onClose, onPhase) {
+  onPhase?.('ticket');
   const grant = await getGrant(home);
+  onPhase?.('connecting');
   return new Promise((resolve, reject) => {
     let settleReady;
     let settleReadyReject;
@@ -779,12 +844,25 @@ export function tailWindow(items, lineBudget, bubbleWidth, getDisplay = () => nu
 
 
 
-function BootFrame({ columns, t, notice, focusedName, total, view, rows }) {
+export function bootPhaseLabel(phase) {
+  if (phase === 'connecting') return 'connecting to the gateway';
+  if (phase === 'roster') return 'seating the roster';
+  return 'minting the gateway ticket';
+}
+
+export function bootStep(phase) {
+  if (phase === 'connecting') return 2;
+  if (phase === 'roster') return 3;
+  return 1;
+}
+
+function BootFrame({ columns, t, notice, focusedName, total, view, rows, phase = 'ticket', elapsed = 0, tick = 0 }) {
+  const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
   return h(Box, { flexDirection: 'column', paddingX: 1, height: rows, flexShrink: 0 },
     h(StagePanelBar, { focusedName, total, view, t, columns }),
     h(Box, { key: 'boot-banner-space', height: 1, flexShrink: 0 }),
     h(StageBanner, { columns, t }),
-    h(Text, { color: t.muted }, 'starting room… connecting to the default profile'),
+    h(Text, { color: t.muted }, `${spinner} starting room… [${bootStep(phase)}/3] ${bootPhaseLabel(phase)} · ${elapsed}s`),
     h(Text, { color: t.muted, dimColor: true }, 'the rest of the crew joins once the default profile is ready'),
     notice ? h(Text, { color: t.error }, notice) : null);
 }
@@ -3050,6 +3128,7 @@ function useHostedRoom(viewRef) {
   const [notice, setNotice] = React.useState('');
   const [tick, setTick] = React.useState(0);
   const [online, setOnline] = React.useState(false);
+  const [bootPhase, setBootPhase] = React.useState('ticket');
   const [approvals, setApprovals] = React.useState([]);
   const [runtimes, setRuntimes] = React.useState({});
   const [liveMetrics, setLiveMetrics] = React.useState({});
@@ -3547,8 +3626,11 @@ function useHostedRoom(viewRef) {
             setOnline(false);
             setNotice(`gateway closed: ${err.message}`);
           }
+        }, (phase) => {
+          if (!cancelled) setBootPhase(phase);
         });
         if (cancelled) { try { raw.ws.close(); } catch {} return; }
+        setBootPhase('roster');
         wsRef.current = raw.ws;
         skinRef.current = raw.skin || {};
         const palette = buildTheme(skinRef.current);
@@ -3763,6 +3845,8 @@ function useHostedRoom(viewRef) {
 
   return {
     bubbles, statuses, notice, setNotice, tick, online, submit, approvals, respond,
+    bootPhase, bootAt: bootAtRef.current,
+    bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     bots: botsRef.current, tools, thinking, unread, clearUnread,
     queues: {}, pending: {}, gates: gatesRef.current, capacity,
@@ -4276,6 +4360,9 @@ function Stage() {
       total: room.roster.length || 1,
       view: 'stage',
       rows,
+      phase: room.bootPhase,
+      elapsed: room.bootElapsed,
+      tick: room.tick,
     });
   }
   const primary = bots.find((b) => b.primary) || bots[0];
