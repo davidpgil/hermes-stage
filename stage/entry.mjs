@@ -35,6 +35,11 @@ import { CronWatcher, DEFAULT_WATCH_HOLD_MS } from './cron-watch.mjs';
 import { automationText, isAutomationTurn, isCronReport, cronReportText, makeAutomationBubble, makeReportBubble } from './automation.mjs';
 import { buildRoomMembers } from './hosted-client.mjs';
 import { PluginRoom } from './plugin-room.mjs';
+import {
+  appendTextPart, appendReasoningPart, upsertToolPartInArray,
+  hasToolPartInArray, hasDiffPartInArray, finalBubbleText, partsText,
+} from './turn-parts.mjs';
+
 import { startProfileFeed } from './profile-feed.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep } from './presence.mjs';
 import { probeProfileCapacity } from './profile-capacity.mjs';
@@ -92,7 +97,7 @@ const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_F
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.68.9';
+const STAGE_VERSION = '0.69.0';
 
 function getGrant(home) {
   const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
@@ -553,6 +558,134 @@ export function displayBubble(b, view, peerBodies = PEER_BODIES) {
   };
 }
 
+export function turnBubbleId(turnId) {
+  return `turn:${String(turnId)}`;
+}
+
+export function makeTurnBubble(turnId, member, at = Date.now()) {
+  return {
+    id: turnBubbleId(turnId),
+    turnId: String(turnId),
+    speaker: member.name,
+    color: member.color,
+    borderColor: member.borderColor,
+    text: '',
+    done: false,
+    at,
+    role: 'bot',
+    icon: member.icon || '',
+    parts: [],
+    asksPeer: false,
+    peerTargets: [],
+    peerNames: [],
+    auto: false,
+    streaming: true,
+  };
+}
+
+/**
+ * Apply one gateway frame to the in-progress turn bubble.
+ *
+ * Frames are the gateway's own wire contract: reasoning.delta / message.delta /
+ * message.interim / tool.start / tool.complete. A turn with several tool loops
+ * keeps every reasoning block and every tool card in order, and a completed
+ * bubble ignores late frames so a replay cannot repaint it.
+ */
+export function applyTurnStream(log, { turnId, member, type, payload, at = Date.now() }) {
+  const list = Array.isArray(log) ? log.slice() : [];
+  const id = turnBubbleId(turnId);
+  let index = list.findIndex((b) => b.id === id);
+  if (index >= 0 && list[index].done) return list;
+  if (index < 0) {
+    if (!member) return list;
+    list.push(makeTurnBubble(turnId, member, at));
+    index = list.length - 1;
+  }
+  const bubble = list[index];
+  let parts = Array.isArray(bubble.parts) ? bubble.parts : [];
+  const data = payload || {};
+  if (type === 'message.start') {
+    // The bubble already exists; keep it empty until the first part lands.
+  } else if (type === 'reasoning.delta') {
+    parts = appendReasoningPart(parts, data.text);
+  } else if (type === 'message.delta' || type === 'message.interim') {
+    if (data.text != null) parts = appendTextPart(parts, data.text);
+  } else if (type === 'tool.start') {
+    parts = upsertToolPartInArray(parts, {
+      tool_id: data.tool_id || data.tool_call_id || data.id || '',
+      name: data.name || 'tool',
+      context: data.context || '',
+      labels: Array.isArray(data.labels) ? data.labels : undefined,
+      started_at: Date.now(),
+      status: 'active',
+    });
+  } else if (type === 'tool.complete') {
+    parts = upsertToolPartInArray(parts, {
+      tool_id: data.tool_id || data.tool_call_id || data.id || '',
+      name: data.name || 'tool',
+      context: data.context || '',
+      labels: Array.isArray(data.labels) ? data.labels : undefined,
+      duration_s: Number.isFinite(Number(data.duration_s)) ? Number(data.duration_s) : undefined,
+      summary: data.result_text || data.result || data.summary || '',
+      status: data.is_error ? 'error' : 'done',
+      diff: data.inline_diff ? cleanInlineDiff(data.inline_diff) || undefined : undefined,
+    });
+  } else {
+    return list;
+  }
+  list[index] = { ...bubble, parts, done: false };
+  return list;
+}
+
+/** Merge the final member reply into the streamed bubble, keeping its parts. */
+export function finalizeTurnBubble(log, { turnId, member, payload, at = Date.now() }) {
+  const list = Array.isArray(log) ? log.slice() : [];
+  const data = payload || {};
+  const incoming = Array.isArray(data.parts) ? data.parts : null;
+  const id = turnBubbleId(turnId);
+  const index = list.findIndex((b) => b.id === id);
+  let bubble = index >= 0 ? list[index] : (member ? makeTurnBubble(turnId, member, at) : null);
+  if (!bubble) return list;
+  const parts = incoming && incoming.length
+    ? incoming
+    : (Array.isArray(bubble.parts) ? bubble.parts : []);
+  const text = finalBubbleText(parts, data.text);
+  const passed = data.passed === true;
+  const next = {
+    ...bubble,
+    text: passed && !text ? '(pass)' : text,
+    parts: parts.length ? parts : [{ kind: 'text', text: passed ? '(pass)' : text }],
+    done: true,
+    streaming: false,
+    passed,
+    interrupted: data.interrupted === true,
+    peerTargets: Array.isArray(data.peer_targets) ? data.peer_targets : [],
+    peerNames: Array.isArray(data.peer_names) ? data.peer_names : [],
+    asksPeer: data.asks_peer === true || (Array.isArray(data.peer_targets) && data.peer_targets.length > 0),
+    auto: false,
+  };
+  if (index >= 0) list[index] = next;
+  else list.push(next);
+  return list;
+}
+
+/** Target profile display names from an @handle, tolerant of trailing ':' or '.'. */
+export function resolveUserTargets(text, members) {
+  const out = [];
+  const raw = String(text || '');
+  for (const match of raw.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
+    const handle = match[1].toLowerCase().replace(/[.:]+$/, '');
+    for (const m of members) {
+      const profile = String(m.profile || '').toLowerCase();
+      const short = String(m.name || '').split(' · ')[0].toLowerCase();
+      if (profile === handle || short === handle) {
+        if (!out.includes(m.name)) out.push(m.name);
+      }
+    }
+  }
+  return out;
+}
+
 /** Left for the user and for a peer initiator; right for ordinary replies. */
 export function bubbleAlignment(b) {
   if (!b) return 'flex-end';
@@ -982,46 +1115,17 @@ export function splitDiffFences(text) {
   return parts.length ? parts : null;
 }
 
-function appendTextPart(parts, delta) {
-  const next = Array.isArray(parts) ? parts.slice() : [];
-  const last = next[next.length - 1];
-  const value = String(delta);
-  if (!last || last.kind !== 'text') {
-    next.push({ kind: 'text', text: value.replace(/^\s+/, '') });
-  } else {
-    next[next.length - 1] = {
-      ...last,
-      text: last.text + (last.text ? value : value.replace(/^\s+/, '')),
-    };
-  }
-  return next;
-}
 
 export function upsertToolPart(bubble, tool) {
-  const parts = Array.isArray(bubble.parts) ? bubble.parts.slice() : [];
-  const id = String(tool.tool_id || tool.id || '');
-  let index = -1;
-  if (id) {
-    index = parts.findIndex((part) => part.kind === 'tool'
-      && String(part.tool_id || part.id || '') === id);
-  }
-  if (index < 0) {
-    index = parts.findIndex((part) => part.kind === 'tool'
-      && part.name === tool.name
-      && part.context === tool.context);
-  }
-  if (index >= 0) parts[index] = { ...parts[index], ...tool };
-  else parts.push({ kind: 'tool', ...tool });
-  return { ...bubble, parts };
+  return { ...bubble, parts: upsertToolPartInArray(bubble && bubble.parts, tool) };
 }
 
 export function hasToolPart(bubble) {
-  return Array.isArray(bubble.parts) && bubble.parts.some((part) => part.kind === 'tool');
+  return hasToolPartInArray(bubble && bubble.parts);
 }
 
 function hasDiffPart(bubble) {
-  return Array.isArray(bubble.parts) && bubble.parts.some((part) =>
-    part.kind === 'diff' || (part.kind === 'tool' && part.diff));
+  return hasDiffPartInArray(bubble && bubble.parts);
 }
 
 function renderDiffPart(diff, t, partIndex = 0, prefix = '', cwd = '') {
@@ -1137,6 +1241,16 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
           `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}`),
         b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
         parts.map((part, i) => {
+          if (part.kind === 'reasoning') {
+            const reasoning = trimTrailingSpaces(part.text);
+            if (!reasoning) return null;
+            return h(Text, {
+              key: `reasoning-${i}`,
+              color: t.muted,
+              dimColor: true,
+              wrap: 'wrap',
+            }, `💭 ${reasoning}`);
+          }
           if (part.kind === 'tool') {
             return renderToolPart(part, t, i, { cwd, width: Math.max(20, bubbleWidth - 4) });
           }
@@ -3060,9 +3174,10 @@ function useHostedRoom(viewRef) {
   }, []);
 
   const applyEvents = React.useCallback((events) => {
-    const fresh = [];
+    const ops = [];
     const statusPatch = {};
     const thinkPatch = {};
+    const appendBubble = (bubble) => ops.push({ kind: 'append', bubble });
     for (const ev of events) {
       if (!ev || !ev.event_id || seenRef.current.has(ev.event_id)) continue;
       seenRef.current.add(ev.event_id);
@@ -3082,28 +3197,20 @@ function useHostedRoom(viewRef) {
           const key = normCron(text);
           if (!cronSeenRef.current.has(key)) {
             cronSeenRef.current.add(key);
-            fresh.push(machineBubble(`⚙ cron · ${job} · ${text}`, ev.event_id, at));
+            appendBubble(machineBubble(`⚙ cron · ${job} · ${text}`, ev.event_id, at));
           }
           continue;
         }
-        const targets = [];
-        for (const match of text.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
-          const handle = match[1].toLowerCase();
-          for (const m of membersRef.current.values()) {
-            if (m.profile.toLowerCase() === handle || m.name.split(' · ')[0].toLowerCase() === handle) {
-              targets.push(m.name);
-            }
-          }
-        }
+        const targets = resolveUserTargets(text, [...membersRef.current.values()]);
         // Only new messages wake cold members; replaying the log must not.
         if (at > bootAtRef.current) {
           for (const m of membersRef.current.values()) {
             if (targets.includes(m.name)) markAwake(m.profile);
           }
         }
-        fresh.push({
+        appendBubble({
           id: `ev-${ev.event_id}`, speaker: 'You', color: 'gray', text,
-          done: true, at, role: 'user', targets: [...new Set(targets)], queued: false,
+          done: true, at, role: 'user', targets, queued: false,
         });
         continue;
       }
@@ -3111,23 +3218,48 @@ function useHostedRoom(viewRef) {
         const m = memberFor(payload.member_id);
         if (!m) continue;
         const text = String(payload.text || '');
-        if (!text.trim()) continue;
-        fresh.push({
-          id: `ev-${ev.event_id}`, speaker: m.name, color: m.color, borderColor: m.borderColor,
-          text, done: true, at, role: 'bot', icon: m.icon,
-          parts: [{ kind: 'text', text }], asksPeer: mentionsAny(text, m.name),
-          peerTargets: Array.isArray(payload.peer_targets) ? payload.peer_targets : [],
-          peerNames: Array.isArray(payload.peer_names) ? payload.peer_names : [],
-          auto: false,
-        });
+        const parts = Array.isArray(payload.parts) ? payload.parts : null;
+        const structured = parts && parts.length;
+        if (!text.trim() && !structured && payload.passed !== true) continue;
+        const finalPayload = {
+          ...payload,
+          text,
+          parts: structured ? parts : (text ? [{ kind: 'text', text }] : []),
+        };
+        if (payload.turn_id) {
+          ops.push({ kind: 'finalize', turnId: payload.turn_id, member: m, at, payload: finalPayload });
+        } else {
+          appendBubble({
+            id: `ev-${ev.event_id}`, speaker: m.name, color: m.color, borderColor: m.borderColor,
+            text: payload.passed ? '(pass)' : text, done: true, at, role: 'bot', icon: m.icon,
+            parts: finalPayload.parts, asksPeer: payload.asks_peer === true || mentionsAny(text, m.name),
+            peerTargets: Array.isArray(payload.peer_targets) ? payload.peer_targets : [],
+            peerNames: Array.isArray(payload.peer_names) ? payload.peer_names : [],
+            interrupted: payload.interrupted === true,
+            passed: payload.passed === true,
+            auto: false,
+          });
+        }
         statusPatch[m.name] = 'streaming…';
         thinkPatch[m.name] = true;
         if (at > bootAtRef.current) {
           markAwake(m.profile);
-          if (viewRef.current !== m.name) {
+          if (viewRef.current !== m.name && payload.passed !== true) {
             setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
           }
         }
+        continue;
+      }
+      if (ev.kind === 'turn.stream') {
+        const m = memberFor(payload.member_id);
+        if (!m || payload.turn_id == null || !payload.type) continue;
+        ops.push({
+          kind: 'stream', turnId: payload.turn_id, member: m, at,
+          type: payload.type, payload: payload.payload || payload,
+        });
+        statusPatch[m.name] = 'streaming…';
+        thinkPatch[m.name] = true;
+        if (at > bootAtRef.current) markAwake(m.profile);
         continue;
       }
       if (ev.kind === 'turn.started') {
@@ -3149,19 +3281,19 @@ function useHostedRoom(viewRef) {
       }
       if (ev.kind === 'turn.failed') {
         const m = memberFor(payload.member_id);
-        fresh.push(machineBubble(`⚠ ${m ? m.name : 'member'}: ${payload.error || 'turn failed'}`, ev.event_id, at));
+        appendBubble(machineBubble(`⚠ ${m ? m.name : 'member'}: ${payload.error || 'turn failed'}`, ev.event_id, at));
         if (m) { statusPatch[m.name] = 'error'; thinkPatch[m.name] = false; }
         continue;
       }
       if (ev.kind === 'turn.cancelled') {
         const m = memberFor(payload.member_id);
-        fresh.push(machineBubble(`⏹ ${m ? m.name : 'member'}: cancelled — ${payload.reason || 'stopped'}`, ev.event_id, at));
+        appendBubble(machineBubble(`⏹ ${m ? m.name : 'member'}: cancelled — ${payload.reason || 'stopped'}`, ev.event_id, at));
         if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; }
         continue;
       }
       if (ev.kind === 'turn.deferred') {
         const m = memberFor(payload.member_id);
-        fresh.push(machineBubble(`⏸ ${m ? m.name : 'member'}: deferred — ${payload.reason || 'waiting'}`, ev.event_id, at));
+        appendBubble(machineBubble(`⏸ ${m ? m.name : 'member'}: deferred — ${payload.reason || 'waiting'}`, ev.event_id, at));
         if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; }
         continue;
       }
@@ -3169,26 +3301,30 @@ function useHostedRoom(viewRef) {
         const status = String(payload.status || '');
         if (status === 'bounded') {
           boundedRef.current = payload.discussion_event_id || null;
-          fresh.push(machineBubble(`⏸ room paused after ${payload.reason_code || 'the reply budget'} — /continue to resume`, ev.event_id, at));
+          appendBubble(machineBubble(`⏸ room paused after ${payload.reason_code || 'the reply budget'} — /continue to resume`, ev.event_id, at));
         }
         continue;
       }
       if (ev.kind === 'member.unavailable') {
         const detail = payload.error || 'members could not be woken';
         const code = payload.reason_code ? ` (${payload.reason_code})` : '';
-        fresh.push(machineBubble(`⚠ ${detail}${code}`, ev.event_id, at));
+        appendBubble(machineBubble(`⚠ ${detail}${code}`, ev.event_id, at));
         continue;
       }
       if (ev.kind === 'room.stop_requested') {
-        fresh.push(machineBubble('⏹ stop requested', ev.event_id, at));
+        appendBubble(machineBubble('⏹ stop requested', ev.event_id, at));
       }
     }
-    if (fresh.length) {
-      setLog((prev) => {
-        const ids = new Set(prev.map((b) => b.id));
-        const add = fresh.filter((b) => !ids.has(b.id));
-        return add.length ? [...prev, ...add] : prev;
-      });
+    if (ops.length) {
+      setLog((prev) => ops.reduce((log, op) => {
+        if (op.kind === 'append') {
+          if (log.some((b) => b.id === op.bubble.id)) return log;
+          return [...log, op.bubble];
+        }
+        if (op.kind === 'stream') return applyTurnStream(log, op);
+        if (op.kind === 'finalize') return finalizeTurnBubble(log, op);
+        return log;
+      }, prev));
     }
     if (Object.keys(statusPatch).length) {
       setStatuses((prev) => ({ ...prev, ...statusPatch }));
@@ -3404,7 +3540,9 @@ function useHostedRoom(viewRef) {
     let unsubscribe = null;
     (async () => {
       try {
-        const raw = await connectRaw(DEFAULT_HOME, () => {}, undefined, (err) => {
+        const raw = await connectRaw(DEFAULT_HOME, (params) => {
+          try { clientRef.current?.handleEvent(params); } catch { /* a frame must not break the room */ }
+        }, undefined, (err) => {
           if (!cancelled) {
             setOnline(false);
             setNotice(`gateway closed: ${err.message}`);
@@ -3531,6 +3669,7 @@ function useHostedRoom(viewRef) {
         setRuntimes(runtimeNext);
         setFocusName(roomBots.find((b) => b.primary)?.name || roomBots[0]?.name || '');
         setOnline(true);
+        setNotice((n) => (String(n).startsWith('hosted room:') ? '' : n));
 
         // Persisted transcript is local; drop bubbles from profiles that are not
         // seated in this room so an older room's speakers never leak into it.
@@ -4182,7 +4321,7 @@ function Stage() {
     return texts.length ? texts[texts.length - 1].text : b.text;
   };
 
-  const completedAll = lens.filter((b) => b.done && (b.text || hasDiffPart(b)));
+  const completedAll = lens.filter((b) => b.done && (b.text || hasToolPart(b) || hasDiffPart(b)));
   const active = lens.filter((b) => !b.done);
 
   // Fixed chrome: one version row, one scroll-hint row, the status board,

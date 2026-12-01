@@ -73,9 +73,11 @@ active member sessions.
 ## Status board
 
 The status row shows the focused member: model, tool, activity and elapsed time from
-the plugin driver. It does not stream per-token output; replies arrive when the
-member turn is read via `session.resume`. The launch-skin icon is shown only on the
-primary/default row; non-default rows start with the bare profile name.
+the plugin driver, including the current tool and queued state. The turn itself
+streams into its bubble as the gateway emits frames — a dim reasoning line, the tool
+card, then the reply — and the settled turn is read back with `session.resume`. The
+launch-skin icon is shown only on the primary/default row; non-default rows start
+with the bare profile name.
 
 ## Plugin-side layers
 
@@ -96,12 +98,15 @@ around it remain plugin-side:
 
 The status board does not currently show context usage, latency or token rate: the
 driver exposes activity, not per-member session usage. Tool calls and diffs are
-rendered from member replies and activity frames; there are no token deltas.
+rendered from the streamed activity frames and the settled reply.
 
 ## Tool calls and diffs
 
-Member turns are rendered when their `message.member` event lands. Tool activity is
-shown from the plugin driver's member activity. Inline streamed tool diffs are not
-delivered; the driver reads the completed turn with `session.resume`.
+A member turn opens its bubble on `message.start`. Reasoning (`reasoning.delta`)
+renders as a dim `💭` line, tool activity (`tool.start` / `tool.complete`) as a `🔧`
+card with its result, and the reply (`message.delta` / `message.complete`) completes
+the same bubble. Every frame is bound by `admission_id`, so a reply to a queued
+prompt is not shown in another turn. The settled turn is also read with
+`session.resume`, which remains the authority for the final text and approvals.
 
 See also: [Configuration](configuration.md), [Architecture](architecture.md).

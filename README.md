@@ -39,6 +39,8 @@ room log still stores the reply body.
   profile-scoped broker (no credential enters Stage). Only the primary/default row
   carries the launch-skin icon; non-default rows start with the bare profile name.
 - Rounds and a reply budget that scales with the seated roster.
+- Live turn feedback: reasoning, tool calls and their output stream into the
+  member's bubble as the gateway emits them, ending with the settled reply.
 - `/stop` interrupts active member sessions; `/continue` clears a bounded pause.
 - Failures are surfaced as notices instead of silently swallowed.
 - A configurable roster of Hermes profiles.
@@ -108,10 +110,16 @@ Approval cards use number keys, Up/Down plus Enter, or Esc to deny. Existing
 ## Polling and streaming
 
 The plugin room pushes newly appended events to the UI immediately; the UI keeps a
-slow 15 s poll only as a backstop. Member transcripts render when their
-`message.member` event lands; the plugin reads each member's completed turn with
-`session.resume` and does not stream token deltas. Tool progress is shown from the
-plugin driver's member activity.
+slow 15 s poll only as a backstop. Member turns stream into their bubble as the
+gateway emits them: a dim `💭` reasoning line, the `🔧` tool card, then the final
+reply. Each frame is bound by its `admission_id`, so a reply to one queued prompt
+cannot be attributed to another member turn on the same profile session. A member
+that passes renders a visible `(pass)` marker instead of vanishing; a tool-only
+turn keeps its bubble.
+
+The default turn deadline is 30 minutes and can be changed with
+`HERMES_STAGE_TURN_TIMEOUT_MS`; on timeout the member session is interrupted and
+the room reports the configured duration.
 
 ## Discussion limits
 
@@ -132,7 +140,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.68.9**
+Current release: **0.69.0**
 
 ## License
 

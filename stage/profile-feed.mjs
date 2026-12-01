@@ -52,6 +52,9 @@ export const AUTOMATION_KINDS = new Set(['process_complete', 'async_delegation_c
 /** Classify one feed row: 'speech' | 'cron' | 'automation' | null. */
 export function feedKind(row) {
   if (!row) return null;
+  // A cron session's assistant row is the job's report, not ordinary speech:
+  // it must carry the cron tag instead of appearing as untagged bot chatter.
+  if (row.role === 'assistant' && row.source === 'cron') return 'cron';
   if (row.role === 'assistant') return 'speech';
   if (row.role !== 'user') return null;
   if (row.display_kind === 'internal_notification'
@@ -242,7 +245,7 @@ export function startProfileFeed({
             // A cron row is a report the job delivered: real content with a dim
             // tag naming the job, not a machine note.
             text = cleanCronNotification(rawText);
-            tag = `⚙ cron · ${cronJobNameFromText(rawText) || 'scheduled'}`;
+            tag = `⚙ cron · ${cronJobNameFromText(rawText) || message.title || 'scheduled'}`;
           } else if (kind === 'automation') {
             // Background-process / delegation completion: ambient machine chatter.
             text = automationDisplayText(message);

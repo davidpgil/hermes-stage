@@ -73,14 +73,23 @@ notices render as a full-width centred row with no frame or speaker label.
   status/bubbles, not the whole log.
 - The transcript is windowed to the visible tail (viewport plus scroll offset,
   capped at eight screens).
-- The animation tick runs on a 1 s interval; there is no per-token stream.
+- The animation tick runs on a 1 s interval. Streamed turn frames
+  (`reasoning.delta`, `message.delta`, `tool.*`) are pushed event-driven as they
+  arrive, not on the tick.
 - Member turns are driven sequentially and read via `session.resume`; the roster
   size is not capped by the gateway.
 
 ## Limitations
 
-- The plugin reads each member's completed turn with `session.resume`; it does not
-  stream token deltas. Replies appear when the member turn settles.
+- The plugin drives each member turn with `prompt.submit` and reads the settled
+  turn with `session.resume`. Live frames (`message.start`, `reasoning.delta`,
+  `message.delta`, `tool.start`, `tool.complete`, `message.complete`) stream into
+  one turn bubble and are bound by `admission_id`; `session.resume` remains the
+  authority for the final turn and for approval prompts.
+- A pass, or an empty reply with no tool activity, renders a visible `(pass)`
+  marker instead of dropping the turn.
+- The default turn deadline is 30 minutes (`HERMES_STAGE_TURN_TIMEOUT_MS`); a
+  timeout interrupts the member session and reports the configured duration.
 - Member sessions are per-profile execution contexts by design. A single shared
   session across profiles is not supported.
 - Every roster profile must be served by the gateway; the plugin mints one

@@ -12,6 +12,52 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.69.0] - 2026-12-01
+
+### Added
+
+- Member turns stream their reasoning and tool activity into the room bubble
+  instead of appearing only when the turn settles. A turn row now collects, in
+  order: a dim `💭` reasoning line (`reasoning.delta` / `thinking.delta`), the
+  existing `🔧` tool card (`tool.start` / `tool.complete`), and the final reply
+  (`message.delta` / `message.complete`). The shared projection lives in
+  `stage/turn-parts.mjs`, so text, reasoning and tool parts are one bubble rather
+  than duplicate rows.
+- Gateway frames are bound by `admission_id` (from the frame stamp or the
+  payload). A reply to one queued prompt can no longer be attributed to another
+  member turn on the same profile session; frames that race `prompt.submit` are
+  replayed once the receipt arrives.
+- Reasoning display is enabled explicitly: the member session runs
+  `config.set show_reasoning=on` so the gateway actually publishes
+  `reasoning.delta`.
+- A silent pass is visible. A member that passes, or returns an empty reply with
+  no tool activity, renders a `(pass)` marker instead of vanishing; a tool-only
+  turn keeps its bubble.
+
+### Changed
+
+- The turn deadline is configurable and defaults to 30 minutes instead of a hard
+  five minutes (`HERMES_STAGE_TURN_TIMEOUT_MS`); a timeout interrupts the member
+  session and reports the configured duration.
+- Active turns are keyed by turn id rather than profile, and the status board
+  reports the current tool and queued state.
+- Cron-session assistant rows in the profile feed are classified as cron reports
+  (`⚙ cron · <job>`) instead of untagged bot speech.
+
+### Fixed
+
+- A stale `hosted room: not connected` notice is cleared once the room is online.
+- Profile-lens targeting trims trailing `:` / `.` after an `@name`, so
+  `@name:` still routes to that member.
+
+### Testing
+
+- The release was verified against the live gateway: a real member turn emitted
+  `message.start`, `reasoning.delta`, `thinking.delta`, `tool.generating`,
+  `message.delta`, `tool.start`, `tool.complete` and `message.complete`, all
+  stamped with one `admission_id`, and a live `hermes stage` session rendered the
+  reasoning line, the terminal tool card and the final answer in a single bubble.
+
 ## [0.68.9] - 2026-11-30
 
 ### Fixed

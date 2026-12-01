@@ -17,8 +17,18 @@
 export const ROOM_NAME = 'Hermes Stage Room';
 export const MAX_ROUNDS = 3;
 export const MAX_MESSAGES_FLOOR = 10;
-const TURN_TIMEOUT_MS = 300000;
+const DEFAULT_TIMEOUT_MS = 1800000;
+const TURN_TIMEOUT_MS = (() => {
+  const raw = Number(process.env.HERMES_STAGE_TURN_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw >= 60000 ? raw : DEFAULT_TIMEOUT_MS;
+})();
 const POLL_MS = 1500;
+const TICK_MS = 200;
+
+import {
+  appendTextPart, appendReasoningPart, upsertToolPartInArray,
+  hasToolPartInArray, finalBubbleText, ensureFinalText,
+} from './turn-parts.mjs';
 
 const now = () => Date.now() / 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,16 +76,26 @@ export function buildMemberPrompt({ roomName, member, members, recent, roundInde
 }
 
 export class PluginRoom {
-  constructor(rpc, members = [], { roomId = 'stage-room', name = ROOM_NAME } = {}) {
+  constructor(rpc, members = [], {
+    roomId = 'stage-room', name = ROOM_NAME,
+    turnTimeoutMs = TURN_TIMEOUT_MS, pollMs = POLL_MS, tickMs = TICK_MS,
+  } = {}) {
     this.rpc = rpc;
     this.roomId = roomId;
     this.name = name;
     this.members = members;
+    this.turnTimeoutMs = turnTimeoutMs;
+    this.pollMs = pollMs;
+    this.tickMs = tickMs;
     this.seq = 0;
     this.cursor = 0;
     this.events = [];
     this.sessions = new Map();
+    this.sessionMembers = new Map();
+    this.reasoningSessions = new Set();
     this.active = new Map();
+    this.byAdmission = new Map();
+    this.pendingFrames = [];
     this.approvals = new Map();
     this.discussions = new Map();
     this.stoppedThrough = 0;
@@ -134,6 +154,9 @@ export class PluginRoom {
         member_id: row.member.member_id,
         status: row.status || 'running',
         started_at: row.startedAt,
+        turn_id: row.turnId,
+        ...(row.currentTool ? { tool: row.currentTool } : {}),
+        ...(row.progressAt ? { progress_at: row.progressAt } : {}),
       });
     }
     const pending = [...this.approvals.values()].map((a) => ({
@@ -169,8 +192,26 @@ export class PluginRoom {
       title: `Group: ${this.roomId}`,
       hidden: true,
     });
-    this.sessions.set(member.profile, snap.session_id);
-    return snap.session_id;
+    const sessionId = snap.session_id;
+    this.sessions.set(member.profile, sessionId);
+    this.sessionMembers.set(sessionId, member);
+    // The gateway only streams reasoning.delta for a session whose show_reasoning
+    // flag is on. This is a session-scoped display control, not a config write.
+    if (!this.reasoningSessions.has(sessionId)) {
+      this.reasoningSessions.add(sessionId);
+      try {
+        await this.rpc('config.set', {
+          session_id: sessionId,
+          profile: member.profile,
+          key: 'show_reasoning',
+          value: 'on',
+        });
+      } catch {
+        // Older gateway or a refused control: reasoning is still read from
+        // message.complete / resume history, so the turn is not lost.
+      }
+    }
+    return sessionId;
   }
 
   async resume(member, sessionId) {
@@ -286,6 +327,139 @@ export class PluginRoom {
     return { event: userEvent };
   }
 
+  turnIdFor(member, disc, roundIndex) {
+    return `${disc.eventId}:${member.member_id}:${roundIndex}`;
+  }
+
+  memberIndex(member) {
+    return this.members.findIndex((m) => m.profile === member.profile);
+  }
+
+  appendStream(row, type, payload) {
+    this._append('turn.stream', {
+      turn_id: row.turnId,
+      member_id: row.member.member_id,
+      member_index: this.memberIndex(row.member),
+      discussion_event_id: row.discussion.eventId,
+      round_index: row.roundIndex,
+      type,
+      payload,
+    });
+  }
+
+  /**
+   * Route one gateway session frame into the room's turn stream.
+   *
+   * The frame's admission_id is the binding: it names the exact prompt this turn
+   * submitted, so a reply to another queued prompt on the same profile session
+   * cannot be attributed to this one. The room log carries the frames; the
+   * session itself stays the gateway's.
+   */
+  handleEvent(params) {
+    if (!params || typeof params !== 'object') return;
+    const payload = params.payload || {};
+    const admissionId = String(params.admission_id || payload.admission_id || '');
+    const row = admissionId ? this.byAdmission.get(admissionId) : null;
+    if (!row) {
+      // A frame can race the prompt.submit reply; keep it until the receipt
+      // names its admission, then replay it in order.
+      if (this.pendingFrames.length < 200) this.pendingFrames.push(params);
+      return;
+    }
+    if (row.done || row.cancelled) return;
+    const type = String(params.type || '');
+    if (type === 'message.start') {
+      row.streamed = true;
+      row.progressAt = Date.now();
+      this.appendStream(row, 'message.start', {});
+      return;
+    }
+    if (type === 'reasoning.delta') {
+      row.streamed = true;
+      row.progressAt = Date.now();
+      row.parts = appendReasoningPart(row.parts, payload.text);
+      this.appendStream(row, type, { text: payload.text });
+      return;
+    }
+    if (type === 'message.delta' || type === 'message.interim') {
+      row.streamed = true;
+      row.progressAt = Date.now();
+      if (payload.text != null) row.parts = appendTextPart(row.parts, payload.text);
+      this.appendStream(row, type, { text: payload.text });
+      return;
+    }
+    if (type === 'tool.start') {
+      row.streamed = true;
+      row.progressAt = Date.now();
+      const tool = {
+        tool_id: payload.tool_id || payload.tool_call_id || payload.id || '',
+        name: payload.name || 'tool',
+        context: payload.context || '',
+        labels: Array.isArray(payload.labels) ? payload.labels : undefined,
+        started_at: Date.now(),
+        status: 'active',
+      };
+      row.parts = upsertToolPartInArray(row.parts, tool);
+      row.currentTool = tool.name;
+      row.status = 'running';
+      this.appendStream(row, type, payload);
+      return;
+    }
+    if (type === 'tool.complete') {
+      row.streamed = true;
+      row.progressAt = Date.now();
+      const tool = {
+        tool_id: payload.tool_id || payload.tool_call_id || payload.id || '',
+        name: payload.name || 'tool',
+        context: payload.context || '',
+        labels: Array.isArray(payload.labels) ? payload.labels : undefined,
+        duration_s: Number.isFinite(Number(payload.duration_s)) ? Number(payload.duration_s) : undefined,
+        summary: payload.result_text || payload.result || payload.summary || '',
+        status: payload.is_error ? 'error' : 'done',
+        diff: payload.inline_diff || undefined,
+      };
+      row.parts = upsertToolPartInArray(row.parts, tool);
+      if (row.currentTool === tool.name) row.currentTool = '';
+      this.appendStream(row, type, payload);
+      return;
+    }
+    if (type === 'message.complete') {
+      this.finalizeRow(row, payload);
+    }
+  }
+
+  finalizeRow(row, payload) {
+    if (!row || row.done) return;
+    const data = payload || {};
+    const status = String(data.status || '');
+    if (!Array.isArray(row.parts)) row.parts = [];
+    if (!row.parts.some((part) => part.kind === 'reasoning')
+        && typeof data.reasoning === 'string' && data.reasoning.trim()) {
+      row.parts = appendReasoningPart(row.parts, data.reasoning);
+      this.appendStream(row, 'reasoning.delta', { text: data.reasoning });
+    }
+    const explicit = data.text != null ? data.text : data.content;
+    row.parts = ensureFinalText(row.parts, explicit);
+    const text = finalBubbleText(row.parts, explicit);
+    if (status === 'error') {
+      row.error = data.warning || data.failure_reason
+        || (data.error_surface && data.error_surface.message) || 'turn failed';
+      row.done = true;
+      return;
+    }
+    if (status === 'interrupted' && !text) {
+      row.error = data.warning || 'turn interrupted';
+      row.done = true;
+      return;
+    }
+    const passed = text ? isPass(text) : !hasToolPartInArray(row.parts);
+    row.passed = passed;
+    row.text = passed ? '(pass)' : text;
+    row.interrupted = status === 'interrupted';
+    row.outcome = data.outcome;
+    row.done = true;
+  }
+
   async runMember(disc, member, roundIndex) {
     let sessionId;
     try {
@@ -301,14 +475,19 @@ export class PluginRoom {
     const opening = await this.resume(member, sessionId);
     const baseline = Array.isArray(opening.messages) ? opening.messages.length : 0;
     this.syncApprovals(member, sessionId, opening);
+
+    const turnId = this.turnIdFor(member, disc, roundIndex);
     const row = {
-      member, sessionId, status: 'running', startedAt: now(), cancelled: false,
-      roundIndex, discussion: disc,
+      turnId, member, sessionId, status: 'running', startedAt: now(), cancelled: false,
+      roundIndex, discussion: disc, parts: [], admissionId: null, generation: null,
+      done: false, passed: false, text: '', error: null, interrupted: false,
+      streamed: false, progressAt: Date.now(), currentTool: '',
     };
-    this.active.set(member.profile, row);
+    this.active.set(turnId, row);
     this._append('turn.started', {
+      turn_id: turnId,
       member_id: member.member_id,
-      member_index: this.members.findIndex((m) => m.profile === member.profile),
+      member_index: this.memberIndex(member),
       round_index: roundIndex,
       thread_id: disc.threadId,
       discussion_event_id: disc.eventId,
@@ -322,16 +501,18 @@ export class PluginRoom {
       roundIndex,
     });
 
+    let receipt = null;
     try {
-      await this.rpc('prompt.submit', {
+      receipt = await this.rpc('prompt.submit', {
         session_id: sessionId,
         submission_id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${member.profile}`,
         text: prompt,
         profile: member.profile,
       });
     } catch (err) {
-      this.active.delete(member.profile);
+      this.active.delete(turnId);
       this._append('turn.failed', {
+        turn_id: turnId,
         member_id: member.member_id,
         round_index: roundIndex,
         thread_id: disc.threadId,
@@ -341,15 +522,40 @@ export class PluginRoom {
       return false;
     }
 
-    const deadline = Date.now() + TURN_TIMEOUT_MS;
-    let reply = null;
-    while (Date.now() < deadline) {
+    row.admissionId = receipt && (receipt.admission_id || receipt.admissionId) || null;
+    row.generation = receipt && (receipt.execution_generation ?? receipt.executionGeneration) || null;
+    row.queued = receipt && receipt.status === 'queued';
+    row.status = row.queued ? 'queued' : 'running';
+    if (row.admissionId) {
+      this.byAdmission.set(row.admissionId, row);
+      const pending = this.pendingFrames.filter((frame) => (
+        frame && frame.session_id === sessionId
+        && (!frame.admission_id || frame.admission_id === row.admissionId)
+      ));
+      this.pendingFrames = this.pendingFrames.filter((frame) => !pending.includes(frame));
+      for (const frame of pending) this.handleEvent(frame);
+    }
+    this._append('turn.admitted', {
+      turn_id: turnId,
+      member_id: member.member_id,
+      discussion_event_id: disc.eventId,
+      round_index: roundIndex,
+      admission_id: row.admissionId,
+      execution_generation: row.generation,
+      queued: row.queued === true,
+    });
+
+    const deadline = Date.now() + this.turnTimeoutMs;
+    let lastPoll = 0;
+    while (!row.done) {
       if (row.cancelled) {
-        this.active.delete(member.profile);
+        this.active.delete(turnId);
+        if (row.admissionId) this.byAdmission.delete(row.admissionId);
         this.dropApprovalsForSession(sessionId);
         this._append('turn.cancelled', {
+          turn_id: turnId,
           member_id: member.member_id,
-          member_index: this.members.findIndex((m) => m.profile === member.profile),
+          member_index: this.memberIndex(member),
           round_index: roundIndex,
           thread_id: disc.threadId,
           discussion_event_id: disc.eventId,
@@ -357,57 +563,109 @@ export class PluginRoom {
         });
         return false;
       }
-      let snapshot = null;
-      try {
-        snapshot = await this.resume(member, sessionId);
-      } catch {
-        // transient resume failure: retry until the deadline
+      if (Date.now() >= deadline) {
+        row.error = `turn timed out after ${Math.round(this.turnTimeoutMs / 60000)} min`;
+        try {
+          await this.rpc('session.interrupt', { session_id: sessionId, profile: member.profile });
+        } catch {
+          // the turn may already be gone
+        }
+        break;
       }
-      if (snapshot) this.syncApprovals(member, sessionId, snapshot);
-      const mineWaiting = [...this.approvals.values()].some((a) => a.session_id === sessionId);
-      row.status = mineWaiting ? 'waiting approval' : 'running';
-      if (snapshot && Array.isArray(snapshot.messages)) {
-        const newMessages = snapshot.messages.slice(baseline);
-        const assistant = [...newMessages].reverse().find((m) => m.role === 'assistant' && norm(m.content));
-        if (assistant && newMessages.some((m) => m.role === 'user')) {
-          reply = norm(assistant.content);
-          break;
+
+      if (Date.now() - lastPoll >= this.pollMs) {
+        lastPoll = Date.now();
+        let snapshot = null;
+        try {
+          snapshot = await this.resume(member, sessionId);
+        } catch {
+          // transient resume failure: retry on the next poll
+        }
+        if (snapshot) {
+          this.syncApprovals(member, sessionId, snapshot);
+          const waiting = [...this.approvals.values()].some((a) => a.session_id === sessionId);
+          if (!row.done) {
+            row.status = waiting ? 'waiting approval' : (row.queued ? 'queued' : 'running');
+          }
+          // A gateway without the event stream (or a lost subscription) still
+          // yields the reply from history. Only used before any frame arrives.
+          if (!row.done && !row.streamed && Array.isArray(snapshot.messages)) {
+            const newMessages = snapshot.messages.slice(baseline);
+            const assistant = [...newMessages].reverse()
+              .find((m) => m.role === 'assistant' && norm(m.content));
+            if (assistant && newMessages.some((m) => m.role === 'user')) {
+              this.finalizeRow(row, { text: norm(assistant.content), status: 'complete' });
+            }
+          }
+        }
+        if (!row.done && row.admissionId) {
+          try {
+            const current = await this.rpc('prompt.receipt', {
+              session_id: sessionId,
+              profile: member.profile,
+              admission_id: row.admissionId,
+              include_result: true,
+            });
+            if (current && current.status === 'terminal') {
+              const result = current.result || {};
+              const finalText = (result.result && result.result.final_response)
+                ?? result.final_response ?? '';
+              this.finalizeRow(row, {
+                text: finalText,
+                status: current.outcome === 'cancelled' ? 'interrupted' : 'complete',
+                outcome: current.outcome,
+              });
+            }
+          } catch {
+            // receipt is a fallback; the stream is the primary path
+          }
         }
       }
-      await sleep(POLL_MS);
+      await sleep(this.tickMs);
     }
 
-    this.active.delete(member.profile);
-    if (reply === null) {
+    this.active.delete(turnId);
+    if (row.admissionId) this.byAdmission.delete(row.admissionId);
+    if (row.error) {
+      this.dropApprovalsForSession(sessionId);
       this._append('turn.failed', {
+        turn_id: turnId,
         member_id: member.member_id,
+        member_index: this.memberIndex(member),
         round_index: roundIndex,
         thread_id: disc.threadId,
         discussion_event_id: disc.eventId,
-        error: 'turn timed out',
+        error: row.error,
       });
       return false;
     }
 
-    const passed = isPass(reply);
+    const passed = row.passed === true;
+    const text = passed ? '(pass)' : (row.text || '');
+    const cited = passed ? [] : citedPeers(text, this.members, disc.heard, member.profile);
     if (!passed) {
       disc.heard.add(member.profile);
       disc.messages += 1;
-      disc.recent.push({ speaker: member.handle || member.profile, text: reply });
-      const cited = citedPeers(reply, this.members, disc.heard, member.profile);
+      disc.recent.push({ speaker: member.handle || member.profile, text });
       for (const p of cited) disc.cited.add(p);
-      this._append('message.member', {
-        discussion_event_id: disc.eventId,
-        member_id: member.member_id,
-        member_index: this.members.findIndex((m) => m.profile === member.profile),
-        round_index: roundIndex,
-        task_id: `task-${this.seq}`,
-        text: reply,
-        thread_id: disc.threadId,
-        peer_targets: cited,
-        peer_names: cited.map((p) => this.members.find((m) => m.profile === p)?.display_name || p),
-      });
     }
+    this._append('message.member', {
+      turn_id: turnId,
+      discussion_event_id: disc.eventId,
+      member_id: member.member_id,
+      member_index: this.memberIndex(member),
+      round_index: roundIndex,
+      task_id: `task-${this.seq}`,
+      text,
+      parts: row.parts,
+      passed,
+      interrupted: row.interrupted === true,
+      thread_id: disc.threadId,
+      peer_targets: cited,
+      peer_names: cited.map((p) => this.members.find((m) => m.profile === p)?.display_name || p),
+      asks_peer: cited.length > 0,
+    });
+
     // The turn is over: re-read the prompt table so settled approvals do not linger
     // as a stale card (the poll loop runs only while the turn is live).
     try {
@@ -417,11 +675,11 @@ export class PluginRoom {
       // the session may already be gone; its approvals are dropped below
     }
     this.dropApprovalsForSession(sessionId);
-    this.active.delete(member.profile);
     this._append('turn.settled', {
+      turn_id: turnId,
       discussion_event_id: disc.eventId,
       member_id: member.member_id,
-      member_index: this.members.findIndex((m) => m.profile === member.profile),
+      member_index: this.memberIndex(member),
       round_index: roundIndex,
       task_id: `task-${this.seq}`,
       passed,
