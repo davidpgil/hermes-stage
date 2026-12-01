@@ -21,7 +21,9 @@ not capped at six and no sharding is needed.
   `Group: <room>` and hidden from the session picker.
 - **Shared transcript** — the plugin notifies Stage on every appended event; the UI
   applies it immediately and keeps a slow 15 s poll as a backstop.
-- **Profile lenses** — tabs render a filtered view of the same plugin room log.
+- **Profile lenses** — tabs render a filtered view of the same plugin room log:
+  user messages aimed at the profile, that profile's replies, and peer messages that
+  cite it. A bare `STAGE` message remains in `STAGE`.
 - **Discussion policy** — the plugin schedules responders (a named mention, or all
   members for a bare `STAGE` message), runs up to three rounds, and uses
   `max(10, members × 3)` messages per discussion.

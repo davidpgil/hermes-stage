@@ -12,6 +12,15 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.68.8] - 2026-11-30
+
+### Changed
+
+- Profile lenses now keep only user messages aimed at that profile. A bare `STAGE`
+  message stays in `STAGE` instead of appearing in every profile tab. `STAGE` still
+  shows the full room.
+- This corrects the 0.68.7 all-lens user-message retention.
+
 ## [0.68.7] - 2026-11-30
 
 ### Changed

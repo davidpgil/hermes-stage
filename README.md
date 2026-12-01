@@ -3,7 +3,9 @@
 Hermes Stage is a terminal-based, multi-profile bot room for Hermes Agent. Running
 `hermes stage` opens one shared transcript in a **plugin-owned hosted room**: the
 `STAGE` view shows the full room, while each profile tab is a lens over the same
-conversation.
+conversation. A profile lens shows user messages aimed at that profile, that
+profile's replies, and peer messages that cite it; a bare `STAGE` message stays in
+`STAGE`.
 
 The room is owned by the plugin. It does not use the gateway's `groups.*` room,
 so the gateway's six-member roster cap does not apply, and there is no sharding.
@@ -85,7 +87,10 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - Type a message and press **Enter**. Stage sends it into the plugin room.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
-  member is routed.
+  member is routed and the message appears in that profile's lens, not the other
+  profile tabs.
+- A bare message in `STAGE` stays in `STAGE`; it is not duplicated into every
+  profile lens.
 - `@name` routes the message through the plugin room's member handles. Display names
   are normalized to profile handles before sending. There is no broadcast address.
 - **Tab / Shift+Tab** cycles profile lenses.
@@ -126,7 +131,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.68.7**
+Current release: **0.68.8**
 
 ## License
 

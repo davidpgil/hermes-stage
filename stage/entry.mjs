@@ -92,7 +92,7 @@ const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_F
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.68.7';
+const STAGE_VERSION = '0.68.8';
 
 function getGrant(home) {
   const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
@@ -522,13 +522,12 @@ export function fitText(s, width) {
  * (machine:false), so a profile that actually says or does something keeps its
  * bubble; only unattributed machine chatter loses the frame.
  */
-/** Lens view: keep every user message, the lens profile's own messages, and peer messages that cite it. */
+/** Lens view: user messages aimed at this profile, its own messages, and peer messages that cite it. */
 export function lensBubbles(all, view) {
   if (view === 'stage') return all;
   return all.filter((b) =>
-    b.role === 'user' ||
-    b.speaker === 'You' ||
     b.speaker === view ||
+    (b.role === 'user' && Array.isArray(b.targets) && b.targets.includes(view)) ||
     (b.role === 'bot' && b.speaker !== view && mentionsMember(view, b.text)));
 }
 

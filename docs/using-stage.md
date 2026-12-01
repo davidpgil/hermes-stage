@@ -6,7 +6,9 @@ are display lenses over the same transcript, not separate private chats.
 ## Room model
 
 - `STAGE` shows the unfiltered room.
-- Each profile tab filters the same room log to that profile's lens.
+- Each profile tab filters the same room log to that profile's lens: user messages
+  aimed at that profile, that profile's replies, and peer messages that cite it. A
+  bare `STAGE` message stays in `STAGE` and is not duplicated into profile tabs.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.
