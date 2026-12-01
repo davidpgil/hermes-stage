@@ -92,7 +92,7 @@ const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_F
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.68.8';
+const STAGE_VERSION = '0.68.9';
 
 function getGrant(home) {
   const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
@@ -3440,7 +3440,7 @@ function useHostedRoom(viewRef) {
           profile: p.name,
           name: displayName(p, skinRef.current, defaultAgentRef.current),
           isDefault: !!p.is_default,
-          icon: profileIcon(p, skinRef.current),
+          icon: p.is_default ? profileIcon(p, skinRef.current) : '',
           connected: !!p.is_default,
           model: p.model || '',
           home: p.path || '',
@@ -3489,7 +3489,7 @@ function useHostedRoom(viewRef) {
             name,
             color: palette.label,
             borderColor: palette.bubbleBorder || palette.border,
-            icon: profileIcon(profile, skinRef.current),
+            icon: profile.is_default ? profileIcon(profile, skinRef.current) : '',
           });
         }
         membersRef.current = memberMap;
@@ -4153,6 +4153,8 @@ function Stage() {
   const statusSource = resolveStatusSource(bots, room.roster, room.focusName);
   const statusBots = statusSource ? [statusSource] : [];
   const statusRows = statusBots.map((b) => {
+    // Only the primary/default profile is branded by the launching skin. A non-default
+    // row must not inherit that icon: it renders as a stray leading glyph before the name.
     const queuedCount = (room.queues[b.name] || 0) + Math.max(0, (room.pending[b.name] || 0) - 1);
     const gate = room.gates && b.endpoint ? room.gates.get(b.endpoint) : null;
     const capacityInfo = gate
@@ -4167,7 +4169,7 @@ function Stage() {
     return {
       key: b.name,
       focused: b.name === focusedName,
-      icon: b.icon || '',
+      icon: b.primary ? (b.icon || '') : '',
       ...parts,
       profile: anchor && b.primary ? `${parts.profile} (default)` : parts.profile,
     };

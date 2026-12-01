@@ -74,7 +74,8 @@ active member sessions.
 
 The status row shows the focused member: model, tool, activity and elapsed time from
 the plugin driver. It does not stream per-token output; replies arrive when the
-member turn is read via `session.resume`.
+member turn is read via `session.resume`. The launch-skin icon is shown only on the
+primary/default row; non-default rows start with the bare profile name.
 
 ## Plugin-side layers
 

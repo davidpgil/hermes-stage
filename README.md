@@ -36,7 +36,8 @@ room log still stores the reply body.
   delegation notifications mirrored from each profile's `state.db`.
 - A focused status board for each profile, fed by the plugin driver's member
   activity, with the model and the brain's `cap n/n serial` label from a
-  profile-scoped broker (no credential enters Stage).
+  profile-scoped broker (no credential enters Stage). Only the primary/default row
+  carries the launch-skin icon; non-default rows start with the bare profile name.
 - Rounds and a reply budget that scales with the seated roster.
 - `/stop` interrupts active member sessions; `/continue` clears a bounded pause.
 - Failures are surfaced as notices instead of silently swallowed.
@@ -131,7 +132,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.68.8**
+Current release: **0.68.9**
 
 ## License
 

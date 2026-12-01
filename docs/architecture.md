@@ -59,7 +59,9 @@ instead of silence.
 
 Stage uses Ink with a fixed transcript viewport and incremental repainting. Profile
 tabs are not separate sessions; they are lens views over the shared room state.
-The status board shows the focused member's activity and model.
+The status board shows the focused member's activity and model. Only the
+primary/default row carries the launch-skin icon; a non-default row must not inherit
+that icon (it would show as a stray leading glyph before the name).
 
 Bubbles are directional: the user's own bubbles and a peer-initiating bot bubble sit
 left; ordinary bot replies sit right; peer markers stay left; ambient machine

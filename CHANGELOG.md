@@ -12,6 +12,15 @@ All notable changes to Hermes Stage are documented here. The format follows
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
 
+## [0.68.9] - 2026-11-30
+
+### Fixed
+
+- The status board no longer prepends the launching skin's icon to non-default
+  profiles. The icon was inherited from the default/launch skin, so each non-default
+  row showed a stray leading glyph (`🖥️ 🌱`) before the name; it could render as a
+  letter in some terminals. Only the primary/default row keeps the skin icon.
+
 ## [0.68.8] - 2026-11-30
 
 ### Changed
