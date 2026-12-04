@@ -2,8 +2,9 @@
  * Profile-scoped capacity broker (Node side).
  *
  * Runs `profile-capacity.py` with only that profile's home and a sanitized
- * environment. The helper never returns a credential, and Stage never receives
- * one. Failure degrades to the conservative one-slot gate.
+ * environment. The helper reads the profile's key through the public
+ * `agent.secret_scope` API and never returns it; Stage never receives one.
+ * Failure degrades to the conservative one-slot gate.
  */
 import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
@@ -25,6 +26,9 @@ export function probeProfileCapacity(home) {
       LANG: process.env.LANG || '',
       LC_ALL: process.env.LC_ALL || '',
       HERMES_HOME: home,
+      HERMES_STAGE_ROOT: process.env.HERMES_STAGE_ROOT || '',
+      HERMES_STAGE_PYTHONPATH: process.env.HERMES_STAGE_PYTHONPATH || '',
+      PYTHONPATH: process.env.PYTHONPATH || '',
     };
     execFile(PY, [HELPER, home], { env, timeout: 9000, maxBuffer: 64 * 1024 }, (err, stdout) => {
       if (err) {

@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""Profile-scoped capacity probe for Hermes Stage.
+"""Profile-scoped, unauthenticated capacity probe for Hermes Stage.
 
 The Stage UI never reads a profile's config, `.env`, or credential. It calls this
-helper with one profile home. The helper resolves that profile's own endpoint and
-key inside its own process, probes only that profile's endpoint, and prints only
-JSON numbers plus display metadata. The key is never printed, cached, or returned.
+helper with one profile home. The helper reads only that profile's top-level
+`model:` block and probes that profile's endpoint only when the endpoint is
+local/LAN. When the profile declares `key_env`, the helper binds the profile's
+own secret scope through the public `agent.secret_scope` API and reads the key
+with `get_secret`; it does not read `.env` directly. The key is used only for the
+probe request and is never printed, cached, or returned. Remote endpoints
+degrade to the conservative one-slot gate.
 
 Usage: profile-capacity.py <profile-home>
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -18,7 +23,19 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-MODEL_FIELDS = {"default", "provider", "base_url", "context_length", "api_mode", "key_env"}
+# The helper is launched with the Hermes interpreter, but its sanitized env does
+# not carry the plugin host's Python path. Add the install root and the host's
+# Hermes site-packages so the public agent.secret_scope API can be imported
+# without reading any profile file directly.
+_EXTRA_PATH = os.environ.get("HERMES_STAGE_PYTHONPATH") or os.environ.get("PYTHONPATH", "")
+for _entry in reversed([p for p in _EXTRA_PATH.split(os.pathsep) if p and os.path.isdir(p)]):
+    if _entry not in sys.path:
+        sys.path.insert(0, _entry)
+_ROOT = os.environ.get("HERMES_STAGE_ROOT", "")
+if _ROOT and _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+MODEL_FIELDS = {"default", "base_url", "key_env"}
 EMPTY = {"available": False, "slots": 1, "ctx": 0, "model": "", "base_url": "", "error": ""}
 
 
@@ -47,30 +64,6 @@ def read_model_block(path: Path) -> dict[str, str]:
     return out
 
 
-def read_dotenv(path: Path, name: str) -> str:
-    """Read one key from the profile's own .env, streaming only until it matches."""
-    try:
-        with path.open("r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                if line.startswith("export "):
-                    line = line[7:].strip()
-                key, sep, value = line.partition("=")
-                if not sep or key.strip() != name:
-                    continue
-                value = value.strip()
-                if value[:1] in ("'", '"') and value[-1:] == value[:1]:
-                    value = value[1:-1]
-                else:
-                    value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
-                return value
-    except OSError:
-        return ""
-    return ""
-
-
 def normalize_endpoint(endpoint: str) -> str:
     base = endpoint.strip().rstrip("/")
     if base.endswith("/v1"):
@@ -87,16 +80,58 @@ def is_local_host(host: str) -> bool:
     return bool(re.match(r"^172\.(1[6-9]|2[0-9]|3[01])\.", host))
 
 
-def probe(base: str, key: str) -> dict:
+class RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect.
+
+    The probe may carry the profile's key. Following any redirect could forward
+    that credential to a different host, port or path, so a redirect is a probe
+    failure rather than a hop.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        fp.close()
+        raise urllib.error.HTTPError(
+            req.full_url, code, "redirect refused", headers, None
+        )
+
+
+OPENER = urllib.request.build_opener(RefuseRedirects())
+
+
+def resolve_profile_key(home: Path, key_env: str) -> str:
+    """Read the profile's own key through its scoped secret mapping.
+
+    The plugin never reads `.env` directly. It binds the profile's secret scope with
+    the public `agent.secret_scope` API, reads the configured key with `get_secret`,
+    and resets the scope before returning. Any failure yields no key, so the
+    probe degrades to the one-slot gate.
+    """
+    if not key_env:
+        return ""
+    try:
+        from agent.secret_scope import (
+            build_profile_secret_scope,
+            get_secret,
+            reset_secret_scope,
+            set_secret_scope,
+        )
+
+        token = set_secret_scope(build_profile_secret_scope(home), profile_home=str(home))
+        try:
+            return get_secret(key_env, "") or ""
+        finally:
+            reset_secret_scope(token)
+    except Exception:
+        return ""
+
+
+def probe(base: str, key: str = "") -> dict:
     headers = {"Accept": "application/json"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    local = is_local_host(urlsplit(base).hostname or "")
-    if not key and not local:
-        return {"available": False, "error": "remote endpoint requires a profile credential"}
     try:
         req = urllib.request.Request(f"{base}/props", headers=headers)
-        with urllib.request.urlopen(req, timeout=4) as resp:
+        with OPENER.open(req, timeout=4) as resp:
             data = json.load(resp)
         slots = int(data.get("total_slots") or 1)
         ctx = 0
@@ -124,13 +159,11 @@ def main() -> int:
     result["base_url"] = base
     if not base:
         result["error"] = "no model endpoint"
-        print(json.dumps(result))
-        return 0
-    key = ""
-    key_env = model.get("key_env", "")
-    if key_env:
-        key = read_dotenv(home / ".env", key_env)
-    result.update(probe(base, key))
+    elif not is_local_host(urlsplit(base).hostname or ""):
+        result["error"] = "remote endpoint; capacity probe skipped"
+    else:
+        key = resolve_profile_key(home, model.get("key_env", ""))
+        result.update(probe(base, key))
     print(json.dumps(result))
     return 0
 

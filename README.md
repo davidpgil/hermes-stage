@@ -36,7 +36,7 @@ room log still stores the reply body.
   delegation notifications mirrored from each profile's `state.db`.
 - A focused status board for each profile, fed by the plugin driver's member
   activity, with the model and the brain's `cap n/n serial` label from a
-  profile-scoped broker (no credential enters Stage). Only the primary/default row
+  profile-scoped broker using the profile's own scoped credential (no credential enters Stage). Only the primary/default row
   carries the launch-skin icon; non-default rows start with the bare profile name.
 - Rounds and a reply budget that scales with the seated roster.
 - Live turn feedback: reasoning, tool calls and their output stream into the

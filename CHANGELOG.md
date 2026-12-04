@@ -14,6 +14,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 
 ## [0.70.0] - 2026-12-01
 
+### Security
+
+- The capacity broker no longer reads any profile's `.env` directly or resolves
+  `key_env` from it. `stage/profile-capacity.py` binds the profile's own scope through
+  the public `agent.secret_scope` API, reads `key_env` with `get_secret`, and probes
+  `/props` only for local/LAN endpoints, sending the key as a bearer token for that
+  request only. The key is never printed, cached, or returned to Stage. Remote
+  endpoints are skipped and fall back to one slot, and every redirect is refused.
+  This supersedes the 0.68.6 broker's `.env` read.
+
 ### Added
 
 - A boot progress frame. While the room starts, the frame shows the current step

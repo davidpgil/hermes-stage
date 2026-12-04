@@ -1,29 +1,35 @@
 # Security and Disclosures
 
 Hermes Stage is a local terminal client. It does not modify Hermes core. It opens
-loopback WebSocket connections to local gateways. Capacity is read by a plugin-local,
-profile-scoped broker: each probe runs inside one profile's own home and returns only
-slot/context numbers and display metadata to Stage. Stage never receives a profile
-credential, and it opens no other connections.
+loopback WebSocket connections to local gateways and, for local/LAN model
+endpoints, a display-only HTTP probe. Capacity is read by a plugin-local,
+profile-scoped broker: each probe runs inside one profile's own home, binds that
+profile's secret scope through the public `agent.secret_scope` API, reads the
+configured `key_env` with `get_secret`, and returns only slot/context numbers and
+display metadata to Stage. Stage never receives a profile credential.
 
 ## Disclosure summary
 
 - Launches the plugin's local `host-grant.py` helper — which invokes the documented
   `hermes gateway attach` / `hermes gateway tickets` CLI — and a local Node process.
-  The plugin imports only the allowlisted public `hermes_constants.get_hermes_home`
-  helper; it uses no private Hermes internals.
+  The plugin imports only public plugin APIs (`hermes_constants.get_hermes_home`
+  and `agent.secret_scope`); it uses no private Hermes internals.
 - Opens loopback WebSocket connections to local Hermes gateways.
 - Runs `stage/profile-capacity.py` once per profile home for the display-only capacity
-  label. That helper reads only the profile's top-level `model:` block and resolves
-  that profile's own `key_env` from that profile's `.env`; it probes only that
-  profile's configured endpoint and returns only `{slots, ctx, model, base_url}`.
-  Stage never receives a provider credential. Remote endpoints are not probed
-  without a profile credential.
+  label. That helper reads only the profile's top-level `model:` block, binds the
+  profile's own secret scope through `agent.secret_scope`, reads the declared
+  `key_env` with `get_secret`, and probes only a local/LAN endpoint. The key is used
+  for that probe request only; it is never printed, cached, or returned to Stage. The
+  plugin does not read `.env` directly; it binds the profile's scope through the
+  public `agent.secret_scope` API. Remote endpoints are not probed; every redirect is
+  refused.
 - Stage does hold the one host-scoped gateway ticket it must dial; the ticket is
   never printed or logged.
 - The occupancy `/slots` read remains unauthenticated.
 - Stage's host environment and the Hermes CLI environment are allowlisted; provider
-  secrets are not passed to Stage or inherited by the helper/CLI.
+  secrets are not passed through Stage's environment. The capacity helper resolves
+  one profile key through that profile's own scoped secret mapping, uses it for the
+  probe, and never returns it.
 - Writes the room transcript to `$HERMES_HOME/state/hermes-stage-room.json`, or to the
   path set by `HERMES_STAGE_ROOM_STATE`.
 - Uses only public npm dependencies (`ink`, `react`, `string-width`); no private Hermes

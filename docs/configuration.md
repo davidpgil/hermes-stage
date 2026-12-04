@@ -73,11 +73,14 @@ profile-scoped capacity broker** (`stage/profile-capacity.py`) for:
 - the `base_url` for the brain's `cap n/n serial` label;
 - the endpoint's slot count and context window.
 
-The broker runs inside one profile's own home. It reads only that profile's
-top-level `model:` block, resolves that profile's own `key_env` from that profile's
-`.env`, probes only that profile's endpoint, and returns only `{slots, ctx, model,
-base_url}`. Stage never receives a credential. A remote endpoint without a profile
-credential is not probed; a local endpoint may be probed unauthenticated. The status
+The broker runs inside one profile's own home. It reads only that profile's top-level
+`model:` block, binds the profile's own secret scope through `agent.secret_scope`,
+reads the declared `key_env` with `get_secret`, and probes only a local/LAN endpoint.
+The key is used for that probe request only and is never returned; Stage never
+receives a credential. The plugin does not read `.env` directly; it binds the
+profile's scope through the public `agent.secret_scope` API. Remote endpoints are
+not probed; the probe degrades to the one-slot label, and every redirect is refused.
+Slot counts are a llama-server feature. The status
 board updates non-default model labels from the broker after startup.
 
 The probe is display-only: the gateway's Discussion policy owns admission. A probe

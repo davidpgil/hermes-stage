@@ -1,9 +1,9 @@
 """Hermes Stage — `hermes stage` CLI entrypoint.
 
-Public surfaces only: the plugin registers a CLI subcommand and launches its own
-Ink host. It imports only the allowlisted public helper
-`hermes_constants.get_hermes_home`; no private Hermes internals, no core patches,
-and no `hermes --tui` renderer changes.
+Public plugin APIs only: the plugin registers a CLI subcommand and launches its
+own Ink host. The plugin uses the public `hermes_constants.get_hermes_home` and
+`agent.secret_scope` APIs; no private Hermes internals, no core patches, and no
+`hermes --tui` renderer changes.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ STAGE_ENTRY = PLUGIN_ROOT / "stage" / "entry.mjs"
 STAGE_ENV_KEEP = {
     "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR",
     "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
-    "HERMES_INSTALL_DIR", "NODE_PATH", "NODE_OPTIONS",
+    "HERMES_INSTALL_DIR", "NODE_PATH", "NODE_OPTIONS", "PYTHONPATH",
     "HERMES_STAGE_HERMES_BIN",
 }
 
@@ -146,6 +146,9 @@ def _handler(args) -> int:
 
     env = _stage_env()
     env["HERMES_STAGE_ROOT"] = str(root)
+    env["HERMES_STAGE_PYTHONPATH"] = os.pathsep.join(
+        str(p) for p in sys.path if p and ("site-packages" in str(p) or str(p) == str(root))
+    )
     env["HERMES_STAGE_PY"] = sys.executable
     env["HERMES_STAGE_HOME"] = str(default_home)
     os.execve(node, [node, str(entry)], env)

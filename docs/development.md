@@ -10,7 +10,7 @@ docs/                  Documentation
 plugin.yaml            Plugin manifest and version
 stage/entry.mjs        Stage client
 stage/capacity.mjs     Unauth. occupancy probe and admission gates
-stage/profile-capacity.py  Profile-scoped capacity broker (read-only config/model + own .env)
+stage/profile-capacity.py  Profile-scoped capacity broker (model block + scoped key via agent.secret_scope; local/LAN probe)
 stage/profile-capacity.mjs Node wrapper for the broker
 stage/host-grant.py    Host-scoped gateway ticket via documented CLI
 stage/reconnect.mjs    Bounded reconnect policy
