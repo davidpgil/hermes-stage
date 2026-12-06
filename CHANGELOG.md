@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.74.0] - 2026-12-06
+
+### Changed
+
+- Profile tabs now reorder by last speech: the profile that most recently
+  communicated sits leftmost. Profiles that have not spoken keep their frozen
+  roster order behind the spoken ones, and keyboard/arrow cycling follows the
+  same order. The room roster itself is not mutated; the order is a render-time
+  projection.
+
 ## [0.73.1] - 2026-12-06
 
 ### Changed

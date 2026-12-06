@@ -97,7 +97,7 @@ const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_F
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.73.1';
+const STAGE_VERSION = '0.74.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -948,6 +948,37 @@ export function nextTabCursor(profiles, current, dir) {
 export function nextTabScroll(current, delta, count) {
   if (!Number.isFinite(count) || count <= 0) return 0;
   return Math.max(0, Math.min(count - 1, current + delta));
+}
+
+/**
+ * Order profile rows for the tab row: the profile that spoke most recently is
+ * leftmost. Profiles that have not spoken keep their roster order behind the
+ * spoken ones, and equal timestamps keep roster order. This is a render-time
+ * projection only; the room roster stays frozen.
+ */
+export function orderTabsByLastSpeech(roster, bubbles) {
+  const rows = Array.isArray(roster) ? roster : [];
+  const last = new Map();
+  for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
+    if (!bubble || !bubble.speaker || bubble.speaker === 'You') continue;
+    const raw = bubble.at;
+    let at = null;
+    if (typeof raw === 'number') at = raw;
+    else if (typeof raw === 'string' && raw) {
+      const numeric = Number(raw);
+      at = Number.isFinite(numeric) ? numeric : Date.parse(raw);
+    }
+    if (!Number.isFinite(at)) continue;
+    if (!last.has(bubble.speaker) || at > last.get(bubble.speaker)) last.set(bubble.speaker, at);
+  }
+  const entries = rows.map((row, index) => ({ row, index, at: last.get(row.name) ?? null }));
+  entries.sort((a, b) => {
+    if (a.at === b.at) return a.index - b.index;
+    if (a.at === null) return 1;
+    if (b.at === null) return -1;
+    return b.at - a.at;
+  });
+  return entries.map((entry) => entry.row);
 }
 
 export function connectingOrbGlyph(tick) {
@@ -2570,6 +2601,9 @@ function Stage() {
   const lastLensRef = React.useRef('');
   viewRef.current = view;
   const room = useHostedRoom(viewRef);
+  // Tab order is a render-time projection: the profile that spoke most recently
+  // moves to the far left. The frozen room roster itself is not reordered.
+  const orderedRoster = orderTabsByLastSpeech(room.roster, room.bubbles);
   const [tabCursor, setTabCursor] = React.useState('stage');
   const tabCursorRef = React.useRef('stage');
   tabCursorRef.current = tabCursor;
@@ -2839,7 +2873,7 @@ function Stage() {
   }, [view, room.focusName, room.bots, switchView]);
 
   const cycleView = React.useCallback((dir = 1) => {
-    const profiles = room.roster.map((r) => r.name);
+    const profiles = orderedRoster.map((r) => r.name);
     if (!profiles.length) return;
     if (view === 'stage') {
       const target = lastLensRef.current || profiles[0];
@@ -2850,10 +2884,10 @@ function Stage() {
     const idx = list.indexOf(view);
     const next = list[(idx + dir + list.length) % list.length];
     switchView(next);
-  }, [view, room.roster, switchView]);
+  }, [view, orderedRoster, switchView]);
 
   const moveView = React.useCallback((dir) => {
-    const profiles = room.roster.map((r) => r.name);
+    const profiles = orderedRoster.map((r) => r.name);
     if (!profiles.length) return false;
     const next = nextTabCursor(profiles, tabCursorRef.current, dir);
     if (next === tabCursorRef.current) return false;
@@ -2862,7 +2896,7 @@ function Stage() {
     tabCursorRef.current = next;
     setTabCursor(next);
     return true;
-  }, [room.roster]);
+  }, [orderedRoster]);
 
   // Click hit-testing. Each clickable row registers its measured layout box;
   // SGR mouse coordinates are converted from 1-based screen cells to the
@@ -3089,9 +3123,10 @@ function Stage() {
     : '';
 
   const bots = room.bots;
-  // Tabs come from the one-shot roster, so the whole crew is visible from the first
-  // full frame; each tab un-dims as its profile connects.
-  const tabs = room.roster.map((r) => ({
+  // Profile tabs follow the render-time speech order: the profile that spoke
+  // most recently is leftmost. Profiles that have not spoken stay behind the
+  // spoken ones in roster order; each tab un-dims as its profile connects.
+  const tabs = orderedRoster.map((r) => ({
     name: r.name,
     icon: r.icon || '',
     primary: !!r.isDefault,

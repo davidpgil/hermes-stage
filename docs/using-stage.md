@@ -9,6 +9,9 @@ are display lenses over the same transcript, not separate private chats.
 - Each profile tab filters the same room log to that profile's lens: user messages
   aimed at that profile, that profile's replies, and peer messages that cite it. A
   bare `STAGE` message stays in `STAGE` and is not duplicated into profile tabs.
+- Profile tabs reorder at render time: the member that spoke most recently is
+  leftmost. Members that have not spoken keep their frozen roster order behind the
+  spoken ones; the room roster itself is never reordered.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.
