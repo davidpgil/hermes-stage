@@ -4,6 +4,25 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.72.0] - 2026-12-06
+
+### Changed
+
+- Awake profile tabs show a grey filled orb (`●`) instead of a blank slot.
+- Sleeping profile tabs use dim grey text rather than the theme text color, and
+  the profile-tab row now paints a black background so the dim labels stay
+  legible without following a light terminal theme.
+- The sleeping tab keeps its empty circle (`○`) indicator.
+
+### Fixed
+
+- Removed the tab label's dependency on the skin `completionBg`; the tab row is
+  black regardless of the skin, so asleep names no longer blend into a light
+  background.
+- The pre-commit changelog gate no longer fails on a large staged changelog:
+  `grep -q` now reads from a here-string instead of a `printf` pipe, avoiding
+  SIGPIPE under `pipefail`.
+
 ## [0.71.0] - 2026-12-06
 
 ### Added

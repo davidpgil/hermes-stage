@@ -166,7 +166,7 @@ fi
 previous_plugin_version="$(git show HEAD:plugin.yaml 2>/dev/null | sed -n 's/^version: "\(.*\)"/\1/p' | head -n 1 || true)"
 if [ -n "$previous_plugin_version" ] && [ "$plugin_version" != "$previous_plugin_version" ]; then
   changelog_staged="$(git show :CHANGELOG.md 2>/dev/null || true)"
-  if ! printf '%s\n' "$changelog_staged" | grep -qF "## [$plugin_version]"; then
+  if ! grep -qF "## [$plugin_version]" <<< "$changelog_staged"; then
     note "changelog ERROR: no entry for version $plugin_version in CHANGELOG.md"
     fail=1
   fi

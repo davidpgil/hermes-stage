@@ -97,7 +97,7 @@ const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_F
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.71.0';
+const STAGE_VERSION = '0.72.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -949,7 +949,7 @@ export function tabIndicator({ status = 'ready', count = 0, needsApproval = fals
   const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
   if (needsApproval) return { glyph: '!', color: '#2ecc71', dim: false };
   if (count > 0) return { glyph: '●', color: '#5aa9ff', dim: false };
-  if (status === 'not-ready') return { glyph: '○', color: t.muted || 'gray', dim: false };
+  if (status === 'not-ready') return { glyph: '○', color: 'gray', dim: false };
   if (status === 'error' || status === 'offline') {
     return { glyph: '●', color: t.error, dim: status === 'offline' };
   }
@@ -962,7 +962,7 @@ export function tabIndicator({ status = 'ready', count = 0, needsApproval = fals
   if (status !== 'ready') {
     return { glyph: '●', color: t.primary || '#FFD700', dim: false };
   }
-  return { glyph: '', color: t.muted, dim: false };
+  return { glyph: '●', color: 'gray', dim: false };
 }
 
 function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, registerClickArea, approvalNames = new Set() }) {
@@ -1070,21 +1070,20 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
     flexShrink: 0,
     alignItems: 'flex-start',
   },
-  h(Text, { key: 'profile-row', wrap: 'truncate-end' },
+  h(Text, { key: 'profile-row', wrap: 'truncate-end', backgroundColor: '#000000' },
     hasLeft ? h(Text, { key: 'scroll-left', color: t.border }, '‹ ') : null,
     ...window.flatMap(({ item }, i) => [
       i > 0 ? h(Text, { key: `gap-${i}`, color: t.border }, ' ') : null,
       h(Text, {
         key: `tab-${i}`,
-        color: item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? readableColor(t.text, t.completionBg) : item.color,
+        color: item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text,
         bold: item.active || item.pending,
         underline: item.pending,
-        dimColor: item.dim && !item.pending,
-        backgroundColor: item.active ? t.completionCurrentBg : t.completionBg,
+        dimColor: item.asleep,
         wrap: 'truncate-end',
       },
       `[${item.name}`,
-      item.glyph ? h(Text, { color: item.asleep ? readableColor(item.color, t.completionBg) : item.color }, ` ${item.glyph}`) : null,
+      item.glyph ? h(Text, { color: item.color }, ` ${item.glyph}`) : null,
       ']'),
     ]),
     hasRight ? h(Text, { key: 'scroll-right', color: t.border }, ' ›') : null));
