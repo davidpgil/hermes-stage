@@ -39,7 +39,10 @@ not capped at six and no sharding is needed.
   carries `prompt_id` and `execution_generation`; the card answers with the
   canonical `approval.respond` key set (`session_id`, `execution_generation`,
   `prompt_id`, `choice`). The generation is coerced with `Number(...)`, so a
-  numeric string is accepted and a missing or non-numeric value is refused. After
+  numeric string is accepted and a missing or non-numeric value is refused. The
+  approval selection is ref-backed, and arrow sequences in the same input read
+  are counted before Enter, so a chunked Down+Enter selects the highlighted
+  choice. After
   a successful answer the hosted hook removes the card optimistically and flashes
   a short notice; the next poll confirms the same state. `approval.pending` is
   not needed for the generation-bound wait.

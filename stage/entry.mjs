@@ -481,7 +481,7 @@ function StageHelp({ columns, t }) {
     row('@', 'command menu', 'Shift+Arrow', 'focus profile', 'help-1'),
     row('Tab / Shift+Tab', 'cycle lenses', '↑ ↓ ← →', 'select tab', 'help-2'),
     row('@name', 'route one message', 'Esc', 'STAGE room', 'help-3'),
-    row('Enter', 'send', 'PgUp / PgDn', 'scroll / wheel', 'help-4'),
+    row('Enter', 'send / open tab', 'Ctrl+G', 'mouse / select', 'help-4'),
     h(Text, { color: t.border }, `╰${'─'.repeat(Math.max(0, width - 2))}╯`));
 }
 
@@ -825,8 +825,8 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null) {
       lines += Math.max(1, Math.ceil(stringWidth(clean) / width));
     }
   });
-  // marginTop 1 + top rule 1 + bottom rule 1 + speaker label 1 (+ tag 1)
-  return Math.max(1, lines) + 3 + (b.tag ? 1 : 0) + (b.machine === true ? 0 : 1);
+  // marginTop 1 + top rule 1 + bottom rule 1 + header/stamp 1 (+ tag 1)
+  return Math.max(1, lines) + 3 + (b.tag ? 1 : 0) + 1;
 }
 
 /** Tail slice of bubbles that fits a line budget, oldest first. */
@@ -1357,6 +1357,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
   // speaker label. Anything a profile actually says or does keeps a bubble.
   if (ambient) {
     const rows = machineRowLines(b.done ? bubbleText : `${bubbleText}${dots}`, bodyWidth);
+    const tagLine = [b.tag, stamp].filter(Boolean).join(' · ');
     return h(Box, {
       width: bodyWidth,
       flexShrink: 0,
@@ -1364,8 +1365,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
       marginTop: 1,
       alignItems: 'center',
     },
-      b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
-        `${b.tag}${stamp ? ` · ${stamp}` : ''}`) : null,
+      tagLine ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, tagLine) : null,
       rows.map((line, i) => h(Text, {
         key: `machine-${i}`,
         color: 'gray',
@@ -1397,8 +1397,10 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
         user
           ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
             `You${stamp ? ` · ${stamp}` : ''}`)
-          : machine ? null : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
-            `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`),
+          : machine
+            ? (stamp ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, stamp) : null)
+            : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
+              `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`),
         b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
         parts.map((part, i) => {
           if (part.kind === 'reasoning') {
@@ -1456,16 +1458,25 @@ export function isEscapeKey(input, key) {
 export function approvalAction(input, key, selected, choices) {
   if (isEscapeKey(input, key)) return { kind: 'choose', choice: 'deny' };
 
-  const n = Number(input);
+  const raw = String(input || '');
+  const n = Number(raw);
   if (Number.isInteger(n) && n >= 1 && n <= choices.length) {
     return { kind: 'choose', choice: choices[n - 1] };
   }
 
+  // A terminal can deliver several keys in one read. Count the arrow sequences
+  // in the chunk so Down/Down/Enter selects the highlighted option rather than
+  // the stale default. This is also why Enter must be handled after the moves.
+  const ups = (raw.match(/\u001b\[A/g) || []).length;
+  const downs = (raw.match(/\u001b\[B/g) || []).length;
+  const move = downs - ups;
+
   if (isEnterKey(input, key)) {
-    const index = Math.max(0, Math.min(selected, choices.length - 1));
+    const index = Math.max(0, Math.min(selected + move, choices.length - 1));
     return { kind: 'choose', choice: choices[index] || 'deny' };
   }
 
+  if (move !== 0) return { kind: 'move', delta: move };
   if (!key) return { kind: 'noop' };
   if (key.upArrow) return { kind: 'move', delta: -1 };
   if (key.downArrow) return { kind: 'move', delta: 1 };
@@ -3993,8 +4004,12 @@ function Stage() {
   tabCursorRef.current = tabCursor;
   const flashStageNotice = useTransientNotice(room.setNotice, 4000);
   const [approvalSel, setApprovalSel] = React.useState(0);
+  const approvalSelRef = React.useRef(0);
   const approvalKey = room.approvals.map((approval) => approval.request_id).join('|');
-  React.useEffect(() => { setApprovalSel(0); }, [approvalKey]);
+  React.useEffect(() => {
+    approvalSelRef.current = 0;
+    setApprovalSel(0);
+  }, [approvalKey]);
   const [composer, setComposer] = React.useState('');
   const [composerCursor, setComposerCursor] = React.useState(0);
 
@@ -4309,13 +4324,15 @@ function Stage() {
       const choices = approval.choices && approval.choices.length
         ? approval.choices
         : ['once', 'deny'];
-      const action = approvalAction(input, key, approvalSel, choices);
+      const action = approvalAction(input, key, approvalSelRef.current, choices);
       if (action.kind === 'choose') {
         room.respond(action.choice);
         return;
       }
       if (action.kind === 'move') {
-        setApprovalSel((i) => Math.max(0, Math.min(choices.length - 1, i + action.delta)));
+        const next = Math.max(0, Math.min(choices.length - 1, approvalSelRef.current + action.delta));
+        approvalSelRef.current = next;
+        setApprovalSel(next);
         return;
       }
       return;

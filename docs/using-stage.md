@@ -115,9 +115,10 @@ change and `hermes pm install` commits that generation.
 ## Status board
 
 The status row shows the focused member: model, tool, activity and elapsed time from
-the plugin driver, including the current tool and queued state. The working
-indicator is a solid yellow orb; the animated spinner is reserved for a profile
-tab that is still connecting. The turn itself streams into its bubble as the
+the plugin driver, including the current tool and queued state. The status board
+and profile tabs use a solid yellow orb while a member is busy; the animated
+spinner is reserved for a profile tab that is still connecting, and streaming
+bubbles keep their animated dots. The turn itself streams into its bubble as the
 gateway emits frames — a dim reasoning line, the tool card, then the reply — and
 the settled turn is read back with `session.resume`. The launch-skin icon is shown
 only on the primary/default row; non-default rows start with the bare profile

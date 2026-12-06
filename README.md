@@ -116,9 +116,9 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 Approval cards use number keys, Up/Down plus Enter, or Esc to deny. Existing
 `a` / `d` shortcuts remain available.
 
-Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp. The status board uses
-a solid yellow orb while a member is working; the spinner is reserved for a tab
-that is still connecting.
+Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp. The status board and
+profile tabs use a solid yellow orb while a member is busy; the spinner is reserved
+for a tab that is still connecting. Streaming bubbles keep their animated dots.
 
 ## Polling and streaming
 
