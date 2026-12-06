@@ -124,7 +124,7 @@ A green `!` on a tab means that member has a pending approval.
 Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
 and peer markers also carry the stamp. The status board and active tab show a
 solid yellow orb while a member is busy. A queued profile uses the animated
-spinner in green; a connecting profile uses the animated spinner in yellow.
+spinner in green; a connecting profile uses a blinking yellow orb.
 Streaming bubbles keep their animated dots.
 
 ## Polling and streaming
@@ -184,7 +184,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.73.0**
+Current release: **0.73.1**
 
 ## License
 

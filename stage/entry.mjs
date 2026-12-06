@@ -97,7 +97,7 @@ const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_F
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.73.0';
+const STAGE_VERSION = '0.73.1';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -950,6 +950,10 @@ export function nextTabScroll(current, delta, count) {
   return Math.max(0, Math.min(count - 1, current + delta));
 }
 
+export function connectingOrbGlyph(tick) {
+  return tick % 2 === 0 ? '●' : '';
+}
+
 export function tabIndicator({ status = 'ready', count = 0, needsApproval = false, tick = 0, t = {} } = {}) {
   const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
   if (needsApproval) return { glyph: '!', color: '#2ecc71', dim: false };
@@ -962,7 +966,9 @@ export function tabIndicator({ status = 'ready', count = 0, needsApproval = fals
     return { glyph: spinner, color: '#2ecc71', dim: false };
   }
   if (status === 'connecting') {
-    return { glyph: `${spinner}  `, color: t.primary || '#FFD700', dim: false };
+    // A connecting profile is a blinking yellow orb, not a spinner. Keep a
+    // fixed three-cell indicator so the tab row does not shift between frames.
+    return { glyph: connectingOrbGlyph(tick) ? '●  ' : '   ', color: t.primary || '#FFD700', dim: false };
   }
   if (status !== 'ready') {
     return { glyph: '●', color: t.primary || '#FFD700', dim: false };
@@ -1730,7 +1736,9 @@ function statusParts(name, runtime, status, t, live, tick, columns, tool, unread
     activityColor = '#2ecc71';
   } else if (busy) {
     if (String(status) === 'connecting') {
-      activity = spinner;
+      // Blinking yellow orb while the profile is connecting; the spinner is
+      // reserved for queued work.
+      activity = connectingOrbGlyph(tick);
       activityColor = t.primary || '#FFD700';
     } else {
       // The working indicator is a solid yellow orb; the spinner is reserved

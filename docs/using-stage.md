@@ -121,7 +121,7 @@ change and `hermes pm install` commits that generation.
 The status row shows the focused member: model, tool, activity and elapsed time from
 the plugin driver, including the current tool and queued state. The status board
 and active tab use a solid yellow orb while a member is busy; a queued profile
-uses a green spinner and a connecting profile uses a yellow spinner. Awake tabs
+uses a green spinner and a connecting profile uses a blinking yellow orb. Awake tabs
 use a grey filled orb and sleeping tabs use an empty `○`; streaming bubbles keep
 their animated dots. The turn itself streams into its bubble as the
 gateway emits frames — a dim reasoning line, the tool card, then the reply — and

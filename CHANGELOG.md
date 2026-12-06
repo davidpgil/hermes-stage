@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.73.1] - 2026-12-06
+
+### Changed
+
+- A profile in the `connecting` state now shows a blinking yellow orb in both the
+  tab indicator and the status board, instead of an animated yellow spinner. The
+  tab indicator keeps a fixed three-cell slot so the tab row does not shift between
+  frames. The spinner remains reserved for queued work.
+
 ## [0.73.0] - 2026-12-06
 
 ### Added
