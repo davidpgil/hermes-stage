@@ -97,7 +97,7 @@ const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_F
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.72.0';
+const STAGE_VERSION = '0.73.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -945,6 +945,11 @@ export function nextTabCursor(profiles, current, dir) {
   return current;
 }
 
+export function nextTabScroll(current, delta, count) {
+  if (!Number.isFinite(count) || count <= 0) return 0;
+  return Math.max(0, Math.min(count - 1, current + delta));
+}
+
 export function tabIndicator({ status = 'ready', count = 0, needsApproval = false, tick = 0, t = {} } = {}) {
   const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
   if (needsApproval) return { glyph: '!', color: '#2ecc71', dim: false };
@@ -968,6 +973,8 @@ export function tabIndicator({ status = 'ready', count = 0, needsApproval = fals
 function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, registerClickArea, approvalNames = new Set() }) {
   const width = Math.max(20, Math.min(columns - 2, 120));
   const [scroll, setScroll] = React.useState(0);
+  const manualScrollRef = React.useRef(false);
+  const followKeyRef = React.useRef('');
   const items = [];
 
   const addTab = (item, key, active, pending = false, target = items) => {
@@ -1002,6 +1009,11 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
   const totalProfileWidth = items.reduce((sum, item, i) => sum + itemWidth(item) + (i ? 1 : 0), 0);
   const scrollMode = totalProfileWidth > width;
   const windowLimit = Math.max(12, width - (scrollMode ? 4 : 0));
+  const stepScroll = React.useCallback((delta) => {
+    if (!scrollMode) return;
+    manualScrollRef.current = true;
+    setScroll((current) => nextTabScroll(current, delta, items.length));
+  }, [scrollMode, items.length]);
   const takeWindow = (start) => {
     const out = [];
     let used = 0;
@@ -1016,6 +1028,10 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
   };
 
   React.useEffect(() => {
+    const followKey = `${view}:${cursor}:${windowLimit}:${items.length}`;
+    if (manualScrollRef.current && followKey === followKeyRef.current) return;
+    followKeyRef.current = followKey;
+    manualScrollRef.current = false;
     if (!scrollMode) {
       if (scroll !== 0) setScroll(0);
       return;
@@ -1031,7 +1047,7 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
     } else if (selected > last) {
       setScroll(Math.max(0, selected - out.length + 1));
     }
-  }, [view, cursor, scrollMode, windowLimit, scroll, tick]);
+  }, [view, cursor, scrollMode, windowLimit, scroll, tick, items.length]);
 
   const window = scrollMode ? takeWindow(scroll).out : items.map((item, index) => ({ item, index }));
   const hasLeft = scrollMode && scroll > 0;
@@ -1041,6 +1057,7 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
   const rowRef = React.useRef(null);
   const rowMetrics = useBoxMetrics(rowRef);
   const segments = [];
+  if (hasLeft) segments.push({ action: 'left', start: 0, end: 1 });
   let segmentOffset = hasLeft ? stringWidth('‹ ') : 0;
   window.forEach(({ item }, i) => {
     if (i > 0) segmentOffset += 1;
@@ -1049,7 +1066,8 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
     segments.push({ name: item.key, start: segmentOffset, end: segmentOffset + labelWidth });
     segmentOffset += labelWidth;
   });
-  const segmentKey = segments.map((s) => `${s.name}:${s.start}:${s.end}`).join('|');
+  if (hasRight) segments.push({ action: 'right', start: segmentOffset + 1, end: segmentOffset + 2 });
+  const segmentKey = segments.map((s) => `${s.action || s.name}:${s.start}:${s.end}`).join('|');
 
   React.useEffect(() => {
     if (!registerClickArea) return;
@@ -1060,8 +1078,9 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
       width: rowMetrics.width,
       height: Math.max(1, rowMetrics.height),
       segments,
+      onScroll: stepScroll,
     } : null);
-  }, [registerClickArea, rowMetrics.left, rowMetrics.top, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured, segmentKey]);
+  }, [registerClickArea, rowMetrics.left, rowMetrics.top, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured, segmentKey, stepScroll]);
 
   return h(Box, {
     ref: rowRef,
@@ -2848,7 +2867,15 @@ function Stage() {
       if (area.kind === 'tabs') {
         const local = column - area.left;
         const hit = (area.segments || []).find((seg) => local >= seg.start && local < seg.end);
-        if (hit) switchView(hit.name);
+        if (hit) {
+          if (hit.action === 'left') {
+            area.onScroll?.(-1);
+          } else if (hit.action === 'right') {
+            area.onScroll?.(1);
+          } else if (hit.name) {
+            switchView(hit.name);
+          }
+        }
         return;
       }
       if (area.kind === 'stage') {

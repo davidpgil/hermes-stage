@@ -36,7 +36,9 @@ does not apply, and no sharding is used.
 - **Tab / Shift+Tab** cycles profile lenses and activates them.
 - **Up/Down/Left/Right** move the tab cursor only; the active lens, transcript and
   unread state stay put until you press Enter.
-- **Click** a profile tab, or the `STAGE` row, to activate it.
+- **Click** a profile tab, or the `STAGE` row, to activate it. When the profile
+  tab row overflows, click the `‹` / `›` arrows to scroll the row one profile at
+  a time without changing the active lens.
 - **Esc** returns to `STAGE`.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.

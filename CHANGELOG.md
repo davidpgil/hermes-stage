@@ -4,6 +4,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.73.0] - 2026-12-06
+
+### Added
+
+- When profile tabs overflow the row, the `‹` and `›` scroll arrows are now
+  clickable. A click moves the tab window one profile at a time without changing
+  the active lens; the auto-follow that normally keeps the selected tab visible
+  is suppressed after a manual arrow click so the window stays where it was put.
+- `nextTabScroll()` clamps the manual scroll position to the available tabs and
+  is covered by unit tests.
+
 ## [0.72.0] - 2026-12-06
 
 ### Changed
