@@ -2989,7 +2989,12 @@ function Stage() {
     if (viewApproval && (input === 'a' || input === 'A')) { respondApproval('once', viewApproval); return; }
     if (viewApproval && (input === 'd' || input === 'D')) { respondApproval('deny', viewApproval); return; }
     if (key.return) {
-      if (key.ctrl || key.meta) { insertText('\n'); return; }
+      if (key.ctrl || key.meta || key.shift) { insertText('\n'); return; }
+      if (/\\$/.test(composer)) {
+        const next = composer.slice(0, -1) + '\n';
+        setComposerText(next, next.length);
+        return;
+      }
       submit();
       return;
     }

@@ -17,7 +17,8 @@ All notable changes to Hermes Stage are documented here. The format follows
   tracking now starts off by default so plain drag selects text. An approval
   card enables tracking automatically for clickable choices and restores the
   saved mode afterwards.
-- The composer accepts multiple lines with `Ctrl+J`; `Enter` still sends.
+- The composer accepts multiple lines with `Ctrl+J`, `Alt+Enter`, or a trailing
+  backslash plus `Enter`; `Enter` still sends.
 - Approval cards are scoped to the member's own lens, not shown over another
   profile, and their choices are clickable. A green `!` on a tab marks a pending
   approval. The command wraps inside the card instead of being cut off.

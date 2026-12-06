@@ -41,7 +41,7 @@ does not apply, and no sharding is used.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript.
-- **Enter** sends; **Ctrl+J** inserts a newline in the composer.
+- **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
 - **Ctrl+G** toggles terminal mouse tracking.
 - **`/stop`** asks the gateway to stop the room's live work.
 - **`/continue`** grants one more budget after a bounded discussion.
