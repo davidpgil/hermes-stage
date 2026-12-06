@@ -42,6 +42,20 @@ HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
   `STAGE` always shows the body.
 - Without the variable, every profile in `profiles.list` is included.
 
+## Terminal mouse mode
+
+Stage enables terminal mouse tracking at startup so wheel scrolling and tab
+clicks work. A plain drag is therefore delivered to Stage instead of selecting
+text; use Shift+drag while tracking is on.
+
+```sh
+HERMES_STAGE_MOUSE=0 hermes stage
+```
+
+Set `HERMES_STAGE_MOUSE=0` to start with tracking disabled, where plain drag
+selects text. `Ctrl+G` toggles the same mode at runtime and shows a short notice
+describing how to select in the current mode.
+
 ## Profile skins
 
 A profile's skin lives under that profile:
@@ -95,6 +109,9 @@ stream; the driver reads each completed turn with `session.resume`.
 
 ## Controls
 
+- Arrow keys move the tab cursor; Enter on an empty composer activates it. Tab /
+  Shift+Tab activates directly; clicking a profile tab or `STAGE` activates it.
+- `Ctrl+G` toggles terminal mouse tracking (`HERMES_STAGE_MOUSE=0` starts off).
 - `/stop` — `session.interrupt` for active member sessions.
 - `/continue` — clears a bounded pause.
 - Approvals — read from `session.resume` prompts per member session (each card

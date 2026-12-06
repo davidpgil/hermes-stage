@@ -35,6 +35,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const norm = (s) => String(s || '').trim();
 const isPass = (s) => !norm(s) || /^\(?\s*pass\s*\)?\.?$/i.test(norm(s));
 
+/** Numeric strings are accepted; missing, empty or non-numeric stays invalid. */
+const generationOf = (value) => {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+
 /** Tokens in a user message: @handle only. There is no broadcast address. */
 export function resolveMentions(text, members) {
   const raw = String(text || '');
@@ -241,7 +248,7 @@ export class PluginRoom {
         session_id: sessionId,
         profile: member.profile,
         member,
-        execution_generation: prompt.execution_generation,
+        execution_generation: generationOf(prompt.execution_generation),
         tool_name: prompt.tool_name || prompt.tool || '',
         command: prompt.command || prompt.description || '',
         description: prompt.description || '',
@@ -287,7 +294,10 @@ export class PluginRoom {
     const id = pending.request_id || pending.prompt_id;
     const found = this.approvals.get(id);
     if (!found) throw new Error('approval is no longer pending');
-    if (!Number.isFinite(found.execution_generation)) {
+    // Coerce again so a card built before the coercion, or a caller-supplied
+    // card, still accepts a numeric string generation.
+    const generation = generationOf(found.execution_generation);
+    if (!Number.isFinite(generation)) {
       throw new Error('approval is missing its execution generation');
     }
     // The canonical contract is the closed key set {session_id, execution_generation,
@@ -295,7 +305,7 @@ export class PluginRoom {
     await this.rpc('approval.respond', {
       session_id: found.session_id,
       profile: found.profile,
-      execution_generation: found.execution_generation,
+      execution_generation: generation,
       prompt_id: found.prompt_id,
       choice,
     });

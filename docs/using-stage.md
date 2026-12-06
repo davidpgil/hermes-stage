@@ -22,6 +22,8 @@ are display lenses over the same transcript, not separate private chats.
   and are read with `session.resume {profile}`; the sessions are hidden from the
   session picker.
 - Relaunching Stage restores the locally persisted transcript.
+- Bubble headers show a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
+  with a tag append the same stamp to the tag.
 
 The plugin owns the round and message budget: three rounds and
 `max(10, members × 3)` messages per discussion. The gateway's six-member roster cap
@@ -29,14 +31,29 @@ does not apply, and no sharding is used.
 
 ## Controls
 
-- **Enter** sends a message.
-- **Tab / Shift+Tab** cycles profile lenses.
+- **Enter** sends a message. On an empty composer it opens the highlighted tab
+  when the tab cursor is not on the active lens.
+- **Tab / Shift+Tab** cycles profile lenses and activates them.
+- **Up/Down/Left/Right** move the tab cursor only; the active lens, transcript and
+  unread state stay put until you press Enter.
+- **Click** a profile tab, or the `STAGE` row, to activate it.
 - **Esc** returns to `STAGE`.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript.
+- **Ctrl+G** toggles terminal mouse tracking.
 - **`/stop`** asks the gateway to stop the room's live work.
 - **`/continue`** grants one more budget after a bounded discussion.
+
+## Selecting text
+
+Stage enables terminal mouse tracking (`?1000h` / `?1006h`) so it can receive
+wheel and click events. While tracking is on, a plain drag is delivered to Stage
+as a mouse event instead of selecting text; use **Shift+drag** for native
+selection. Press **Ctrl+G** to turn tracking off and plain drag selects normally;
+press it again to restore wheel/click. Set `HERMES_STAGE_MOUSE=0` before launch to
+start with tracking off. The toggle shows a short notice describing the current
+mode.
 
 ## Mentions and alignment
 
@@ -66,9 +83,12 @@ Approvals are read from each member's `session.resume` snapshot: its `prompts`
 table carries the gateway's generation-bound approval, including `prompt_id` and
 `execution_generation`. A card answers with the canonical `approval.respond` key
 set — `session_id`, `execution_generation`, `prompt_id`, `choice` — because
-`request_id` is not a canonical key and the gateway refuses it. Failed and
-cancelled turns surface as machine notices. Use `/stop` to interrupt the room's
-active member sessions.
+`request_id` is not a canonical key and the gateway refuses it. The generation is
+coerced with `Number(...)`, so a numeric-string generation is accepted while a
+missing or non-numeric one is refused. A successful answer removes the card from
+the view immediately and shows a transient acknowledgement that clears after
+about three seconds. Failed and cancelled turns surface as machine notices. Use
+`/stop` to interrupt the room's active member sessions.
 
 ## Startup and progress
 
@@ -95,11 +115,13 @@ change and `hermes pm install` commits that generation.
 ## Status board
 
 The status row shows the focused member: model, tool, activity and elapsed time from
-the plugin driver, including the current tool and queued state. The turn itself
-streams into its bubble as the gateway emits frames — a dim reasoning line, the tool
-card, then the reply — and the settled turn is read back with `session.resume`. The
-launch-skin icon is shown only on the primary/default row; non-default rows start
-with the bare profile name.
+the plugin driver, including the current tool and queued state. The working
+indicator is a solid yellow orb; the animated spinner is reserved for a profile
+tab that is still connecting. The turn itself streams into its bubble as the
+gateway emits frames — a dim reasoning line, the tool card, then the reply — and
+the settled turn is read back with `session.resume`. The launch-skin icon is shown
+only on the primary/default row; non-default rows start with the bare profile
+name.
 
 ## Plugin-side layers
 

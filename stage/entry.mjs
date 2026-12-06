@@ -826,7 +826,7 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null) {
     }
   });
   // marginTop 1 + top rule 1 + bottom rule 1 + speaker label 1 (+ tag 1)
-  return Math.max(1, lines) + 3 + (b.tag ? 1 : 0) + (b.speaker === 'You' ? 0 : 1);
+  return Math.max(1, lines) + 3 + (b.tag ? 1 : 0) + (b.machine === true ? 0 : 1);
 }
 
 /** Tail slice of bubbles that fits a line budget, oldest first. */
@@ -881,13 +881,31 @@ function tabLabel(item) {
   return `${item.name}${item.glyph ? ` ${item.glyph}` : ''}`;
 }
 
-function StageTabs({ tabs, view, unread, statuses, t, columns, tick }) {
+/**
+ * Cursor movement over the tab row. The cursor is separate from the active
+ * view: arrows only move the cursor, and Enter activates it.
+ */
+export function nextTabCursor(profiles, current, dir) {
+  if (!profiles.length) return current;
+  if (current === 'stage') {
+    if (dir === 'left' || dir === 'up') return profiles[profiles.length - 1];
+    return profiles[0];
+  }
+  const idx = profiles.indexOf(current);
+  if (idx < 0) return current;
+  if (dir === 'up' || dir === 'down') return 'stage';
+  if (dir === 'left') return idx > 0 ? profiles[idx - 1] : current;
+  if (dir === 'right') return idx < profiles.length - 1 ? profiles[idx + 1] : current;
+  return current;
+}
+
+function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, registerClickArea }) {
   const width = Math.max(20, Math.min(columns - 2, 120));
   const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
   const [scroll, setScroll] = React.useState(0);
   const items = [];
 
-  const addTab = (item, key, active, target = items) => {
+  const addTab = (item, key, active, pending = false, target = items) => {
     const short = `${item.primary ? '*' : ''}${fitText(String(item.name).split(' · ')[0], 11)}`;
     const st = statuses[item.name] || (item.connected ? 'ready' : 'connecting');
     const count = unread[item.name] || 0;
@@ -915,8 +933,9 @@ function StageTabs({ tabs, view, unread, statuses, t, columns, tick }) {
       color = t.muted;
       dim = true;
     } else if (st !== 'ready') {
-      glyph = `${spinner}  `;
-      color = t.warn;
+      // Working indicator: a solid yellow orb, not an animated spinner.
+      glyph = '●';
+      color = t.primary || '#FFD700';
     }
     target.push({
       key,
@@ -924,6 +943,7 @@ function StageTabs({ tabs, view, unread, statuses, t, columns, tick }) {
       icon: item.icon || '',
       glyph,
       active,
+      pending,
       color,
       dim,
     });
@@ -931,7 +951,7 @@ function StageTabs({ tabs, view, unread, statuses, t, columns, tick }) {
 
   // Profile lenses: one left-aligned row. STAGE is a separate right-aligned
   // room line rendered above the composer; there is no separator pipe.
-  for (const item of tabs) addTab(item, item.name, view === item.name);
+  for (const item of tabs) addTab(item, item.name, view === item.name, cursor === item.name && view !== item.name);
 
   const itemWidth = (item) => stringWidth(`[${tabLabel(item)}]`);
   const totalProfileWidth = items.reduce((sum, item, i) => sum + itemWidth(item) + (i ? 1 : 0), 0);
@@ -955,7 +975,8 @@ function StageTabs({ tabs, view, unread, statuses, t, columns, tick }) {
       if (scroll !== 0) setScroll(0);
       return;
     }
-    const selected = tabs.findIndex((item) => item.name === view);
+    const targetName = tabs.some((item) => item.name === cursor) ? cursor : view;
+    const selected = tabs.findIndex((item) => item.name === targetName);
     if (selected < 0) return;
     const { out } = takeWindow(scroll);
     const first = scroll;
@@ -965,14 +986,40 @@ function StageTabs({ tabs, view, unread, statuses, t, columns, tick }) {
     } else if (selected > last) {
       setScroll(Math.max(0, selected - out.length + 1));
     }
-  }, [view, scrollMode, windowLimit, scroll, tick]);
+  }, [view, cursor, scrollMode, windowLimit, scroll, tick]);
 
   const window = scrollMode ? takeWindow(scroll).out : items.map((item, index) => ({ item, index }));
   const hasLeft = scrollMode && scroll > 0;
   const lastIndex = window.length ? window[window.length - 1].index : -1;
   const hasRight = scrollMode && lastIndex < items.length - 1;
 
+  const rowRef = React.useRef(null);
+  const rowMetrics = useBoxMetrics(rowRef);
+  const segments = [];
+  let segmentOffset = hasLeft ? stringWidth('‹ ') : 0;
+  window.forEach(({ item }, i) => {
+    if (i > 0) segmentOffset += 1;
+    const label = `[${tabLabel(item)}]`;
+    const labelWidth = stringWidth(label);
+    segments.push({ name: item.key, start: segmentOffset, end: segmentOffset + labelWidth });
+    segmentOffset += labelWidth;
+  });
+  const segmentKey = segments.map((s) => `${s.name}:${s.start}:${s.end}`).join('|');
+
+  React.useEffect(() => {
+    if (!registerClickArea) return;
+    registerClickArea('tabs', rowMetrics.hasMeasured ? {
+      kind: 'tabs',
+      left: rowMetrics.left,
+      top: rowMetrics.top,
+      width: rowMetrics.width,
+      height: Math.max(1, rowMetrics.height),
+      segments,
+    } : null);
+  }, [registerClickArea, rowMetrics.left, rowMetrics.top, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured, segmentKey]);
+
   return h(Box, {
+    ref: rowRef,
     flexDirection: 'column',
     width,
     flexShrink: 0,
@@ -984,9 +1031,10 @@ function StageTabs({ tabs, view, unread, statuses, t, columns, tick }) {
       i > 0 ? h(Text, { key: `gap-${i}`, color: t.border }, ' ') : null,
       h(Text, {
         key: `tab-${i}`,
-        color: item.active ? t.text : item.color,
-        bold: item.active,
-        dimColor: item.dim,
+        color: item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.color,
+        bold: item.active || item.pending,
+        underline: item.pending,
+        dimColor: item.dim && !item.pending,
         backgroundColor: item.active ? t.completionCurrentBg : t.completionBg,
         wrap: 'truncate-end',
       }, `[${tabLabel(item)}]`),
@@ -994,14 +1042,30 @@ function StageTabs({ tabs, view, unread, statuses, t, columns, tick }) {
     hasRight ? h(Text, { key: 'scroll-right', color: t.border }, ' ›') : null));
 }
 
-function StageRoomRow({ view, t, columns }) {
+function StageRoomRow({ view, cursor, t, columns, registerClickArea }) {
   const active = view === 'stage';
+  const pending = !active && cursor === 'stage';
   const width = Math.max(20, Math.min(columns - 2, 120));
+  const rowRef = React.useRef(null);
+  const rowMetrics = useBoxMetrics(rowRef);
+
+  React.useEffect(() => {
+    if (!registerClickArea) return;
+    registerClickArea('stage', rowMetrics.hasMeasured ? {
+      kind: 'stage',
+      left: rowMetrics.left,
+      top: rowMetrics.top,
+      width: rowMetrics.width,
+      height: Math.max(1, rowMetrics.height),
+    } : null);
+  }, [registerClickArea, rowMetrics.left, rowMetrics.top, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured]);
+
   return h(Box, { width, flexShrink: 0, flexDirection: 'column', alignItems: 'flex-end' },
-    h(Text, { key: 'stage-row', wrap: 'truncate-end' },
+    h(Box, { key: 'stage-row', ref: rowRef, alignSelf: 'flex-end' },
       h(Text, {
-        color: active ? t.text : t.muted,
-        bold: active,
+        color: active ? t.text : pending ? (t.primary || '#FFD700') : t.muted,
+        bold: active || pending,
+        underline: pending,
         backgroundColor: active ? t.completionCurrentBg : t.completionBg,
         wrap: 'truncate-end',
       }, '[STAGE]')));
@@ -1263,6 +1327,19 @@ function renderToolPart(part, t, partIndex = 0, ctx = {}) {
   return h(Box, { key: `tool-part-${partIndex}`, flexDirection: 'column' }, children);
 }
 
+/**
+ * Local wall-clock stamp for a bubble: `YYYY-MM-DD HH:MM`.
+ * Bubble `at` is epoch milliseconds (Date.now() or event created_at * 1000).
+ */
+export function formatBubbleStamp(at) {
+  const ms = Number(at);
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick }) {
   const user = b.speaker === 'You';
   const machine = b.machine === true;
@@ -1274,6 +1351,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
   const dots = b.done ? '' : '.'.repeat(1 + (tick % 3));
   const bubbleText = displayText == null ? (b.text || '') : displayText;
   const ambient = isAmbientMachine(b);
+  const stamp = formatBubbleStamp(b.at);
 
   // System chatter gets its own full-width centred row: no bubble frame, no
   // speaker label. Anything a profile actually says or does keeps a bubble.
@@ -1286,7 +1364,8 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
       marginTop: 1,
       alignItems: 'center',
     },
-      b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
+      b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
+        `${b.tag}${stamp ? ` · ${stamp}` : ''}`) : null,
       rows.map((line, i) => h(Text, {
         key: `machine-${i}`,
         color: 'gray',
@@ -1315,8 +1394,11 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
     },
       h(Text, { color: edgeColor, dimColor: machine }, topRule),
       h(Box, { flexDirection: 'column', paddingX: 1 },
-        user || machine ? null : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
-          `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}`),
+        user
+          ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
+            `You${stamp ? ` · ${stamp}` : ''}`)
+          : machine ? null : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
+            `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`),
         b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
         parts.map((part, i) => {
           if (part.kind === 'reasoning') {
@@ -1358,11 +1440,12 @@ const MemoBubble = React.memo(Bubble);
 
 export function isEnterKey(input, key) {
   // Composer submit treats any CR/LF in the chunk as Enter. The card must do
-  // the same: some terminals deliver one read of CR+LF, which is not key.return
-  // and is not a single CR or LF, so the approval branch used to swallow it.
-  if (key && key.return) return true;
+  // the same: some terminals deliver one read of CR+LF, or a digit key and its
+  // CR/LF in one chunk, which is not key.return and is not a single CR or LF,
+  // so the approval branch used to swallow it.
+  if (key && (key.return || key.enter)) return true;
   const raw = String(input || '');
-  return raw.length > 0 && /^[\r\n]+$/.test(raw);
+  return raw.length > 0 && /[\r\n]/.test(raw);
 }
 
 export function isEscapeKey(input, key) {
@@ -1389,18 +1472,26 @@ export function approvalAction(input, key, selected, choices) {
   return { kind: 'noop' };
 }
 
+/** Numeric strings are accepted; missing, empty or non-numeric stays invalid. */
+function coerceGeneration(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function approvalAnswer(entry, choice) {
   if (entry.server_request_id) {
     return { path: 'server', id: entry.server_request_id, result: { choice } };
   }
-  if (entry.source === 'event' && entry.prompt_id && Number.isFinite(entry.execution_generation)) {
+  const generation = coerceGeneration(entry.execution_generation);
+  if (entry.source === 'event' && entry.prompt_id && generation !== null) {
     return {
       path: 'canonical',
       method: 'approval.respond',
       params: {
         session_id: entry.session_id,
         prompt_id: entry.prompt_id,
-        execution_generation: entry.execution_generation,
+        execution_generation: generation,
         choice,
       },
     };
@@ -1540,8 +1631,15 @@ function statusParts(name, runtime, status, t, live, tick, columns, tool, unread
     activity = '⏸';
     activityColor = t.muted;
   } else if (busy) {
-    activity = spinner;
-    activityColor = t.warn;
+    if (String(status) === 'connecting') {
+      activity = spinner;
+      activityColor = t.muted;
+    } else {
+      // The working indicator is a solid yellow orb; the spinner is reserved
+      // for an actual connecting state.
+      activity = '●';
+      activityColor = t.primary || '#FFD700';
+    }
   }
 
   return {
@@ -1575,6 +1673,24 @@ function compactNumber(n) {
   return String(Math.round(v));
 }
 
+/**
+ * Set a notice that clears itself after a short delay, but only if no newer
+ * notice replaced it. Used for approval acknowledgements and mode toggles.
+ */
+export function useTransientNotice(setNotice, defaultMs = 3000) {
+  const timerRef = React.useRef(null);
+  React.useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+  return React.useCallback((text, ms = defaultMs) => {
+    setNotice(text);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      setNotice((current) => (current === text ? '' : current));
+    }, ms);
+  }, [setNotice, defaultMs]);
+}
+
 function useRoom(viewRef) {
   const [bubbles, setBubbles] = React.useState(() => loadRoomState());
   const bubblesRef = React.useRef(bubbles);
@@ -1594,6 +1710,7 @@ function useRoom(viewRef) {
   }, []);
   const [statuses, setStatuses] = React.useState({});
   const [notice, setNotice] = React.useState('');
+  const flashNotice = useTransientNotice(setNotice);
   const [tick, setTick] = React.useState(0);
   const clientsRef = React.useRef([]);
   const [botList, setBotList] = React.useState([]);
@@ -2146,7 +2263,7 @@ function useRoom(viewRef) {
         server_request_id: source === 'server' ? serverRequestId : null,
         source,
         session_id: bot.sessionId,
-        execution_generation: Number.isFinite(payload.execution_generation) ? payload.execution_generation : null,
+        execution_generation: coerceGeneration(payload.execution_generation),
         command: String(payload.command || ''),
         description: String(payload.description || 'dangerous command'),
         tool_name: toolName,
@@ -2931,11 +3048,11 @@ function useRoom(viewRef) {
         await first.bot.rpc(answer.method, answer.params);
       }
       setApprovals((prev) => prev.filter((a) => a.request_id !== first.request_id));
-      setNotice(`approval: ${choice}`);
+      flashNotice(`approval: ${choice}`);
     } catch (e) {
-      setNotice(`approval: ${e.message}`);
+      flashNotice(`approval: ${e.message}`);
     }
-  }, [approvals]);
+  }, [approvals, flashNotice]);
 
   const resolveMember = React.useCallback((name) => {
     const q = String(name || '').trim().replace(/^@/, '').toLowerCase();
@@ -3126,6 +3243,7 @@ function useHostedRoom(viewRef) {
 
   const [statuses, setStatuses] = React.useState({});
   const [notice, setNotice] = React.useState('');
+  const flashNotice = useTransientNotice(setNotice);
   const [tick, setTick] = React.useState(0);
   const [online, setOnline] = React.useState(false);
   const [bootPhase, setBootPhase] = React.useState('ticket');
@@ -3581,11 +3699,16 @@ function useHostedRoom(viewRef) {
     if (!approval) return;
     try {
       await clientRef.current.approve(approval.action, choice);
-      setNotice(`approval ${choice}`);
+      // Optimistically remove the answered card; the poll confirms the same
+      // state from PluginRoom shortly afterwards.
+      const remaining = approvalsRef.current.filter((a) => a.request_id !== approval.request_id);
+      approvalsRef.current = remaining;
+      setApprovals(remaining);
+      flashNotice(`approval ${choice}`);
     } catch (e) {
-      setNotice(`approval: ${e.message}`);
+      flashNotice(`approval: ${e.message}`);
     }
-  }, []);
+  }, [flashNotice]);
 
   const clearUnread = React.useCallback((name) => {
     setUnread((prev) => {
@@ -3865,6 +3988,10 @@ function Stage() {
   const lastLensRef = React.useRef('');
   viewRef.current = view;
   const room = useHostedRoom(viewRef);
+  const [tabCursor, setTabCursor] = React.useState('stage');
+  const tabCursorRef = React.useRef('stage');
+  tabCursorRef.current = tabCursor;
+  const flashStageNotice = useTransientNotice(room.setNotice, 4000);
   const [approvalSel, setApprovalSel] = React.useState(0);
   const approvalKey = room.approvals.map((approval) => approval.request_id).join('|');
   React.useEffect(() => { setApprovalSel(0); }, [approvalKey]);
@@ -3911,14 +4038,25 @@ function Stage() {
   const scrollBy = React.useCallback((delta) => {
     setScrollUp((s) => Math.max(0, Math.min(scrollMaxRef.current, s + delta)));
   }, []);
+  const clickAreasRef = React.useRef(new Map());
+  const clickHandlerRef = React.useRef(null);
+  const registerClickArea = React.useCallback((key, area) => {
+    if (key == null) return;
+    if (area) clickAreasRef.current.set(key, area);
+    else clickAreasRef.current.delete(key);
+  }, []);
 
   React.useEffect(() => {
     const onData = (chunk) => {
       const text = String(chunk);
-      for (const match of text.matchAll(/\u001b\[<(\d+);\d+;\d+[Mm]/g)) {
+      for (const match of text.matchAll(/\u001b\[<(\d+);(\d+);(\d+)([Mm])/g)) {
         const button = Number(match[1]);
+        const x = Number(match[2]) - 1;
+        const y = Number(match[3]) - 1;
+        const kind = match[4];
         if (button === 64) scrollBy(1);
         else if (button === 65) scrollBy(-1);
+        else if (kind === 'M' && button === 0) clickHandlerRef.current?.(x, y);
       }
     };
     process.stdin.on('data', onData);
@@ -4076,6 +4214,8 @@ function Stage() {
   }, [pickerMode, room]);
 
   const switchView = React.useCallback((next) => {
+    setTabCursor(next);
+    tabCursorRef.current = next;
     const defaultBot = room.bots.find((b) => b.primary);
     const target = next;
     if (target === 'stage') {
@@ -4121,44 +4261,48 @@ function Stage() {
   const moveView = React.useCallback((dir) => {
     const profiles = room.roster.map((r) => r.name);
     if (!profiles.length) return false;
+    const next = nextTabCursor(profiles, tabCursorRef.current, dir);
+    if (next === tabCursorRef.current) return false;
+    // Arrow keys move only the tab cursor. The active lens and transcript stay
+    // put until Enter (or a click) activates the cursor.
+    tabCursorRef.current = next;
+    setTabCursor(next);
+    return true;
+  }, [room.roster]);
 
-    if (view === 'stage') {
-      if (dir === 'up' || dir === 'down' || dir === 'left') {
-        const target = lastLensRef.current || profiles[0];
-        if (!target) return false;
-        switchView(target);
-        return true;
+  // Click hit-testing. Each clickable row registers its measured layout box;
+  // SGR mouse coordinates are converted from 1-based screen cells to the
+  // zero-based layout coordinates that useBoxMetrics reports.
+  clickHandlerRef.current = (column, row) => {
+    for (const area of clickAreasRef.current.values()) {
+      if (!area) continue;
+      if (column < area.left || column >= area.left + area.width) continue;
+      if (row < area.top || row >= area.top + area.height) continue;
+      if (area.kind === 'tabs') {
+        const local = column - area.left;
+        const hit = (area.segments || []).find((seg) => local >= seg.start && local < seg.end);
+        if (hit) switchView(hit.name);
+        return;
       }
-      if (dir === 'right') {
-        switchView(profiles[0]);
-        return true;
+      if (area.kind === 'stage') {
+        switchView('stage');
+        return;
       }
-      return false;
     }
-
-    const idx = profiles.indexOf(view);
-    if (idx < 0) return false;
-
-    if (dir === 'up' || dir === 'down') {
-      switchView('stage');
-      return true;
-    }
-    if (dir === 'left') {
-      const target = profiles[idx - 1];
-      if (!target) return false;
-      switchView(target);
-      return true;
-    }
-    if (dir === 'right') {
-      const target = profiles[idx + 1] || 'stage';
-      switchView(target);
-      return true;
-    }
-    return false;
-  }, [view, room.roster, switchView]);
+  };
 
   useInput((input, key) => {
     if (key.ctrl && input === 'c') { app.exit(); return; }
+    if (key.ctrl && input === 'g') {
+      if (mouseTrackingEnabled) {
+        disableMouseTracking();
+        flashStageNotice('mouse tracking off: drag selects text · Ctrl+G restores wheel/click');
+      } else {
+        enableMouseTracking();
+        flashStageNotice('mouse tracking on: Shift+drag selects text · Ctrl+G disables it for plain drag');
+      }
+      return;
+    }
 
     if (room.approvals.length) {
       const approval = room.approvals[0];
@@ -4259,6 +4403,10 @@ function Stage() {
       return;
     }
 
+    if (!composer.trim() && tabCursor !== view && isEnterKey(input, key)) {
+      switchView(tabCursor);
+      return;
+    }
     if (key.pageUp) {
       scrollBy(4);
       return;
@@ -4585,7 +4733,7 @@ function Stage() {
         ...scrollbarLines(pickerOffset, pickerRows.length, pickerItems.length).map((ch, i) =>
           h(Text, { key: i, color: ch === '┃' ? t.primary : t.muted }, ch))) : null) : null,
     room.notice ? h(Box, {}, h(Text, { color: t.muted, dimColor: true }, room.notice)) : null,
-    h(StageRoomRow, { view, t, columns }),
+    h(StageRoomRow, { view, cursor: tabCursor, t, columns, registerClickArea }),
     h(Box, { flexDirection: 'column', flexShrink: 0 },
       h(Text, { color: t.border, dimColor: true }, composerRule),
       h(Text, { wrap: 'truncate-end' },
@@ -4609,15 +4757,21 @@ function Stage() {
       dimColor: true,
       wrap: 'truncate-end',
     }, '═'.repeat(Math.max(20, columns - 2))),
-    h(StageTabs, { tabs, view, unread: room.unread, statuses: room.statuses, t, columns, tick: room.tick }));
+    h(StageTabs, { tabs, view, cursor: tabCursor, unread: room.unread, statuses: room.statuses, t, columns, tick: room.tick, registerClickArea }));
 }
 
+let mouseTrackingEnabled = false;
+
 function enableMouseTracking() {
+  if (mouseTrackingEnabled) return;
   process.stdout.write('\x1b[?1000h\x1b[?1006h');
+  mouseTrackingEnabled = true;
 }
 
 function disableMouseTracking() {
+  if (!mouseTrackingEnabled) return;
   process.stdout.write('\x1b[?1006l\x1b[?1000l');
+  mouseTrackingEnabled = false;
 }
 
 
@@ -4636,7 +4790,7 @@ function main() {
   process.stdout.write('\x1b[H');
   process.on('exit', disableMouseTracking);
   process.on('SIGINT', () => { disableMouseTracking(); process.exit(130); });
-  enableMouseTracking();
+  if (process.env.HERMES_STAGE_MOUSE !== '0') enableMouseTracking();
   try {
     render(h(Stage), {
       alternateScreen: true,

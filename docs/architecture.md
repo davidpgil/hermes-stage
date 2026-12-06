@@ -38,8 +38,11 @@ not capped at six and no sharding is needed.
 - **Approvals** — each member poll reads `session.resume`, whose `prompts` table
   carries `prompt_id` and `execution_generation`; the card answers with the
   canonical `approval.respond` key set (`session_id`, `execution_generation`,
-  `prompt_id`, `choice`). `approval.pending` is not needed for the
-  generation-bound wait.
+  `prompt_id`, `choice`). The generation is coerced with `Number(...)`, so a
+  numeric string is accepted and a missing or non-numeric value is refused. After
+  a successful answer the hosted hook removes the card optimistically and flashes
+  a short notice; the next poll confirms the same state. `approval.pending` is
+  not needed for the generation-bound wait.
 - **Stop / continue** — `/stop` calls `session.interrupt` for active sessions;
   `/continue` clears a bounded pause.
 - **Screen-budgeted dialogs** — approval and profile-picker rows are deducted from
@@ -59,13 +62,28 @@ instead of silence.
 
 Stage uses Ink with a fixed transcript viewport and incremental repainting. Profile
 tabs are not separate sessions; they are lens views over the shared room state.
-The status board shows the focused member's activity and model. Only the
-primary/default row carries the launch-skin icon; a non-default row must not inherit
-that icon (it would show as a stray leading glyph before the name).
+The tab row has a cursor distinct from the active lens: arrow keys move the
+cursor highlight only, Enter activates it (on an empty composer), Tab/Shift+Tab
+activates directly, and a click activates a tab or the `STAGE` row through
+`useBoxMetrics` hit-testing. Moving the cursor therefore does not clear unread
+counts or reload the transcript. The status board shows the focused member's
+activity and model. Only the primary/default row carries the launch-skin icon; a
+non-default row must not inherit that icon (it would show as a stray leading
+glyph before the name).
 
 Bubbles are directional: the user's own bubbles and a peer-initiating bot bubble sit
 left; ordinary bot replies sit right; peer markers stay left; ambient machine
-notices render as a full-width centred row with no frame or speaker label.
+notices render as a full-width centred row with no frame or speaker label. Bot
+and user headers carry a local `YYYY-MM-DD HH:MM` timestamp derived from the
+bubble's stored `at` epoch; ambient machine rows with a tag append the stamp to
+that tag.
+
+Terminal mouse tracking is enabled for wheel scrolling and tab clicks. That means
+the terminal sends drag events to Stage instead of performing native selection;
+`Ctrl+G` toggles tracking off at runtime and `HERMES_STAGE_MOUSE=0` disables it at
+startup. With tracking on, Shift+drag is the native-selection gesture. The
+tradeoff is deliberate: selection is preserved, but plain drag is consumed by the
+UI.
 
 ## Performance
 

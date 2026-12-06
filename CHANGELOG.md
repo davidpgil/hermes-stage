@@ -6,11 +6,37 @@ All notable changes to Hermes Stage are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Profile tabs now have a separate cursor: arrow keys highlight a pending tab,
+  Enter opens it on an empty composer, and the scroll window follows the cursor.
+  Clicking a profile tab or the `STAGE` row activates it.
+- Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
+  with a tag append the same stamp.
+- `HERMES_STAGE_MOUSE=0` starts Stage with terminal mouse tracking off, and
+  `Ctrl+G` toggles tracking at runtime with a transient explanation.
+
 ### Changed
 
+- Arrow keys over the tab row are selection-only; they no longer call
+  `switchView`, clear unread, or reload the lens transcript.
+- The working indicator is a solid yellow orb; the animated spinner is kept only
+  for a profile that is actually connecting.
+- Approval acknowledgements are transient (about three seconds) and clear only if
+  no newer notice replaced them. A successful hosted approval removes its card
+  optimistically.
 - `scripts/hermes-catalog-pr.sh` now builds the catalog PR body from the
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
+
+### Fixed
+
+- Approval Enter detection accepts `key.return`, `key.enter`, and any `\r` / `\n`
+  inside a mixed input chunk, so CRLF or digit-plus-CR reads submit the selected
+  choice instead of being swallowed.
+- `execution_generation` is coerced with `Number(...)` in `PluginRoom.syncApprovals`,
+  `PluginRoom.approve`, and the legacy approval entry builder; numeric strings are
+  accepted while missing or non-numeric values still fail.
 
 ## [0.70.0] - 2026-12-01
 

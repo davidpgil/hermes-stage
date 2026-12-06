@@ -100,16 +100,25 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   profile lens.
 - `@name` routes the message through the plugin room's member handles. Display names
   are normalized to profile handles before sending. There is no broadcast address.
-- **Tab / Shift+Tab** cycles profile lenses.
+- **Tab / Shift+Tab** cycles profile lenses and activates them.
+- **Up/Down/Left/Right** move the tab cursor without changing the active lens or
+  clearing unread. **Enter** on an empty composer opens the highlighted tab.
+- **Click** a profile tab, or the `STAGE` row, to activate it.
 - **Esc** returns to the `STAGE` room.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript.
+- **Ctrl+G** toggles terminal mouse tracking. With tracking off, plain drag
+  selects text; with tracking on, use **Shift+drag** to select.
 - **`/stop`** interrupts the room's active member sessions.
 - **`/continue`** clears a bounded pause.
 
 Approval cards use number keys, Up/Down plus Enter, or Esc to deny. Existing
 `a` / `d` shortcuts remain available.
+
+Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp. The status board uses
+a solid yellow orb while a member is working; the spinner is reserved for a tab
+that is still connecting.
 
 ## Polling and streaming
 
