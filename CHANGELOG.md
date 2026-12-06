@@ -13,19 +13,31 @@ All notable changes to Hermes Stage are documented here. The format follows
   Clicking a profile tab or the `STAGE` row activates it.
 - Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
   and peer markers also carry the stamp.
-- `HERMES_STAGE_MOUSE=0` starts Stage with terminal mouse tracking off, and
-  `Ctrl+G` toggles tracking at runtime with a transient explanation.
+- `HERMES_STAGE_MOUSE=1` starts Stage with terminal mouse tracking on;
+  tracking now starts off by default so plain drag selects text. An approval
+  card enables tracking automatically for clickable choices and restores the
+  saved mode afterwards.
+- The composer accepts multiple lines with `Ctrl+J`; `Enter` still sends.
+- Approval cards are scoped to the member's own lens, not shown over another
+  profile, and their choices are clickable. A green `!` on a tab marks a pending
+  approval. The command wraps inside the card instead of being cut off.
+- Queued profiles use the animated spinner in green; connecting profiles use the
+  animated spinner in yellow. The busy status board/active tab remains yellow.
 
 ### Changed
 
 - Arrow keys over the tab row are selection-only; they no longer call
   `switchView`, clear unread, or reload the lens transcript.
-- The busy indicator in the status board and profile tabs is a solid yellow orb;
-  the animated spinner is kept only for a profile that is actually connecting.
-  Streaming bubbles keep their animated dots as the working indicator.
+- The busy indicator in the status board and active tab is a solid yellow orb;
+  streaming bubbles keep their animated dots. Queued uses a green spinner and
+  connecting uses a yellow spinner.
 - Approval acknowledgements are transient (about three seconds) and clear only if
   no newer notice replaced them. A successful hosted approval removes its card
   optimistically.
+- Room state writes are debounced to 1 s; the in-memory log is capped at 400
+  bubbles; gateway event bursts are batched into one poll per ~60 ms; presence
+  wakes are no-ops when the member is already awake. The dead legacy `useRoom`
+  block was removed.
 - `scripts/hermes-catalog-pr.sh` now builds the catalog PR body from the
   release's `CHANGELOG.md` section instead of a hardcoded note, so the PR
   always describes the version it pins.
@@ -35,7 +47,12 @@ All notable changes to Hermes Stage are documented here. The format follows
 - Approval Enter detection accepts `key.return`, `key.enter`, and any `\r` / `\n`
   inside a mixed input chunk. Arrow sequences in the same read are counted first,
   and the selection is ref-backed, so Down+Down+Enter selects the highlighted
-  choice instead of the stale default.
+  choice instead of the stale default. The approval branch now uses the card for
+  the active lens, so Enter answers the visible card, not another profile's.
+- Completed bot bubbles take the finalization event's timestamp, so a reply is
+  stamped when it completes rather than when its turn started.
+- The active tab now renders its indicator glyph in the indicator color instead
+  of inheriting the active tab text color.
 - `execution_generation` is coerced with `Number(...)` in `PluginRoom.syncApprovals`,
   `PluginRoom.approve`, and the legacy approval entry builder; numeric strings are
   accepted while missing or non-numeric values still fail.

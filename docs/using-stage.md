@@ -41,19 +41,19 @@ does not apply, and no sharding is used.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript.
+- **Enter** sends; **Ctrl+J** inserts a newline in the composer.
 - **Ctrl+G** toggles terminal mouse tracking.
 - **`/stop`** asks the gateway to stop the room's live work.
 - **`/continue`** grants one more budget after a bounded discussion.
 
 ## Selecting text
 
-Stage enables terminal mouse tracking (`?1000h` / `?1006h`) so it can receive
-wheel and click events. While tracking is on, a plain drag is delivered to Stage
-as a mouse event instead of selecting text; use **Shift+drag** for native
-selection. Press **Ctrl+G** to turn tracking off and plain drag selects normally;
-press it again to restore wheel/click. Set `HERMES_STAGE_MOUSE=0` before launch to
-start with tracking off. The toggle shows a short notice describing the current
-mode.
+Stage starts with terminal mouse tracking off, so plain drag selects text.
+Mouse tracking is enabled automatically while an approval card is open so its
+choices can be clicked, then disabled again after the answer. While tracking is
+on, use **Shift+drag** for native selection. Press **Ctrl+G** to toggle tracking;
+set `HERMES_STAGE_MOUSE=1` before launch to start with it on. The toggle shows a
+short notice describing the current mode.
 
 ## Mentions and alignment
 
@@ -87,7 +87,10 @@ set — `session_id`, `execution_generation`, `prompt_id`, `choice` — because
 coerced with `Number(...)`, so a numeric-string generation is accepted while a
 missing or non-numeric one is refused. A successful answer removes the card from
 the view immediately and shows a transient acknowledgement that clears after
-about three seconds. Failed and cancelled turns surface as machine notices. Use
+about three seconds. The card is shown only in the lens of the member that owns
+the approval; its command wraps inside the card, and its choices are clickable
+while the card is open. A green `!` on a tab indicates a pending approval. Failed
+and cancelled turns surface as machine notices. Use
 `/stop` to interrupt the room's active member sessions.
 
 ## Startup and progress
@@ -116,8 +119,8 @@ change and `hermes pm install` commits that generation.
 
 The status row shows the focused member: model, tool, activity and elapsed time from
 the plugin driver, including the current tool and queued state. The status board
-and profile tabs use a solid yellow orb while a member is busy; the animated
-spinner is reserved for a profile tab that is still connecting, and streaming
+and active tab use a solid yellow orb while a member is busy; a queued profile
+uses a green spinner and a connecting profile uses a yellow spinner. Streaming
 bubbles keep their animated dots. The turn itself streams into its bubble as the
 gateway emits frames — a dim reasoning line, the tool card, then the reply — and
 the settled turn is read back with `session.resume`. The launch-skin icon is shown

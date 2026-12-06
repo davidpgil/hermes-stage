@@ -108,22 +108,27 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript.
-- **Ctrl+G** toggles terminal mouse tracking. With tracking off, plain drag
-  selects text; with tracking on, use **Shift+drag** to select.
+- **Enter** sends; **Ctrl+J** inserts a newline.
+- **Ctrl+G** toggles terminal mouse tracking. Tracking starts off, so plain drag
+  selects text; an approval card enables it automatically for clickable choices.
 - **`/stop`** interrupts the room's active member sessions.
 - **`/continue`** clears a bounded pause.
 
-Approval cards use number keys, Up/Down plus Enter, or Esc to deny. Existing
-`a` / `d` shortcuts remain available.
+Approval cards are shown only in the lens of the member that owns the approval.
+They use number keys, Up/Down plus Enter, Esc to deny, and clickable choices when
+mouse tracking is on. The command wraps inside the card instead of being cut off.
+A green `!` on a tab means that member has a pending approval.
 
-Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp. The status board and
-profile tabs use a solid yellow orb while a member is busy; the spinner is reserved
-for a tab that is still connecting. Streaming bubbles keep their animated dots.
+Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
+and peer markers also carry the stamp. The status board and active tab show a
+solid yellow orb while a member is busy. A queued profile uses the animated
+spinner in green; a connecting profile uses the animated spinner in yellow.
+Streaming bubbles keep their animated dots.
 
 ## Polling and streaming
 
-The plugin room pushes newly appended events to the UI immediately; the UI keeps a
-slow 15 s poll only as a backstop. Member turns stream into their bubble as the
+The plugin room pushes newly appended events to the UI; bursts are batched into
+one poll per ~60 ms, and a slow 15 s poll remains a backstop. Member turns stream into their bubble as the
 gateway emits them: a dim `💭` reasoning line, the `🔧` tool card, then the final
 reply. Each frame is bound by its `admission_id`, so a reply to one queued prompt
 cannot be attributed to another member turn on the same profile session. A member

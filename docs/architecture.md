@@ -42,14 +42,17 @@ not capped at six and no sharding is needed.
   numeric string is accepted and a missing or non-numeric value is refused. The
   approval selection is ref-backed, and arrow sequences in the same input read
   are counted before Enter, so a chunked Down+Enter selects the highlighted
-  choice. After
+  choice. Cards are filtered to the active profile lens, so one member's card
+  never overlays another profile. The card command wraps and the choices are
+  clickable when mouse tracking is on. After
   a successful answer the hosted hook removes the card optimistically and flashes
   a short notice; the next poll confirms the same state. `approval.pending` is
   not needed for the generation-bound wait.
 - **Stop / continue** — `/stop` calls `session.interrupt` for active sessions;
   `/continue` clears a bounded pause.
 - **Screen-budgeted dialogs** — approval and profile-picker rows are deducted from
-  the transcript viewport. Approval text truncates with a marker; the picker scrolls.
+  the transcript viewport. The approval command wraps to the available card width;
+  the picker scrolls.
 
 ## Event flow
 
@@ -78,20 +81,28 @@ Bubbles are directional: the user's own bubbles and a peer-initiating bot bubble
 left; ordinary bot replies sit right; peer markers stay left; ambient machine
 notices render as a full-width centred row with no frame or speaker label. Bot
 and user headers carry a local `YYYY-MM-DD HH:MM` timestamp derived from the
-bubble's stored `at` epoch; ambient machine rows with a tag append the stamp to
-that tag.
+bubble's stored `at` epoch; ambient machine rows and peer markers also carry the stamp.
 
-Terminal mouse tracking is enabled for wheel scrolling and tab clicks. That means
-the terminal sends drag events to Stage instead of performing native selection;
-`Ctrl+G` toggles tracking off at runtime and `HERMES_STAGE_MOUSE=0` disables it at
-startup. With tracking on, Shift+drag is the native-selection gesture. The
-tradeoff is deliberate: selection is preserved, but plain drag is consumed by the
-UI.
+Terminal mouse tracking starts off, so native drag selection works by default.
+It is enabled automatically while an approval card is open so its choices can be
+clicked, and disabled again when the card closes. That means the terminal sends
+drag events to Stage only in UI mode; with tracking on, Shift+drag is the native
+selection gesture. `Ctrl+G` toggles tracking at runtime and `HERMES_STAGE_MOUSE=1`
+starts with it on. The tradeoff is deliberate: plain selection is the default,
+and clickable UI mode is explicit or approval-scoped.
 
 ## Performance
 
 - Completed bubbles are memoized; event notifications replace only the changed
   status/bubbles, not the whole log.
+- The in-memory room log is capped at 400 bubbles, matching the persisted state.
+  State writes are debounced to 1 s instead of 250 ms, so streaming frames do not
+  serialize the full transcript on every delta.
+- Gateway event bursts are batched into one poll per ~60 ms; the 15 s poll remains
+  the backstop. A presence wake is a no-op when the member is already awake, so
+  streaming frames do not rebuild the roster/status maps repeatedly.
+- The dead legacy `useRoom` implementation (about 1,500 lines) was removed; the
+  hosted room is the only active path.
 - The transcript is windowed to the visible tail (viewport plus scroll offset,
   capped at eight screens).
 - The animation tick runs on a 1 s interval. Streamed turn frames

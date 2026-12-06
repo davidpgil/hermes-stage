@@ -44,17 +44,13 @@ HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
 
 ## Terminal mouse mode
 
-Stage enables terminal mouse tracking at startup so wheel scrolling and tab
-clicks work. A plain drag is therefore delivered to Stage instead of selecting
-text; use Shift+drag while tracking is on.
-
-```sh
-HERMES_STAGE_MOUSE=0 hermes stage
-```
-
-Set `HERMES_STAGE_MOUSE=0` to start with tracking disabled, where plain drag
-selects text. `Ctrl+G` toggles the same mode at runtime and shows a short notice
-describing how to select in the current mode.
+Stage starts with terminal mouse tracking off, so plain drag selects text and
+the terminal keeps its native copy behavior. When an approval card appears,
+Stage enables tracking automatically so its choices can be clicked; after the
+card is answered it returns to the saved preference. `Ctrl+G` toggles tracking
+at runtime and shows a short notice describing how to select in the current
+mode. With tracking on, **Shift+drag** selects text. Set `HERMES_STAGE_MOUSE=1`
+before launch to start with tracking on.
 
 ## Profile skins
 
@@ -111,12 +107,13 @@ stream; the driver reads each completed turn with `session.resume`.
 
 - Arrow keys move the tab cursor; Enter on an empty composer activates it. Tab /
   Shift+Tab activates directly; clicking a profile tab or `STAGE` activates it.
-- `Ctrl+G` toggles terminal mouse tracking (`HERMES_STAGE_MOUSE=0` starts off).
+- `Ctrl+G` toggles terminal mouse tracking (`HERMES_STAGE_MOUSE=1` starts on;
+  tracking is off by default and auto-enables while an approval card is open).
 - `/stop` — `session.interrupt` for active member sessions.
 - `/continue` — clears a bounded pause.
 - Approvals — read from `session.resume` prompts per member session (each card
   carries `prompt_id` and `execution_generation`), answered with canonical
-  `approval.respond`.
+  `approval.respond`; the card is shown only in that member's lens.
 - `@name` — routed by the plugin room's handles; display names are normalized to
   profile handles before sending.
 

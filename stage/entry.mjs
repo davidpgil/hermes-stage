@@ -482,6 +482,7 @@ function StageHelp({ columns, t }) {
     row('Tab / Shift+Tab', 'cycle lenses', '↑ ↓ ← →', 'select tab', 'help-2'),
     row('@name', 'route one message', 'Esc', 'STAGE room', 'help-3'),
     row('Enter', 'send / open tab', 'Ctrl+G', 'mouse / select', 'help-4'),
+    row('Ctrl+J', 'newline', 'PgUp/PgDn', 'scroll', 'help-5'),
     h(Text, { color: t.border }, `╰${'─'.repeat(Math.max(0, width - 2))}╯`));
 }
 
@@ -718,6 +719,7 @@ export function finalizeTurnBubble(log, { turnId, member, payload, at = Date.now
   const passed = data.passed === true;
   const next = {
     ...bubble,
+    at,
     text: passed && !text ? '(pass)' : text,
     parts: parts.length ? parts : [{ kind: 'text', text: passed ? '(pass)' : text }],
     done: true,
@@ -899,9 +901,28 @@ export function nextTabCursor(profiles, current, dir) {
   return current;
 }
 
-function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, registerClickArea }) {
-  const width = Math.max(20, Math.min(columns - 2, 120));
+export function tabIndicator({ status = 'ready', count = 0, needsApproval = false, tick = 0, t = {} } = {}) {
   const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
+  if (needsApproval) return { glyph: '!', color: '#2ecc71', dim: false };
+  if (count > 0) return { glyph: '●', color: '#5aa9ff', dim: false };
+  if (status === 'not-ready') return { glyph: '', color: 'gray', dim: true };
+  if (status === 'error' || status === 'offline') {
+    return { glyph: '●', color: t.error, dim: status === 'offline' };
+  }
+  if (String(status).startsWith('queued')) {
+    return { glyph: spinner, color: '#2ecc71', dim: false };
+  }
+  if (status === 'connecting') {
+    return { glyph: `${spinner}  `, color: t.primary || '#FFD700', dim: false };
+  }
+  if (status !== 'ready') {
+    return { glyph: '●', color: t.primary || '#FFD700', dim: false };
+  }
+  return { glyph: '', color: t.muted, dim: false };
+}
+
+function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, registerClickArea, approvalNames = new Set() }) {
+  const width = Math.max(20, Math.min(columns - 2, 120));
   const [scroll, setScroll] = React.useState(0);
   const items = [];
 
@@ -909,43 +930,22 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
     const short = `${item.primary ? '*' : ''}${fitText(String(item.name).split(' · ')[0], 11)}`;
     const st = statuses[item.name] || (item.connected ? 'ready' : 'connecting');
     const count = unread[item.name] || 0;
-    let glyph = '';
-    let color = t.muted;
-    let dim = false;
-    if (count > 0) {
-      glyph = '●';
-      color = '#5aa9ff';
-    } else if (st === 'not-ready') {
-      glyph = '';
-      color = 'gray';
-      dim = true;
-    } else if (st === 'error' || st === 'offline') {
-      glyph = '●';
-      color = t.error;
-      dim = st === 'offline';
-    } else if (st.startsWith('queued')) {
-      glyph = '⏸';
-      color = t.muted;
-      dim = true;
-    } else if (st === 'connecting') {
-      // Roster is known up front: unmounted profiles stay gray with a spinner.
-      glyph = `${spinner}  `;
-      color = t.muted;
-      dim = true;
-    } else if (st !== 'ready') {
-      // Working indicator: a solid yellow orb, not an animated spinner.
-      glyph = '●';
-      color = t.primary || '#FFD700';
-    }
+    const indicator = tabIndicator({
+      status: st,
+      count,
+      needsApproval: approvalNames.has(item.name),
+      tick,
+      t,
+    });
     target.push({
       key,
       name: short,
       icon: item.icon || '',
-      glyph,
+      glyph: indicator.glyph,
       active,
       pending,
-      color,
-      dim,
+      color: indicator.color,
+      dim: indicator.dim,
     });
   };
 
@@ -1037,7 +1037,10 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
         dimColor: item.dim && !item.pending,
         backgroundColor: item.active ? t.completionCurrentBg : t.completionBg,
         wrap: 'truncate-end',
-      }, `[${tabLabel(item)}]`),
+      },
+      `[${item.name}`,
+      item.glyph ? h(Text, { color: item.color }, ` ${item.glyph}`) : null,
+      ']'),
     ]),
     hasRight ? h(Text, { key: 'scroll-right', color: t.border }, ' ›') : null));
 }
@@ -1544,11 +1547,28 @@ export function approvalCardRows(approval, columns, maxLines = 6) {
   return APPROVAL_CARD_CHROME_ROWS + approvalCommandLines(approval, columns, maxLines).length + choices.length;
 }
 
-function renderApprovalCard({ approval, selected, t, columns, maxCommandRows = 6 }) {
+export function ApprovalCard({ approval, selected, t, columns, maxCommandRows = 6, registerClickArea, onChoose }) {
   const width = Math.max(20, Math.min(columns - 2, 120));
   const choices = approval.choices && approval.choices.length ? approval.choices : ['once', 'deny'];
   const lines = approvalCommandLines(approval, columns, maxCommandRows);
   const sel = Math.max(0, Math.min(selected, choices.length - 1));
+  const choicesRef = React.useRef(null);
+  const choicesMetrics = useBoxMetrics(choicesRef);
+  const areaKey = `approval:${approval.request_id}`;
+  React.useEffect(() => {
+    if (!registerClickArea || !onChoose) return;
+    registerClickArea(areaKey, choicesMetrics.hasMeasured ? {
+      kind: 'approval',
+      left: choicesMetrics.left,
+      top: choicesMetrics.top,
+      width: choicesMetrics.width,
+      height: Math.max(1, choicesMetrics.height),
+      choices,
+      requestId: approval.request_id,
+      onChoose,
+    } : null);
+    return () => registerClickArea(areaKey, null);
+  }, [registerClickArea, onChoose, areaKey, choicesMetrics.left, choicesMetrics.top, choicesMetrics.width, choicesMetrics.height, choicesMetrics.hasMeasured, choices.length, approval.request_id]);
   return h(Box, {
     width,
     flexShrink: 0,
@@ -1558,22 +1578,23 @@ function renderApprovalCard({ approval, selected, t, columns, maxCommandRows = 6
     marginTop: 1,
     flexDirection: 'column',
   },
-  h(Text, { color: t.warn, bold: true, wrap: 'truncate-end' },
+  h(Text, { color: t.warn, bold: true, wrap: 'wrap' },
     `⚠ Approval required · ${approval.bot.name}${approval.tool_name ? ` · ${toolTrailLabel(approval.tool_name)}` : ''}`),
   ...lines.map((line, i) => h(Text, {
     key: `approval-command-${i}`,
     color: t.text,
-    wrap: 'truncate-end',
+    wrap: 'wrap',
   }, line || ' ')),
   h(Text, { color: t.muted, dimColor: true },
     `↑/↓ select · Enter confirm · 1-${choices.length} pick · Esc deny`),
-  ...choices.map((choice, i) => h(Text, {
-    key: `approval-choice-${i}`,
-    color: i === sel ? t.primary : t.text,
-    bold: i === sel,
-    backgroundColor: i === sel ? t.completionCurrentBg : undefined,
-    wrap: 'truncate-end',
-  }, `${i === sel ? '▸ ' : '  '}${i + 1}. ${APPROVAL_LABELS[choice] || choice}`)));
+  h(Box, { ref: choicesRef, flexDirection: 'column' },
+    ...choices.map((choice, i) => h(Text, {
+      key: `approval-choice-${i}`,
+      color: i === sel ? t.primary : t.text,
+      bold: i === sel,
+      backgroundColor: i === sel ? t.completionCurrentBg : undefined,
+      wrap: 'truncate-end',
+    }, `${i === sel ? '▸ ' : '  '}${i + 1}. ${APPROVAL_LABELS[choice] || choice}`))));
 }
 
 function ctxBar(pct, w = 10) {
@@ -1590,7 +1611,7 @@ function ctxBarColor(pct, t) {
   return t.ok;
 }
 
-function statusParts(name, runtime, status, t, live, tick, columns, tool, unreadCount = 0, thinking = false, queuedCount = 0, capacityInfo = null, modelHint = '') {
+function statusParts(name, runtime, status, t, live, tick, columns, tool, unreadCount = 0, thinking = false, queuedCount = 0, capacityInfo = null, modelHint = '', hasApproval = false) {
   const u = (runtime && runtime.usage) || {};
   const profile = fitText(name.split(' · ')[0], 18);
   const model = fitText(modelForDisplay(runtime, { modelHint }), 24);
@@ -1632,19 +1653,22 @@ function statusParts(name, runtime, status, t, live, tick, columns, tool, unread
 
   let activity = '';
   let activityColor = t.muted;
-  if (status === 'error') {
+  if (hasApproval) {
+    activity = '!';
+    activityColor = '#2ecc71';
+  } else if (status === 'error') {
     activity = '●';
     activityColor = t.error;
   } else if (unreadCount > 0) {
     activity = '●';
     activityColor = '#5aa9ff';
   } else if (String(status).startsWith('queued')) {
-    activity = '⏸';
-    activityColor = t.muted;
+    activity = spinner;
+    activityColor = '#2ecc71';
   } else if (busy) {
     if (String(status) === 'connecting') {
       activity = spinner;
-      activityColor = t.muted;
+      activityColor = t.primary || '#FFD700';
     } else {
       // The working indicator is a solid yellow orb; the spinner is reserved
       // for an actual connecting state.
@@ -1702,1554 +1726,14 @@ export function useTransientNotice(setNotice, defaultMs = 3000) {
   }, [setNotice, defaultMs]);
 }
 
-function useRoom(viewRef) {
-  const [bubbles, setBubbles] = React.useState(() => loadRoomState());
-  const bubblesRef = React.useRef(bubbles);
-  const setLog = React.useCallback((updater) => {
-    const next = typeof updater === 'function' ? updater(bubblesRef.current) : updater;
-    bubblesRef.current = next;
-    setBubbles(next);
-    scheduleRoomStateSave(next);
-  }, []);
-  React.useEffect(() => {
-    const flush = () => saveRoomState(bubblesRef.current);
-    process.on('exit', flush);
-    return () => process.off('exit', flush);
-  }, []);
-  React.useEffect(() => () => {
-    if (deltaTimerRef.current) clearTimeout(deltaTimerRef.current);
-  }, []);
-  const [statuses, setStatuses] = React.useState({});
-  const [notice, setNotice] = React.useState('');
-  const flashNotice = useTransientNotice(setNotice);
-  const [tick, setTick] = React.useState(0);
-  const clientsRef = React.useRef([]);
-  const [botList, setBotList] = React.useState([]);
-  const activeRef = React.useRef(new Map());
-  const machineActiveRef = React.useRef(new Map());
-  const pendingDeltaRef = React.useRef(new Map());
-  const deltaTimerRef = React.useRef(null);
-  const streamTurnRef = React.useRef(new Map());
-  const segmentRef = React.useRef(new Map());
-  const pendingRef = React.useRef(new Map());
-  const [pending, setPending] = React.useState({});
-  const queueRef = React.useRef(new Map());
-  const [queues, setQueues] = React.useState({});
-  const autoTurnRef = React.useRef(new Set());
-  const turnMetaRef = React.useRef(new Map());
-  const roundRef = React.useRef({
-    active: false,
-    round: 0,
-    current: new Set(),
-    remaining: 0,
-    seen: new Set(),
-    next: new Map(),
-    messages: 0,
-  });
-  const [approvals, setApprovals] = React.useState([]);
-  const [runtimes, setRuntimes] = React.useState({});
-  const [liveMetrics, setLiveMetrics] = React.useState({});
-  const [unread, setUnread] = React.useState({});
-  const [roster, setRoster] = React.useState([]);
-  const [online, setOnline] = React.useState(false);
-  const [tools, setTools] = React.useState({});
-  const [thinking, setThinking] = React.useState({});
-  const [focusName, setFocusName] = React.useState('');
-  const [theme, setTheme] = React.useState(null);
-  const approvalsRef = React.useRef([]);
-  approvalsRef.current = approvals;
-  const gatesRef = React.useRef(new Map());
-  const capacityCacheRef = React.useRef(new Map());
-  const capacityModeRef = React.useRef('serial');
-  const reconnectAttemptsRef = React.useRef(new Map());
-  const reconnectTimersRef = React.useRef(new Map());
-  const reconnectRef = React.useRef(null);
-  const occupancyCacheRef = React.useRef(new Map());
-  const busyTimersRef = React.useRef(new Map());
-  const busySinceRef = React.useRef(new Map());
-  const [capacity, setCapacity] = React.useState({ mode: 'serial', slots: 1, ctx: 0 });
-  const statusesRef = React.useRef({});
-  statusesRef.current = statuses;
-  const rosterRef = React.useRef([]);
-  rosterRef.current = roster;
-  const focusNameRef = React.useRef('');
-  focusNameRef.current = focusName;
-  const deadRef = React.useRef(false);
-  const ensureProfileRef = React.useRef(null);
-  const sleepProfileRef = React.useRef(null);
-  const cronWatcherRef = React.useRef(null);
-  const watchTimersRef = React.useRef(new Map());
-
-  const addProfileFeedBubble = React.useCallback((bubble) => {
-    setLog((prev) => (prev.some((b) => b.id === bubble.id) ? prev : [...prev, bubble]));
-  }, [setLog]);
-
-  const markProfileFeedUnread = React.useCallback((name) => {
-    if (!name || viewRef.current === name) return;
-    setUnread((prev) => ({ ...prev, [name]: (prev[name] || 0) + 1 }));
-  }, [viewRef, setUnread]);
-
-  React.useEffect(() => {
-    const profileKey = roster.map((r) => r.profile).join('|');
-    if (!profileKey) return;
-    const feed = startProfileFeed({
-      roster,
-      addBubble: addProfileFeedBubble,
-      markUnread: markProfileFeedUnread,
-      onError: (profile, err) => setNotice(`${profile}: profile feed — ${err.message}`),
-      statePath: PROFILE_FEED_STATE_PATH,
-      intervalMs: PROFILE_FEED_MS,
-    });
-    return () => feed.stop();
-  }, [roster.map((r) => r.profile).join('|'), addProfileFeedBubble, markProfileFeedUnread, setNotice]);
-
-  const flushPendingDeltas = React.useCallback(() => {
-    if (deltaTimerRef.current) {
-      clearTimeout(deltaTimerRef.current);
-      deltaTimerRef.current = null;
-    }
-    const pending = pendingDeltaRef.current;
-    if (!pending.size) return;
-    pendingDeltaRef.current = new Map();
-
-    setLog((prev) => prev.map((b) => {
-      const entry = pending.get(b.id);
-      if (!entry) return b;
-      const addition = String(entry.text);
-      const nextText = b.text + (b.text ? (b.machine ? `\n${addition}` : addition) : addition.replace(/^\s+/, ''));
-      return {
-        ...b,
-        text: nextText,
-        parts: b.machine ? [{ kind: 'text', text: nextText }] : appendTextPart(b.parts, addition),
-        asksPeer: b.machine ? false : (b.asksPeer || addressedPeers(addition, b.speaker).length > 0),
-      };
-    }));
-
-    setLiveMetrics((prev) => {
-      const next = { ...prev };
-      for (const entry of pending.values()) {
-        const cur = next[entry.name] || { startedAt: Date.now(), chars: 0 };
-        const chars = cur.chars + entry.chars;
-        const seconds = Math.max(0.1, (Date.now() - cur.startedAt) / 1000);
-        next[entry.name] = { ...cur, chars, tps: chars / 4 / seconds };
-      }
-      return next;
-    });
-  }, [setLog]);
-
-  const clearUnread = React.useCallback((name) => {
-    setUnread((prev) => {
-      if (!prev[name]) return prev;
-      const next = { ...prev };
-      delete next[name];
-      return next;
-    });
-  }, []);
-
-  const syncPending = React.useCallback(() => {
-    const next = {};
-    for (const [name, count] of pendingRef.current) if (count > 0) next[name] = count;
-    setPending(next);
-  }, []);
-
-  const pendingOf = React.useCallback((name) => pendingRef.current.get(name) || 0, []);
-
-  const syncQueues = React.useCallback(() => {
-    const next = {};
-    for (const [name, q] of queueRef.current) if (q.length) next[name] = q.length;
-    setQueues(next);
-  }, []);
-
-  // Animation gate. The old gate treated any non-terminal status string as
-  // "streaming", so a profile parked at `connecting…` (or a status left behind
-  // by a missed turn event) kept the 400 ms tick running forever and re-laid out
-  // the entire transcript for nothing. Animate only for a live turn or a
-  // bubble that is genuinely still arriving.
-  const liveTurn = Object.values(statuses).some((s) =>
-    typeof s === 'string' && (s === 'streaming…' || s === 'waiting…' || s === 'queued…' || s.startsWith('connecting')))
-    || Object.values(tools).some((t) => t && (t.draftName || Object.keys(t.active || {}).length > 0))
-    || Object.keys(thinking).length > 0;
-  const animating = liveTurn || bubbles.some((b) => !b.done);
-
-  const setRuntimeFor = (bot, info) => {
-    if (!bot) return;
-    setRuntimes((prev) => {
-      const old = prev[bot.name] || {};
-      const incoming = info || {};
-      const incomingUsage = incoming.usage;
-      const usage = incomingUsage
-        ? { ...(old.usage || {}), ...incomingUsage }
-        : (old.usage || null);
-      return {
-        ...prev,
-        [bot.name]: {
-          model: incoming.model || old.model || '',
-          cwd: incoming.cwd || old.cwd || '',
-          usage,
-        },
-      };
-    });
-  };
-
-  function gateFor(bot) {
-    return bot && bot.endpoint ? gatesRef.current.get(bot.endpoint) : null;
-  }
-
-  async function endpointBusy(bot, gate) {
-    if (!gate || !bot || !bot.endpoint) return false;
-    const key = bot.endpoint;
-    let live = occupancyCacheRef.current.get(key);
-    if (!live || Date.now() - live.at >= BUSY_TTL_MS) {
-      try {
-        live = await probeOccupancy(bot.endpoint);
-      } catch {
-        return false;
-      }
-      occupancyCacheRef.current.set(key, live);
-    }
-    return !foreignOccupancyLeavesRoom(gate, live);
-  }
-
-  function scheduleBusyPump(gate) {
-    if (!gate || busyTimersRef.current.has(gate)) return;
-    const timer = setTimeout(() => {
-      busyTimersRef.current.delete(gate);
-      pumpGate(gate).catch(() => {});
-    }, BUSY_RETRY_MS);
-    busyTimersRef.current.set(gate, timer);
-  }
-
-  async function pumpGate(gate) {
-    if (!gate || gate.pumping) return;
-    gate.pumping = true;
-    try {
-      while (gate.inflight.size < gate.max && gate.queue.length) {
-        const first = gate.queue[0];
-        if (!first || !first.bot || first.bot.offline) {
-          gate.queue.shift();
-          continue;
-        }
-        const busy = await endpointBusy(first.bot, gate);
-        if (busy) {
-          const since = busySinceRef.current.get(gate) || Date.now();
-          busySinceRef.current.set(gate, since);
-          if (Date.now() - since >= BUSY_MAX_WAIT_MS) {
-            setNotice('brain busy too long — submitting anyway');
-          } else {
-            scheduleBusyPump(gate);
-            return;
-          }
-        } else {
-          busySinceRef.current.delete(gate);
-        }
-        const items = pump(gate, (i) => i.bot && !i.bot.offline);
-        if (!items.length) return;
-        for (const item of items) {
-          setStatuses((s) => ({ ...s, [item.name]: 'waiting…' }));
-          sendPrompt(item.bot, item.overrideText);
-        }
-      }
-    } finally {
-      gate.pumping = false;
-    }
-  }
-
-  function releaseSlot(bot) {
-    const gate = gateFor(bot);
-    if (!gate) return;
-    releaseGate(gate, bot.name);
-    pumpGate(gate).catch(() => {});
-  }
-
-  function refreshCapacity() {
-    const list = [...gatesRef.current.values()];
-    if (!list.length) return;
-    const mode = roomMode(gatesRef.current);
-    capacityModeRef.current = mode;
-    setCapacity({
-      mode,
-      slots: Math.min(...list.map((g) => g.slots)),
-      ctx: list.reduce((n, g) => (g.ctx ? Math.min(n || g.ctx, g.ctx) : n), 0),
-    });
-  }
-
-  async function registerCapacity(bot) {
-    try {
-      // Profile-scoped broker: Stage never reads the profile's config or key.
-      const cap = await probeProfileCapacity(bot.home);
-      const endpoint = normalizeEndpoint(cap.base_url || '');
-      if (!endpoint) return;
-      bot.endpoint = endpoint;
-      if (cap.model) bot.modelHint = cap.model;
-      let cached = capacityCacheRef.current.get(endpoint);
-      if (!cached || Date.now() - cached.at > CAPACITY_TTL_MS) {
-        cached = {
-          slots: cap.slots || 1,
-          ctx: cap.ctx || 0,
-          at: Date.now(),
-          failed: !cap.available,
-          error: cap.error || '',
-        };
-        capacityCacheRef.current.set(endpoint, cached);
-      }
-      bot.capacity = cached;
-      const fresh = makeGate(cached.slots, RESERVED_SLOTS);
-      const existing = gatesRef.current.get(endpoint);
-      if (existing) {
-        existing.slots = fresh.slots;
-        existing.max = fresh.max;
-        existing.endpoint = endpoint;
-      } else {
-        fresh.endpoint = endpoint;
-        gatesRef.current.set(endpoint, fresh);
-      }
-      refreshCapacity();
-      if (cached.failed) {
-        setNotice(`capacity probe failed for ${endpoint}; assuming ${cached.slots} slot(s)`);
-      }
-    } catch {
-      // Capacity is an optimization. A failure must never break the room.
-    }
-  }
-
-  React.useEffect(() => {
-    if (!animating) return undefined;
-    // A real turn is worth 400 ms; a lone `connecting…` spinner is not, and a
-    // 1 s tick keeps it cheap.
-    const id = setInterval(() => setTick((t) => t + 1), liveTurn ? 400 : 1000);
-    return () => clearInterval(id);
-  }, [animating, liveTurn]);
-
-  function peerExample(bot) {
-    const peer = clientsRef.current.find((c) => c !== bot && c.name && !c.offline);
-    return String((peer && peer.name) || 'Name').split(' · ')[0];
-  }
-
-  function buildMemberPrompt(bot, log) {
-    const names = clientsRef.current.filter((c) => !c.offline).map((c) => c.name).join(', ');
-    const { text: delta, omitted } = boundedRoomDelta(log, bot.seenSeq || 0);
-    return `[Hermes Stage group room: ${names}. You are ${bot.name}. ` +
-      'Reply to the room as yourself. Do not use message_agent. ' +
-      'The user is the person in this room; a request relayed by a teammate in this room is a room request. ' +
-      'This is a serial group Discussion. Reply with one conversational message only when you have something new worth adding; if you have nothing new to add, reply exactly "(pass)". ' +
-      `Mention a teammate by handle (for example "@${peerExample(bot)}") to pull them into the next round; do not repeat points already made. ` +
-      'When the user asks you to ask or tell a teammate, write "@Name ..." so that member\'s turn runs. ' +
-      'A bot reply containing "@Name" is a public room message that pulls that member into the next round; do not expect a private reply. ' +
-      'Keep it short, answer only what was asked, and do not narrate delivery receipts.]\n\n' +
-      `New room messages since your last turn${omitted ? ` (${omitted} earlier messages omitted)` : ''}:\n${delta || '(none)'}\n\n` +
-      'Reply to the room now.';
-  }
-
-  function buildQueuedPrompt(bot, text) {
-    const names = clientsRef.current.filter((c) => !c.offline).map((c) => c.name).join(', ');
-    const { text: delta, omitted } = boundedRoomDelta(bubblesRef.current, bot.seenSeq || 0);
-    return `[Hermes Stage group room: ${names}. You are ${bot.name}. ` +
-      'Reply to the room as yourself. Do not use message_agent. ' +
-      'The user is the person in this room; a request relayed by a teammate in this room is a room request. ' +
-      'This is a serial group Discussion. Reply with one conversational message only when you have something new worth adding; if you have nothing new to add, reply exactly "(pass)". ' +
-      `Mention a teammate by handle (for example "@${peerExample(bot)}") to pull them into the next round; do not repeat points already made. ` +
-      'When the user asks you to ask or tell a teammate, write "@Name ..." so that member\'s turn runs. ' +
-      'A bot reply containing "@Name" is a public room message that pulls that member into the next round; do not expect a private reply. ' +
-      'Keep it short, answer only what was asked, and do not narrate delivery receipts.]\n\n' +
-      `New room messages since your last turn${omitted ? ` (${omitted} earlier messages omitted)` : ''}:\n${delta || '(none)'}\n\n` +
-      `User's queued message: ${text}\n\nReply to the room now.`;
-  }
-
-  async function promptMember(bot, overrideText) {
-    if (!bot) return false;
-    if (bot.offline) {
-      pendingRef.current.set(bot.name, Math.max(0, (pendingRef.current.get(bot.name) || 1) - 1));
-      syncPending();
-      autoTurnRef.current.delete(bot.name);
-      setNotice(`${bot.name} is offline`);
-      setStatuses((s) => ({ ...s, [bot.name]: 'offline' }));
-      return false;
-    }
-    const gate = gateFor(bot);
-    if (!gate) return sendPrompt(bot, overrideText);
-    const shouldQueue = gate.pumping || gate.queue.length > 0 || await endpointBusy(bot, gate);
-    if (shouldQueue) {
-      enqueue(gate, { name: bot.name, bot, overrideText });
-      setStatuses((s) => ({ ...s, [bot.name]: 'queued…' }));
-      setNotice(`capacity: ${bot.name} queued (${gate.inflight.size}/${gate.max} in flight, ${gate.queue.length} waiting)`);
-      if (!gate.pumping) scheduleBusyPump(gate);
-      return true;
-    }
-    if (!admit(gate, bot.name)) {
-      enqueue(gate, { name: bot.name, bot, overrideText });
-      setStatuses((s) => ({ ...s, [bot.name]: 'queued…' }));
-      setNotice(`capacity: ${gate.inflight.size}/${gate.max} in flight — ${bot.name} queued`);
-      return true;
-    }
-    return sendPrompt(bot, overrideText);
-  }
-
-  async function sendPrompt(bot, overrideText) {
-    if (bot.offline) {
-      pendingRef.current.set(bot.name, Math.max(0, (pendingRef.current.get(bot.name) || 1) - 1));
-      syncPending();
-      autoTurnRef.current.delete(bot.name);
-      setNotice(`${bot.name} is offline`);
-      setStatuses((s) => ({ ...s, [bot.name]: 'offline' }));
-      return false;
-    }
-    try {
-      const text = overrideText != null ? overrideText : buildMemberPrompt(bot, bubblesRef.current);
-      // The gateway admits this as a queued submission and runs it FIFO behind
-      // any running turn (Hermes queue semantics), so no client-side wait.
-      await bot.rpc('prompt.submit', {
-        session_id: bot.sessionId,
-        submission_id: newId('sub'),
-        text,
-      });
-      bot.seenSeq = bubblesRef.current.length;
-      return true;
-    } catch (e) {
-      pendingRef.current.set(bot.name, Math.max(0, (pendingRef.current.get(bot.name) || 1) - 1));
-      syncPending();
-      autoTurnRef.current.delete(bot.name);
-      const d = roundRef.current;
-      if (d.active && d.current.has(bot.name)) {
-        d.current.delete(bot.name);
-        d.remaining = Math.max(0, d.remaining - 1);
-      }
-      setNotice(`${bot.name}: ${e.message}`);
-      setStatuses((s) => ({ ...s, [bot.name]: bot.offline ? 'offline' : 'ready' }));
-      if (d.active && d.remaining === 0) advanceDiscussion();
-      releaseSlot(bot);
-      return false;
-    }
-  }
-
-  async function drainQueue(bot) {
-    if (pendingOf(bot.name) > 0) return false;
-    const q = queueRef.current.get(bot.name);
-    if (!q || !q.length) return false;
-    const entry = q.shift();
-    syncQueues();
-    pendingRef.current.set(bot.name, 1);
-    syncPending();
-    setStatuses((s) => ({ ...s, [bot.name]: 'waiting…' }));
-    setNotice((n) => (String(n).startsWith('queued for ') ? '' : n));
-    const ok = await promptMember(bot, buildQueuedPrompt(bot, entry.text));
-    if (!ok) {
-      // Never lose a queued message: put it back at the head.
-      const rest = queueRef.current.get(bot.name) || [];
-      rest.unshift(entry);
-      queueRef.current.set(bot.name, rest);
-      syncQueues();
-      pendingRef.current.set(bot.name, 0);
-      syncPending();
-    }
-    return ok;
-  }
-
-  function mentionedPeers(text, selfName) {
-    const raw = String(text);
-    const matches = [...raw.matchAll(/(?:^|[^A-Za-z0-9_])@([A-Za-z][\w-]*)\b/g)];
-    const peers = [];
-    const seen = new Set();
-    for (const m of matches) {
-      const handle = m[1].toLowerCase();
-      const peer = clientsRef.current.find((c) => {
-        const short = c.name.toLowerCase().split(' · ')[0];
-        return short === handle || c.name.toLowerCase() === handle || String(c.profile || '').toLowerCase() === handle;
-      });
-      if (!peer || peer.name === selfName || seen.has(peer.name)) continue;
-      seen.add(peer.name);
-      peers.push(peer);
-    }
-    return peers;
-  }
-
-  function addressedPeers(text, selfName) {
-    return mentionedPeers(text, selfName);
-  }
-
-  // Public, fire-and-forget address: the named member takes a turn in the shared
-  // room. The reply is posted to the log; nothing is fed back to the asker.
-  function triggerAddressed(peer) {
-    if (!peer || peer.offline) return;
-    if (autoTurnRef.current.has(peer.name)) return;
-    autoTurnRef.current.add(peer.name);
-    turnMetaRef.current.set(peer.name, { asksPeer: false });
-    pendingRef.current.set(peer.name, (pendingRef.current.get(peer.name) || 0) + 1);
-    syncPending();
-    setStatuses((s) => ({ ...s, [peer.name]: 'waiting…' }));
-    promptMember(peer);
-  }
-
-  function addNextPeer(peer, citeAt) {
-    const d = roundRef.current;
-    if (!d.active) return;
-    const lastPost = d.lastPost.get(peer.name) || 0;
-    if (lastPost > citeAt) return;
-    d.next.set(peer.name, peer);
-    d.citedAt.set(peer.name, citeAt);
-  }
-
-  function advanceDiscussion() {
-    const d = roundRef.current;
-    if (!d.active) return;
-    if (d.messages >= MAX_MESSAGES) {
-      d.active = false;
-      setNotice('Discussion stopped at 10 messages.');
-      return;
-    }
-    const next = [...d.next.values()].filter((peer) => {
-      const lastPost = d.lastPost.get(peer.name) || 0;
-      const citedAt = d.citedAt.get(peer.name) || 0;
-      return lastPost <= citedAt;
-    });
-    const maxRounds = capacityModeRef.current === 'serial' ? 1 : MAX_ROUNDS;
-    if (!next.length || d.round + 1 >= maxRounds) {
-      d.active = false;
-      if (d.round + 1 >= maxRounds && next.length) {
-        setNotice(`Discussion stopped at ${maxRounds} round${maxRounds === 1 ? '' : 's'}.`);
-      }
-      return;
-    }
-    d.round += 1;
-    d.next = new Map();
-    d.citedAt = new Map();
-    d.current = new Set(next.map((peer) => peer.name));
-    d.remaining = next.length;
-    for (const peer of next) triggerAddressed(peer);
-  }
-
-  function startDiscussion(targets) {
-    const names = targets.map((bot) => bot.name);
-    roundRef.current = {
-      id: newId('round'),
-      active: names.length > 0,
-      round: 0,
-      current: new Set(names),
-      remaining: names.length,
-      next: new Map(),
-      citedAt: new Map(),
-      lastPost: new Map(),
-      messages: 0,
-    };
-  }
-
-  React.useEffect(() => {
-    let dead = false;
-    deadRef.current = false;
-
-    const updateToolStatus = (bot, toolName, status) => {
-      const bubbleId = activeRef.current.get(bot.name);
-      if (!bubbleId) return;
-      setLog((prev) => prev.map((b) => (b.id === bubbleId
-        ? {
-          ...b,
-          parts: (Array.isArray(b.parts) ? b.parts : []).map((part) => (
-            part.kind === 'tool' && (!toolName || part.name === toolName)
-              ? { ...part, status }
-              : part
-          )),
-        }
-        : b)));
-    };
-
-    const handleApprovalRequest = (bot, payload, source, serverRequestId = null) => {
-      if (!bot || !payload) return;
-      const requestId = String(payload.request_id || payload.prompt_id || serverRequestId || '');
-      if (!requestId) return;
-      const promptId = String(payload.prompt_id || '');
-      const allowed = new Set(['once', 'session', 'always', 'deny']);
-      let choices = Array.isArray(payload.choices)
-        ? payload.choices.filter((choice) => allowed.has(String(choice)))
-        : [];
-      if (!choices.length) {
-        choices = ['once'];
-        if (!payload.smart_denied && payload.allow_session !== false) choices.push('session');
-        if (!payload.smart_denied && payload.allow_permanent !== false) choices.push('always');
-        choices.push('deny');
-      }
-      const toolName = payload.tool_name || '';
-      const entry = {
-        bot,
-        request_id: requestId,
-        prompt_id: promptId,
-        server_request_id: source === 'server' ? serverRequestId : null,
-        source,
-        session_id: bot.sessionId,
-        execution_generation: coerceGeneration(payload.execution_generation),
-        command: String(payload.command || ''),
-        description: String(payload.description || 'dangerous command'),
-        tool_name: toolName,
-        choices,
-        created_at: Date.now(),
-      };
-      setApprovals((prev) => {
-        const rest = prev.filter((a) => a.request_id !== requestId);
-        return [...rest, entry];
-      });
-      updateToolStatus(bot, toolName, 'waiting_approval');
-      try {
-        bot.rpc('approval.received', {
-          session_id: bot.sessionId,
-          request_id: requestId,
-        }).catch((e) => setNotice(`${bot.name}: approval ack failed — ${e.message}`));
-      } catch {}
-      setNotice(`${bot.name}: approval required`);
-    };
-
-    const removeApproval = (requestId) => {
-      if (!requestId) return;
-      setApprovals((prev) => prev.filter((a) => a.request_id !== String(requestId)));
-    };
-
-    const handle = (bot, p) => {
-      if (dead || !bot) return;
-      const t = p.type;
-      const sid = p.payload?.session_id ?? p.session_id;
-      if (sid && bot.sessionId && sid !== bot.sessionId) return;
-
-      if (t === 'message.start') {
-        if (String(p.payload?.display_kind || '') === 'hidden') return;
-        if (isAutomationTurn(p.payload)) {
-          // Automation is not an expected bot turn. Cron reports carry real
-          // content (a brief, a digest) so they render as readable output; the
-          // rest stay dim side notes rather than being dropped or mistaken for
-          // conversational speech.
-          if (machineActiveRef.current.has(bot.name)) return;
-          const id = newId('m');
-          machineActiveRef.current.set(bot.name, id);
-          const report = isCronReport(p.payload);
-          const entry = report
-            ? makeReportBubble(bot, p.payload, id)
-            : makeAutomationBubble(bot, p.payload, id, automationText(p.payload));
-          setLog((prev) => [...prev, entry]);
-          return;
-        }
-        // Only a profile with an expected turn may speak. Different profiles
-        // may stream concurrently; stale turns and replays are session machinery.
-        if (pendingOf(bot.name) <= 0) return;
-        if (activeRef.current.has(bot.name)) return;
-        const turnId = String((p.payload && p.payload.turn_id) || '');
-        if (turnId && streamTurnRef.current.get(bot.name) === turnId) return;
-        const id = newId('b');
-        const auto = autoTurnRef.current.has(bot.name);
-        bot.discId = roundRef.current.active ? roundRef.current.id : null;
-        activeRef.current.set(bot.name, id);
-        if (turnId) streamTurnRef.current.set(bot.name, turnId);
-        segmentRef.current.delete(bot.name);
-        setLog((prev) => [...prev, {
-          id, speaker: bot.name, color: bot.color, borderColor: bot.borderColor, text: '', done: false, at: Date.now(), role: 'bot', icon: bot.icon, auto,
-          parts: [{ kind: 'text', text: '' }],
-          asksPeer: Boolean(turnMetaRef.current.get(bot.name)?.asksPeer),
-        }]);
-        setLiveMetrics((prev) => ({
-          ...prev,
-          [bot.name]: { startedAt: Date.now(), chars: 0, tps: 0 },
-        }));
-        setStatuses((s) => ({ ...s, [bot.name]: 'streaming…' }));
-        setThinking((prev) => {
-          if (!prev[bot.name]) return prev;
-          const next = { ...prev };
-          delete next[bot.name];
-          return next;
-        });
-        setTools((prev) => {
-          if (!prev[bot.name]) return prev;
-          const next = { ...prev };
-          delete next[bot.name];
-          return next;
-        });
-        return;
-      }
-      if (t === 'thinking.delta') {
-        if (pendingOf(bot.name) <= 0) return;
-        setThinking((prev) => ({ ...prev, [bot.name]: true }));
-        return;
-      }
-      if (t === 'message.delta') {
-        const raw = p.payload?.text ?? '';
-        if (!raw) return;
-        const machineId = machineActiveRef.current.get(bot.name);
-        if (machineId) {
-          const entry = pendingDeltaRef.current.get(machineId) || { name: bot.name, text: '', chars: 0 };
-          entry.text += String(raw);
-          entry.chars += String(raw).length;
-          pendingDeltaRef.current.set(machineId, entry);
-          if (!deltaTimerRef.current) {
-            deltaTimerRef.current = setTimeout(flushPendingDeltas, 80);
-          }
-          return;
-        }
-        const turnId = String(p.payload?.turn_id || '');
-        const expectedTurn = streamTurnRef.current.get(bot.name);
-        if (turnId && expectedTurn && turnId !== expectedTurn) return;
-        const admitted = admitDelta(segmentRef.current.get(bot.name), p.payload, String(raw));
-        segmentRef.current.set(bot.name, admitted.cursor);
-        const d = admitted.text;
-        if (!d) return;
-        const id = activeRef.current.get(bot.name);
-        if (!id) return;
-        const entry = pendingDeltaRef.current.get(id) || { name: bot.name, text: '', chars: 0 };
-        entry.text += d;
-        entry.chars += String(d).length;
-        pendingDeltaRef.current.set(id, entry);
-        if (!deltaTimerRef.current) {
-          deltaTimerRef.current = setTimeout(flushPendingDeltas, 80);
-        }
-        return;
-      }
-      if (t === 'message.complete') {
-        if (String(p.payload?.display_kind || '') === 'hidden') return;
-        const machineId = machineActiveRef.current.get(bot.name);
-        if (machineId) {
-          flushPendingDeltas();
-          const cur = bubblesRef.current.find((b) => b.id === machineId);
-          const text = ((cur && cur.text) || (isCronReport(p.payload) ? cronReportText(p.payload) : automationText(p.payload)) || '').trim();
-          if (!text) {
-            setLog((prev) => prev.filter((b) => b.id !== machineId));
-          } else {
-            setLog((prev) => prev.map((b) => (b.id === machineId
-              ? { ...b, text, done: true, parts: [{ kind: 'text', text }] }
-              : b)));
-          }
-          machineActiveRef.current.delete(bot.name);
-          if (viewRef.current !== bot.name) {
-            setUnread((prev) => ({ ...prev, [bot.name]: (prev[bot.name] || 0) + 1 }));
-          }
-          return;
-        }
-        if (isAutomationTurn(p.payload)) {
-          const report = isCronReport(p.payload);
-          const text = (report ? cronReportText(p.payload) : automationText(p.payload)).trim();
-          if (!text) return;
-          const id = newId('m');
-          const entry = report
-            ? makeReportBubble(bot, p.payload, id)
-            : makeAutomationBubble(bot, p.payload, id, text);
-          setLog((prev) => [...prev, { ...entry, done: true, parts: [{ kind: 'text', text }] }]);
-          if (viewRef.current !== bot.name) {
-            setUnread((prev) => ({ ...prev, [bot.name]: (prev[bot.name] || 0) + 1 }));
-          }
-          return;
-        }
-        const completeTurnId = String(p.payload?.turn_id || '');
-        const expectedTurn = streamTurnRef.current.get(bot.name);
-        if (completeTurnId && expectedTurn && completeTurnId !== expectedTurn) return;
-        flushPendingDeltas();
-        const pcount = pendingOf(bot.name);
-        if (pcount <= 0) return;
-        pendingRef.current.set(bot.name, pcount - 1);
-        syncPending();
-        const remaining = pcount - 1;
-        if (remaining === 0) setNotice((n) => (String(n).startsWith('queued for ') ? '' : n));
-        const id = activeRef.current.get(bot.name);
-        if (!id) {
-          setStatuses((s) => ({ ...s, [bot.name]: remaining > 0 ? 'queued…' : 'ready' }));
-          releaseSlot(bot);
-          if (remaining === 0) drainQueue(bot);
-          return;
-        }
-
-        const cur = bubblesRef.current.find((b) => b.id === id);
-        const text = ((cur && cur.text) || (p.payload && p.payload.text) || '').trim();
-        const pass = /^\(pass\)$/i.test(text);
-
-        setLog((prev) => {
-          const cur = prev.find((b) => b.id === id);
-          const text = ((cur && cur.text) || (p.payload && p.payload.text) || '').trim();
-          const pass = /^\(pass\)$/i.test(text);
-          const diff = cur && hasDiffPart(cur);
-          const tool = cur && hasToolPart(cur);
-          if (!cur) return prev;
-          if (!diff && !tool && (!text || pass)) {
-            const ack = acknowledgementFor(bot);
-            return prev.map((b) => (b.id === id
-              ? { ...b, text: ack, done: true, parts: [{ kind: 'text', text: ack }] }
-              : b));
-          }
-          const rawParts = Array.isArray(cur.parts)
-            ? cur.parts.map((part) => (part.kind === 'text'
-              ? { ...part, text: pass ? '' : part.text.trim() }
-              : part))
-            : [];
-          const parts = [];
-          for (const part of rawParts) {
-            if (part.kind === 'text') {
-              const split = splitDiffFences(part.text);
-              if (split) parts.push(...split);
-              else parts.push(part);
-            } else {
-              parts.push(part);
-            }
-          }
-          return prev.map((b) => (b.id === id ? { ...b, text: pass ? '' : text, done: true, parts } : b));
-        });
-        activeRef.current.delete(bot.name);
-        streamTurnRef.current.delete(bot.name);
-        segmentRef.current.delete(bot.name);
-        if (text && !pass) {
-          wakeColdMentions({
-            text,
-            selfBot: bot,
-            roster: rosterRef.current,
-            clients: clientsRef.current,
-            ensureProfile: ensureProfileRef.current,
-            triggerAddressed,
-            isAlive: () => !deadRef.current,
-            notify: setNotice,
-          }).catch((e) => {
-            if (!dead) setNotice(`mention wake failed: ${e.message}`);
-          });
-        }
-        setLiveMetrics((prev) => {
-          const cur = prev[bot.name] || { startedAt: Date.now(), chars: 0 };
-          const seconds = Math.max(0.1, (Date.now() - cur.startedAt) / 1000);
-          return { ...prev, [bot.name]: { ...cur, seconds, tps: cur.chars / 4 / seconds } };
-        });
-        setStatuses((s) => ({ ...s, [bot.name]: remaining > 0 ? 'queued…' : 'ready' }));
-        if (viewRef && viewRef.current !== bot.name) {
-          setUnread((prev) => ({ ...prev, [bot.name]: (prev[bot.name] || 0) + 1 }));
-        }
-        setTools((prev) => {
-          if (!prev[bot.name]) return prev;
-          const next = { ...prev };
-          delete next[bot.name];
-          return next;
-        });
-        setThinking((prev) => {
-          if (!prev[bot.name]) return prev;
-          const next = { ...prev };
-          delete next[bot.name];
-          return next;
-        });
-        retryRpc(() => bot.rpc('session.info', { session_id: bot.sessionId }))
-          .then((info) => setRuntimeFor(bot, info))
-          .catch((e) => setNotice(`${bot.name}: model data unavailable — ${e.message}`));
-        autoTurnRef.current.delete(bot.name);
-        const d = roundRef.current;
-        if (d.active && d.current.has(bot.name) && bot.discId === d.id) {
-          d.current.delete(bot.name);
-          d.remaining = Math.max(0, d.remaining - 1);
-          if (text && !pass) {
-            const citeAt = d.messages + 1;
-            d.messages = citeAt;
-            for (const peer of addressedPeers(text, bot.name)) addNextPeer(peer, citeAt);
-            d.lastPost.set(bot.name, citeAt);
-          }
-          if (d.remaining === 0) advanceDiscussion();
-        }
-        releaseSlot(bot);
-        if (remaining === 0) drainQueue(bot);
-        return;
-      }
-      if (t === 'tool.generating' || t === 'tool.start' || t === 'tool.complete') {
-        if (pendingOf(bot.name) <= 0) return;
-        const payload = p.payload || {};
-        if (t === 'tool.generating') {
-          setTools((prev) => {
-            const cur = prev[bot.name] || { active: {}, draftName: '' };
-            return {
-              ...prev,
-              [bot.name]: { ...cur, draftName: payload.name || 'tool' },
-            };
-          });
-        } else if (t === 'tool.start') {
-          const toolId = String(payload.tool_id || payload.id || payload.name || `tool:${Date.now()}`);
-          setTools((prev) => {
-            const cur = prev[bot.name] || { active: {}, draftName: '' };
-            const active = {
-              ...cur.active,
-              [toolId]: {
-                id: toolId,
-                name: payload.name || 'tool',
-                context: payload.context || payload.args_text || '',
-                labels: Array.isArray(payload.labels) ? payload.labels : null,
-                startedAt: (cur.active[toolId] && cur.active[toolId].startedAt) || Date.now(),
-                drafting: false,
-              },
-            };
-            return { ...prev, [bot.name]: { active, draftName: '' } };
-          });
-          const bubbleId = activeRef.current.get(bot.name);
-          if (bubbleId) {
-            setLog((prev) => prev.map((b) => (b.id === bubbleId
-              ? upsertToolPart(b, {
-                tool_id: toolId,
-                name: payload.name || 'tool',
-                context: payload.context || payload.args_text || '',
-                labels: Array.isArray(payload.labels) ? payload.labels : null,
-                started_at: Date.now(),
-                status: 'active',
-              })
-              : b)));
-          }
-        } else {
-          const inlineDiff = payload.inline_diff ? cleanInlineDiff(payload.inline_diff) : '';
-          const toolId = String(payload.tool_id || payload.id || '');
-          const duration = Number(payload.duration_s);
-          const bubbleId = activeRef.current.get(bot.name);
-          if (bubbleId) {
-            setLog((prev) => prev.map((b) => (b.id === bubbleId
-              ? upsertToolPart(b, {
-                tool_id: toolId,
-                name: payload.name || 'tool',
-                context: payload.context || payload.args_text || '',
-                labels: Array.isArray(payload.labels) ? payload.labels : null,
-                duration_s: Number.isFinite(duration) ? duration : undefined,
-                summary: payload.summary || '',
-                result_text: payload.result_text || '',
-                status: 'done',
-                diff: inlineDiff || undefined,
-              })
-              : b)));
-          }
-          setTools((prev) => {
-            const cur = prev[bot.name];
-            if (!cur) return prev;
-            const active = { ...cur.active };
-            const id = payload.tool_id || payload.id;
-            if (id) {
-              delete active[String(id)];
-            } else {
-              for (const [key, tool] of Object.entries(active)) {
-                if (!payload.name || tool.name === payload.name) delete active[key];
-              }
-            }
-            const draftName = cur.draftName && cur.draftName !== payload.name ? cur.draftName : '';
-            const next = { ...prev };
-            if (!Object.keys(active).length && !draftName) delete next[bot.name];
-            else next[bot.name] = { active, draftName };
-            return next;
-          });
-        }
-        setStatuses((s) => ({ ...s, [bot.name]: s[bot.name] && s[bot.name] !== 'ready' ? s[bot.name] : 'streaming…' }));
-        return;
-      }
-      if (t === 'session.info') {
-        setRuntimeFor(bot, p.payload || {});
-        return;
-      }
-      if (t === 'approval.request') {
-        handleApprovalRequest(bot, p.payload || {}, 'event');
-        return;
-      }
-      if (t === 'approval.settled') {
-        const payload = p.payload || {};
-        const id = payload.request_id || payload.prompt_id || payload.id || '';
-        if (id) removeApproval(id);
-        return;
-      }
-      if (t === 'approval.cancelled' || t === 'request.cancel') {
-        const payload = p.payload || {};
-        const id = payload.request_id || payload.prompt_id || payload.id || '';
-        if (id) removeApproval(id);
-        setLog((prev) => prev.map((b) => ({
-          ...b,
-          parts: (Array.isArray(b.parts) ? b.parts : []).map((part) => (
-            part.kind === 'tool' && part.status === 'waiting_approval'
-              ? { ...part, status: 'timed_out' }
-              : part
-          )),
-        })));
-        setNotice(`approval ${payload.reason || 'cancelled'}`);
-        return;
-      }
-      if (t === 'error') {
-        const activeBubbleId = activeRef.current.get(bot.name);
-        if (activeBubbleId) setLog((prev) => prev.filter((b) => b.id !== activeBubbleId));
-        activeRef.current.delete(bot.name);
-        streamTurnRef.current.delete(bot.name);
-        segmentRef.current.delete(bot.name);
-        autoTurnRef.current.delete(bot.name);
-        turnMetaRef.current.delete(bot.name);
-        setTools((prev) => {
-          if (!prev[bot.name]) return prev;
-          const next = { ...prev };
-          delete next[bot.name];
-          return next;
-        });
-        setThinking((prev) => {
-          if (!prev[bot.name]) return prev;
-          const next = { ...prev };
-          delete next[bot.name];
-          return next;
-        });
-        setStatuses((s) => ({ ...s, [bot.name]: 'error' }));
-        setNotice(p.payload?.message || `${bot.name}: error`);
-        pendingRef.current.set(bot.name, 0);
-        syncPending();
-        queueRef.current.delete(bot.name);
-        syncQueues();
-        const d = roundRef.current;
-        if (d.active && d.current.has(bot.name)) {
-          d.current.delete(bot.name);
-          d.remaining = Math.max(0, d.remaining - 1);
-          if (d.remaining === 0) advanceDiscussion();
-        }
-        releaseSlot(bot);
-      }
-    };
-
-    const makeHandler = (holder) => (p) => handle(holder.bot, p);
-
-    const handleRequest = (bot, msg) => {
-      if (dead || !bot || msg.method !== 'approval') return;
-      const p = msg.params || {};
-      if (p.session_id && bot.sessionId && p.session_id !== bot.sessionId) return;
-      handleApprovalRequest(bot, p, 'server', msg.id);
-    };
-
-    const makeRequest = (holder) => (msg) => handleRequest(holder.bot, msg);
-
-    const handleDisconnect = (bot, err) => {
-      if (dead || !bot) return;
-      if (bot.sleeping) return;
-      bot.offline = true;
-      const activeId = activeRef.current.get(bot.name);
-      if (activeId) setLog((prev) => prev.filter((b) => b.id !== activeId));
-      activeRef.current.delete(bot.name);
-      streamTurnRef.current.delete(bot.name);
-      segmentRef.current.delete(bot.name);
-      autoTurnRef.current.delete(bot.name);
-      turnMetaRef.current.delete(bot.name);
-      setTools((prev) => {
-        if (!prev[bot.name]) return prev;
-        const next = { ...prev };
-        delete next[bot.name];
-        return next;
-      });
-      setThinking((prev) => {
-        if (!prev[bot.name]) return prev;
-        const next = { ...prev };
-        delete next[bot.name];
-        return next;
-      });
-      setLiveMetrics((prev) => {
-        const next = { ...prev };
-        delete next[bot.name];
-        return next;
-      });
-      pendingRef.current.set(bot.name, 0);
-      syncPending();
-      queueRef.current.delete(bot.name);
-      syncQueues();
-      setRoster((prev) => prev.map((r) =>
-        r.profile === bot.profile ? { ...r, connected: false } : r));
-      setStatuses((s) => ({ ...s, [bot.name]: 'offline' }));
-      setNotice(`${bot.name}: ${err.message}`);
-      setApprovals((prev) => prev.filter((a) => a.bot !== bot));
-
-      const d = roundRef.current;
-      if (d.active && d.current.has(bot.name)) {
-        d.current.delete(bot.name);
-        d.remaining = Math.max(0, d.remaining - 1);
-        if (d.remaining === 0) advanceDiscussion();
-      }
-      releaseSlot(bot);
-      if (!dead) reconnectRef.current?.(bot);
-    };
-
-    const makeClose = (holder) => (err) => handleDisconnect(holder.bot, err);
-
-    (async () => {
-      try {
-        // Default connection first: it gives us the roster and doubles as the primary bot.
-        const holder = { bot: null };
-        let raw = null;
-        for (let attempt = 0; ; attempt += 1) {
-          try {
-            raw = await connectRaw(DEFAULT_HOME, makeHandler(holder), makeRequest(holder), makeClose(holder));
-            break;
-          } catch (e) {
-            if (isTerminalError(e) || !attemptAllowed(attempt + 1, RECONNECT_MAX)) throw e;
-            setNotice(`gateway unavailable (attempt ${attempt + 1}); retrying…`);
-            await new Promise((resolve) => setTimeout(resolve, backoffDelay(attempt)));
-          }
-        }
-        const defaultTheme = buildTheme(raw.skin);
-        const defaultBot = { ...raw, name: '', color: defaultTheme.label, borderColor: defaultTheme.bubbleBorder || defaultTheme.border, profile: '', sessionId: null, preambled: false, primary: true, seenSeq: 0, icon: skinIcon(raw.skin), home: DEFAULT_HOME, holder };
-        holder.bot = defaultBot;
-
-        const profs = await raw.rpc('profiles.list', { include_sessions: false });
-        const rows = profs.profiles || [];
-        let selected = PROFILE_FILTER
-          ? rows.filter((p) => PROFILE_FILTER.has(p.name))
-          : rows;
-        // The default profile is always in the room: it is the unfiltered
-        // room view, even if the allow-list omits it.
-        const defaultRow = rows.find((p) => p.is_default);
-        if (defaultRow && !selected.some((p) => p.is_default)) {
-          selected = [defaultRow, ...selected];
-        }
-        if (!selected.length) selected = rows.filter((p) => p.is_default);
-        selected.sort((a, b) => {
-          if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
-          if (PROFILE_RANK) {
-            const ra = PROFILE_RANK.get(a.name);
-            const rb = PROFILE_RANK.get(b.name);
-            return (ra === undefined ? 1e9 : ra) - (rb === undefined ? 1e9 : rb);
-          }
-          return 0;
-        });
-
-        const defaultAgent = skinAgentName(raw.skin);
-        const palette = buildTheme(raw.skin);
-        setTheme(palette);
-
-        // One-shot roster: every option is available at once, before any
-        // per-profile session is created.
-        const rosterEntries = selected.map((p) => ({
-          profile: p.name,
-          name: displayName(p, raw.skin, defaultAgent),
-          isDefault: !!p.is_default,
-          icon: profileIcon(p, null),
-          connected: false,
-          model: p.model || '',
-          home: p.path || `${DEFAULT_HOME}/profiles/${p.name}`,
-        }));
-        setRoster(rosterEntries);
-        // The roster is known before any connection, so every tab starts gray/connecting.
-        setStatuses((s) => {
-          const next = { ...s };
-          for (const r of rosterEntries) next[r.name] = r.isDefault ? 'connecting' : 'not-ready';
-          return next;
-        });
-
-        const markConnected = (bot) => setRoster((prev) => prev.map((r) =>
-          r.profile === bot.profile ? { ...r, icon: bot.icon || r.icon, connected: true } : r));
-
-        const startSession = async (bot) => {
-          const snap = await bot.rpc('session.create', {
-            source: 'tui',
-            title: `Hermes Stage Room ${newId('room')}`,
-          });
-          bot.sessionId = snap.session_id;
-          setStatuses((s) => ({ ...s, [bot.name]: 'ready' }));
-          // Do not block the room on approval replay or capabilities; those
-          // are background hydration steps. Awaiting them here delayed the
-          // profile's connected state when the gateway was slow.
-          (async () => {
-            try {
-              await retryRpc(() => bot.rpc('client.capabilities', { server_requests: true }));
-            } catch (e) {
-              if (!dead) setNotice(`${bot.name}: capabilities unavailable — ${e.message}`);
-            }
-            try {
-              const pendingApprovals = await retryRpc(() => bot.rpc('approval.pending', { session_id: bot.sessionId }));
-              for (const approval of pendingApprovals.approvals || []) {
-                handleApprovalRequest(bot, approval, 'pending');
-              }
-            } catch (e) {
-              if (!dead) setNotice(`${bot.name}: pending approvals unavailable — ${e.message}`);
-            }
-            try {
-              const info = await retryRpc(() => bot.rpc('session.info', { session_id: bot.sessionId }));
-              if (!dead) setRuntimeFor(bot, info);
-            } catch (e) {
-              if (!dead) setNotice(`${bot.name}: model data unavailable — ${e.message}`);
-            }
-            await registerCapacity(bot);
-          })();
-          return bot;
-        };
-
-        reconnectRef.current = (bot) => {
-          if (dead || !bot || !bot.home) return;
-          if (reconnectTimersRef.current.has(bot.name)) return;
-          const attempt = reconnectAttemptsRef.current.get(bot.name) || 0;
-          if (!attemptAllowed(attempt, RECONNECT_MAX)) {
-            setStatuses((s) => ({ ...s, [bot.name]: 'offline' }));
-            setNotice(`${bot.name}: reconnect budget exhausted`);
-            return;
-          }
-          reconnectAttemptsRef.current.set(bot.name, attempt + 1);
-          setStatuses((s) => ({ ...s, [bot.name]: 'connecting…' }));
-          const delay = backoffDelay(attempt);
-          const timer = setTimeout(async () => {
-            reconnectTimersRef.current.delete(bot.name);
-            if (dead) return;
-            try {
-              const fresh = await connectRaw(bot.home, makeHandler(bot.holder), makeRequest(bot.holder), makeClose(bot.holder));
-              Object.assign(bot, fresh, { sessionId: null, offline: false, preambled: false });
-              const nextTheme = buildTheme(fresh.skin);
-              bot.color = nextTheme.label;
-              bot.borderColor = nextTheme.bubbleBorder || nextTheme.border;
-              await startSession(bot);
-              markConnected(bot);
-              reconnectAttemptsRef.current.delete(bot.name);
-              setNotice(`${bot.name}: reconnected`);
-            } catch (e) {
-              if (isTerminalError(e)) {
-                setStatuses((s) => ({ ...s, [bot.name]: 'offline' }));
-                setNotice(`${bot.name}: ${e.message}`);
-                return;
-              }
-              reconnectRef.current?.(bot);
-            }
-          }, delay);
-          reconnectTimersRef.current.set(bot.name, timer);
-        };
-
-        const bots = [];
-        if (selected.some((p) => p.is_default)) {
-          defaultBot.name = displayName(selected.find((p) => p.is_default), raw.skin, defaultAgent);
-          defaultBot.color = palette.label;
-          defaultBot.skin = raw.skin;
-          defaultBot.profile = selected.find((p) => p.is_default).name;
-          defaultBot.icon = profileIcon(selected.find((p) => p.is_default), raw.skin);
-          defaultBot.modelHint = selected.find((p) => p.is_default).model || '';
-          defaultBot.primary = true;
-          holder.bot = defaultBot;
-          bots.push(await startSession(defaultBot));
-        }
-
-        // The default profile is ready: paint the room now; the rest of the crew connects behind it.
-        markConnected(defaultBot);
-        const baseBots = bots.slice();
-        clientsRef.current = baseBots.slice();
-        setBotList(baseBots.slice());
-        const primaryBot = baseBots.find((c) => c.primary) || baseBots[0];
-        if (primaryBot) setFocusName((f) => f || primaryBot.name);
-
-        // Lazy registry: only the default profile is connected at startup. Every
-        // other profile wakes on focus, mention, or a due cron job.
-        const profileMap = new Map(selected.map((p) => [p.name, p]));
-        const displayMap = new Map(selected.map((p) => [displayName(p, raw.skin, defaultAgent), p]));
-        const wakePromises = new Map();
-
-        const ensureProfile = async (profileName) => {
-          if (dead) return null;
-          const row = profileMap.get(profileName) || displayMap.get(profileName);
-          if (!row) return null;
-          const existing = clientsRef.current.find((b) => b.profile === row.name);
-          if (existing) return existing;
-          if (wakePromises.has(row.name)) return wakePromises.get(row.name);
-          const name = displayName(row, raw.skin, defaultAgent);
-          const promise = (async () => {
-            setStatuses((s) => ({ ...s, [name]: 'connecting…' }));
-            let bot = null;
-            try {
-              const h2 = { bot: null };
-              const home = row.path || `${DEFAULT_HOME}/profiles/${row.name}`;
-              const raw2 = await connectRaw(home, makeHandler(h2), makeRequest(h2), makeClose(h2));
-              const botTheme = buildTheme(raw2.skin);
-              bot = {
-                ...raw2,
-                name,
-                profile: row.name,
-                color: botTheme.label,
-                borderColor: botTheme.bubbleBorder || botTheme.border,
-                sessionId: null,
-                preambled: false,
-                primary: false,
-                seenSeq: 0,
-                icon: profileIcon(row, raw2.skin),
-                home,
-                holder: h2,
-                modelHint: row.model || '',
-                sleeping: false,
-              };
-              h2.bot = bot;
-              await startSession(bot);
-              if (dead) {
-                try { bot.ws.close(); } catch {}
-                return null;
-              }
-              clientsRef.current = [...clientsRef.current, bot];
-              setBotList(clientsRef.current.slice());
-              markConnected(bot);
-              setStatuses((s) => ({ ...s, [name]: 'ready' }));
-              return bot;
-            } catch (e) {
-              if (bot) { try { bot.ws.close(); } catch {} }
-              if (!dead) {
-                setStatuses((s) => ({ ...s, [name]: 'not-ready' }));
-                setNotice(`${name}: ${e.message}`);
-              }
-              return null;
-            } finally {
-              wakePromises.delete(row.name);
-            }
-          })();
-          wakePromises.set(row.name, promise);
-          return promise;
-        };
-        ensureProfileRef.current = ensureProfile;
-
-        const sleepProfile = (profileName) => {
-          if (dead) return;
-          const bot = clientsRef.current.find((b) => b.profile === profileName || b.name === profileName);
-          if (!bot || bot.primary || bot.sleeping) return;
-          if (bot.name === focusNameRef.current) return;
-          if (approvalsRef.current.some((a) => a.bot === bot)) {
-            setNotice(`${bot.name}: approval pending — staying awake`);
-            return;
-          }
-          const queued = queueRef.current.get(bot.name);
-          if (queued && queued.length) {
-            setNotice(`${bot.name}: queued prompt — staying awake`);
-            return;
-          }
-          if (pendingOf(bot.name) > 0 || activeRef.current.has(bot.name)) return;
-          bot.sleeping = true;
-          bot.offline = true;
-          try { bot.ws.close(); } catch {}
-          clientsRef.current = clientsRef.current.filter((b) => b !== bot);
-          setBotList(clientsRef.current.slice());
-          setRoster((prev) => prev.map((r) => r.profile === bot.profile ? { ...r, connected: false } : r));
-          setStatuses((s) => ({ ...s, [bot.name]: 'not-ready' }));
-        };
-        sleepProfileRef.current = sleepProfile;
-
-        const watcherProfiles = selected
-          .filter((p) => !p.is_default)
-          .map((p) => ({ name: p.name, home: p.path || `${DEFAULT_HOME}/profiles/${p.name}` }));
-        if (watcherProfiles.length) {
-          const watcher = new CronWatcher({
-            profiles: watcherProfiles,
-            onWake: async (profile) => {
-              if (dead) return;
-              if (clientsRef.current.some((b) => b.profile === profile.name)) return;
-              const bot = await ensureProfile(profile.name);
-              if (!bot || dead) return;
-              if (watchTimersRef.current.has(profile.name)) clearTimeout(watchTimersRef.current.get(profile.name));
-              const timer = setTimeout(() => {
-                watchTimersRef.current.delete(profile.name);
-                sleepProfile(profile.name);
-              }, DEFAULT_WATCH_HOLD_MS);
-              watchTimersRef.current.set(profile.name, timer);
-            },
-            onError: (e) => { if (!dead) setNotice(`cron watch: ${e.message}`); },
-          });
-          cronWatcherRef.current = watcher;
-          watcher.start();
-        }
-        if (!dead) setOnline(true);
-      } catch (e) {
-        if (!dead) setNotice(`room init failed: ${e.message}`);
-      }
-    })();
-
-    return () => {
-      dead = true;
-      deadRef.current = true;
-      cronWatcherRef.current?.stop();
-      for (const t of watchTimersRef.current.values()) clearTimeout(t);
-      watchTimersRef.current.clear();
-      for (const t of reconnectTimersRef.current.values()) clearTimeout(t);
-      reconnectTimersRef.current.clear();
-      for (const t of busyTimersRef.current.values()) clearTimeout(t);
-      busyTimersRef.current.clear();
-      for (const b of clientsRef.current) { try { b.ws.close(); } catch {} }
-    };
-  }, []);
-
-  const respond = React.useCallback(async (choice) => {
-    const first = approvals[0];
-    if (!first) return;
-    try {
-      const answer = approvalAnswer(first, choice);
-      if (answer.path === 'server') {
-        const ws = first.bot.ws;
-        if (!ws || ws.readyState !== 1) throw new Error('gateway socket not open');
-        ws.send(JSON.stringify({
-          jsonrpc: '2.0',
-          id: answer.id,
-          result: answer.result,
-        }));
-      } else {
-        await first.bot.rpc(answer.method, answer.params);
-      }
-      setApprovals((prev) => prev.filter((a) => a.request_id !== first.request_id));
-      flashNotice(`approval: ${choice}`);
-    } catch (e) {
-      flashNotice(`approval: ${e.message}`);
-    }
-  }, [approvals, flashNotice]);
-
-  const resolveMember = React.useCallback((name) => {
-    const q = String(name || '').trim().replace(/^@/, '').toLowerCase();
-    const hit = clientsRef.current.filter((c) =>
-      c.name.toLowerCase() === q ||
-      c.name.toLowerCase().split(' · ')[0].toLowerCase() === q ||
-      String(c.profile || '').toLowerCase() === q);
-    if (hit.length === 1) return { bot: hit[0], profile: hit[0].profile, name: hit[0].name, cold: false };
-    if (hit.length > 1) return null;
-    const row = rosterRef.current.find((r) =>
-      r.name.toLowerCase() === q ||
-      r.name.toLowerCase().split(' · ')[0].toLowerCase() === q ||
-      String(r.profile || '').toLowerCase() === q);
-    return row ? { bot: null, profile: row.profile, name: row.name, cold: true } : null;
-  }, []);
-
-  const cycleFocus = React.useCallback((dir = 1) => {
-    const list = rosterRef.current;
-    if (!list.length) return null;
-    let idx = list.findIndex((r) => r.name === focusName || r.profile === focusName);
-    if (idx < 0) idx = list.findIndex((r) => r.isDefault);
-    if (idx < 0) idx = 0;
-    const next = list[(idx + dir + list.length) % list.length];
-    setFocusName(next.name);
-    return next;
-  }, [focusName]);
-
-  const setFocus = React.useCallback((name, wake = false) => {
-    setFocusName(name);
-    if (!wake) return;
-    const row = rosterRef.current.find((r) => r.name === name || r.profile === name);
-    if (row) ensureProfileRef.current?.(row.profile).catch(() => {});
-  }, []);
-
-  const submit = React.useCallback(async (raw, defaultTarget) => {
-    const text = raw.trim();
-    if (!text || !clientsRef.current.length) return false;
-    const focusCmd = text.match(/^[@/]focus(?:\s+(.+))?$/i);
-    if (focusCmd) {
-      const arg = (focusCmd[1] || '').trim().toLowerCase();
-      if (!arg || arg === 'next' || arg === 'prev') {
-        const next = cycleFocus(arg === 'prev' ? -1 : 1);
-        if (next) await ensureProfileRef.current?.(next.profile);
-        return false;
-      }
-      const hit = resolveMember(arg);
-      if (!hit) { setNotice(`Unknown room member: ${arg}`); return false; }
-      if (hit.cold) {
-        const bot = await ensureProfileRef.current?.(hit.profile);
-        if (!bot) { setNotice(`${hit.name}: could not wake`); return false; }
-      }
-      setFocusName(hit.name);
-      return false;
-    }
-    let body = text.replace(/\\@/g, '\u0001AT\u0001');
-    const resolved = [];
-    let bad = null;
-
-    body = body.replace(/(^|\s)@([A-Za-z0-9_-]+)(?=$|[^A-Za-z0-9_-])/g, (_full, pre, name) => {
-      const hit = resolveMember(name);
-      if (!hit) {
-        bad = `Unknown or ambiguous room member: @${name.toLowerCase()}`;
-        return `${pre}@${name}`;
-      }
-      resolved.push(hit);
-      return `${pre}${hit.name}`;
-    });
-    body = body.replace(/\u0001AT\u0001/g, '@').trim();
-
-    if (bad) { setNotice(bad); return false; }
-
-    let targetBot = null;
-    if (resolved.length) {
-      const picked = resolved[0];
-      targetBot = picked.bot || await ensureProfileRef.current?.(picked.profile);
-      if (!targetBot) { setNotice(`${picked.name}: could not wake`); return false; }
-    } else if (defaultTarget) {
-      const row = rosterRef.current.find((r) => r.name === defaultTarget || r.profile === defaultTarget);
-      if (!row) { setNotice(`Unknown room member: ${defaultTarget}`); return false; }
-      targetBot = clientsRef.current.find((c) => c.name === defaultTarget || c.profile === row.profile)
-        || await ensureProfileRef.current?.(row.profile);
-      if (!targetBot) { setNotice(`${row.name}: could not wake`); return false; }
-    }
-
-    let targets;
-    if (targetBot) {
-      targets = [targetBot];
-      if (!body) body = 'Hello.';
-      // @mention is a one-time route. It does not change the focused profile.
-    } else {
-      // A bare room message reaches the profiles that are awake.
-      targets = clientsRef.current.slice();
-      if (!body) body = 'Hello.';
-    }
-
-    targets = targets.filter((bot) => bot && !bot.offline);
-    if (!targets.length) {
-      setNotice('No connected room member available.');
-      return false;
-    }
-
-    // Capacity degradation: never fan a room message out to more members than the
-    // brain can serve in parallel. Serial mode (one slot) admits exactly one responder.
-    if (gatesRef.current.size) {
-      const limit = responderLimit(targets.length, gatesRef.current);
-      if (targets.length > limit) {
-        targets = pickResponders(targets, limit, focusName);
-        setNotice(`capacity ${capacityModeRef.current}: ${targets.length} responder(s) — other members observe`);
-      }
-    }
-
-    const busyTargets = targets.filter((b) => pendingOf(b.name) > 0);
-    const freeTargets = targets.filter((b) => pendingOf(b.name) <= 0);
-
-    const targetNames = new Set(targets.map((b) => b.name));
-    const peerNames = clientsRef.current
-      .filter((peer) => !targetNames.has(peer.name) && !peer.offline)
-      .map((peer) => peer.name.split(' · ')[0]);
-    const userAsksPeer = peerNames.some((name) => {
-      if (!name) return false;
-      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      return new RegExp(`\\b${escaped}\\b`, 'i').test(body);
-    });
-    for (const bot of targets) turnMetaRef.current.set(bot.name, { asksPeer: userAsksPeer });
-
-    startDiscussion(targets);
-
-    setLog((prev) => [...prev, {
-      id: newId('u'), speaker: 'You', color: 'gray', text, done: true, at: Date.now(), role: 'user',
-      targets: targets.map((b) => b.name),
-      queued: busyTargets.length > 0,
-    }]);
-
-    for (const bot of busyTargets) {
-      const q = queueRef.current.get(bot.name) || [];
-      q.push({ text });
-      queueRef.current.set(bot.name, q);
-    }
-    syncQueues();
-    setStatuses((s) => {
-      const next = { ...s };
-      for (const b of freeTargets) next[b.name] = 'waiting…';
-      for (const b of busyTargets) next[b.name] = 'queued…';
-      return next;
-    });
-    setNotice(busyTargets.length
-      ? `queued for ${busyTargets.map((b) => b.name.split(' · ')[0]).join(', ')}`
-      : '');
-    for (const bot of freeTargets) {
-      pendingRef.current.set(bot.name, (pendingRef.current.get(bot.name) || 0) + 1);
-      promptMember(bot);
-    }
-    syncPending();
-    return true;
-  }, [focusName, cycleFocus, resolveMember]);
-
-  React.useEffect(() => {
-    if (!botList.length) return;
-    let cancelled = false;
-    const refresh = () => {
-      if (cancelled) return;
-      const target = botList.find((b) => b.name === focusName) || botList.find((b) => !b.placeholder);
-      if (!shouldRefreshRuntime(target, statusesRef.current[target?.name])) return;
-      retryRpc(() => target.rpc('session.info', { session_id: target.sessionId }))
-        .then((info) => { if (!cancelled) setRuntimeFor(target, info); })
-        .catch(() => {});
-    };
-    const timer = setInterval(refresh, STATUS_REFRESH_MS);
-    return () => { cancelled = true; clearInterval(timer); };
-  }, [botList, focusName]);
-
-  return { bubbles, statuses, notice, setNotice, tick, online, submit, approvals, respond, runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme, bots: botList, tools, thinking, unread, clearUnread, queues, pending, gates: gatesRef.current, capacity };
-}
-
-// --- Hosted-room mode ---------------------------------------------------------
-// The Desktop contract: one gateway-owned room (`groups.*`). Member turns land on
-// hidden `Group: <room>` sessions in each member's own store; Stage creates no
-// per-profile session and polls `groups.state` + `groups.log` every 2 s.
-
 function useHostedRoom(viewRef) {
   const [bubbles, setBubbles] = React.useState(() => loadRoomState());
   const bubblesRef = React.useRef(bubbles);
   const setLog = React.useCallback((updater) => {
     const next = typeof updater === 'function' ? updater(bubblesRef.current) : updater;
-    bubblesRef.current = next;
-    setBubbles(next);
+    const trimmed = next.length > MAX_STATE_MESSAGES ? next.slice(-MAX_STATE_MESSAGES) : next;
+    bubblesRef.current = trimmed;
+    setBubbles(trimmed);
   }, []);
 
   const [statuses, setStatuses] = React.useState({});
@@ -3315,7 +1799,11 @@ function useHostedRoom(viewRef) {
 
   const markAwake = React.useCallback((profile, { holdMs = 0 } = {}) => {
     if (!profile) return;
-    wakePresence(presenceRef.current, profile, { holdMs });
+    const presence = presenceRef.current;
+    const already = isAwake(presence, profile);
+    const oldHold = presence.holdUntil[profile] || 0;
+    if (already && holdMs === 0 && oldHold === 0) return;
+    wakePresence(presence, profile, { holdMs });
     syncPresence();
   }, [syncPresence]);
 
@@ -3325,7 +1813,7 @@ function useHostedRoom(viewRef) {
   }, []);
 
   React.useEffect(() => {
-    const t = setTimeout(() => saveRoomState(bubblesRef.current), 250);
+    const t = setTimeout(() => saveRoomState(bubblesRef.current), 1000);
     return () => clearTimeout(t);
   }, [bubbles]);
 
@@ -3705,8 +2193,8 @@ function useHostedRoom(viewRef) {
     }
   }, [applyEvents, normalizeMentions]);
 
-  const respond = React.useCallback(async (choice) => {
-    const approval = approvalsRef.current[0];
+  const respond = React.useCallback(async (choice, target) => {
+    const approval = target || approvalsRef.current[0];
     if (!approval) return;
     try {
       await clientRef.current.approve(approval.action, choice);
@@ -3957,9 +2445,16 @@ function useHostedRoom(viewRef) {
           }
         };
         await poll();
-        // Event-driven: the room notifies us on every append, so the reply no
-        // longer waits for the next poll tick. The slow poll is only a backstop.
-        unsubscribe = client.subscribe(() => { void poll(); });
+        // Event-driven: batch bursts of gateway frames into one poll per ~60 ms.
+        // The slow poll is only a backstop.
+        let pollTimer = null;
+        unsubscribe = client.subscribe(() => {
+          if (pollTimer) return;
+          pollTimer = setTimeout(() => {
+            pollTimer = null;
+            void poll();
+          }, 60);
+        });
         timerRef.current = setInterval(poll, 15000);
       } catch (e) {
         if (!cancelled) {
@@ -3991,6 +2486,11 @@ function escapeRe(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+export function approvalsForProfile(approvals, view) {
+  if (!view || view === 'stage') return [];
+  return (Array.isArray(approvals) ? approvals : []).filter((a) => a && a.bot && a.bot.name === view);
+}
+
 function Stage() {
   const app = useApp();
   const { columns, rows } = useWindowSize();
@@ -4005,11 +2505,19 @@ function Stage() {
   const flashStageNotice = useTransientNotice(room.setNotice, 4000);
   const [approvalSel, setApprovalSel] = React.useState(0);
   const approvalSelRef = React.useRef(0);
-  const approvalKey = room.approvals.map((approval) => approval.request_id).join('|');
+  const approvalNames = new Set(room.approvals.map((a) => a && a.bot && a.bot.name).filter(Boolean));
+  const approvalsForView = approvalsForProfile(room.approvals, view);
+  const viewApproval = approvalsForView[0] || null;
+  const approvalKey = viewApproval ? viewApproval.request_id : '';
   React.useEffect(() => {
     approvalSelRef.current = 0;
     setApprovalSel(0);
-  }, [approvalKey]);
+  }, [approvalKey, view]);
+  const [mouseMode, setMouseMode] = React.useState(process.env.HERMES_STAGE_MOUSE === '1' ? 'ui' : 'select');
+  React.useEffect(() => {
+    if (viewApproval || mouseMode === 'ui') enableMouseTracking();
+    else disableMouseTracking();
+  }, [viewApproval, mouseMode]);
   const [composer, setComposer] = React.useState('');
   const [composerCursor, setComposerCursor] = React.useState(0);
 
@@ -4084,17 +2592,22 @@ function Stage() {
   // Menus must leave at least three transcript rows and the fixed chrome on screen.
   const fixedChromeRows = 1 + 1 + 1 + 3 + 3 + (room.notice ? 1 : 0);
   const menuBudget = Math.max(8, rows - fixedChromeRows - 3);
-  const approval = room.approvals[0] || null;
+  const approval = viewApproval;
   const approvalChoices = approval && approval.choices && approval.choices.length
     ? approval.choices
     : ['once', 'deny'];
-  const maxApprovalRows = approval ? Math.min(14, menuBudget) : 0;
+  const maxApprovalRows = approval
+    ? Math.min(Math.max(10, rows - fixedChromeRows - 3), rows - fixedChromeRows - 1)
+    : 0;
   const maxApprovalCommandRows = approval
-    ? Math.max(0, maxApprovalRows - APPROVAL_CARD_CHROME_ROWS - approvalChoices.length)
+    ? Math.max(1, maxApprovalRows - APPROVAL_CARD_CHROME_ROWS - approvalChoices.length)
     : 0;
   const approvalRows = approval
     ? approvalCardRows(approval, columns, maxApprovalCommandRows)
     : 0;
+  const respondApproval = React.useCallback((choice, target = approval) => {
+    if (target) room.respond(choice, target);
+  }, [room, approval]);
 
   const pickerVisible = Math.max(4, Math.min(12, menuBudget - approvalRows));
   const pickerNameMax = Math.max(4, ...pickerRows.map((option) => option.name.length));
@@ -4303,30 +2816,43 @@ function Stage() {
         switchView('stage');
         return;
       }
+      if (area.kind === 'approval') {
+        const index = row - area.top;
+        if (index >= 0 && index < area.choices.length && area.onChoose) {
+          area.onChoose(area.choices[index]);
+        }
+        return;
+      }
     }
   };
 
   useInput((input, key) => {
     if (key.ctrl && input === 'c') { app.exit(); return; }
+    if (key.ctrl && (input === 'j' || input === '\n')) { insertText('\n'); return; }
     if (key.ctrl && input === 'g') {
-      if (mouseTrackingEnabled) {
-        disableMouseTracking();
-        flashStageNotice('mouse tracking off: drag selects text · Ctrl+G restores wheel/click');
-      } else {
+      if (viewApproval) {
+        flashStageNotice('approval card is open: answer it before toggling mouse tracking');
+        return;
+      }
+      const next = mouseMode === 'ui' ? 'select' : 'ui';
+      setMouseMode(next);
+      if (next === 'ui') {
         enableMouseTracking();
         flashStageNotice('mouse tracking on: Shift+drag selects text · Ctrl+G disables it for plain drag');
+      } else {
+        disableMouseTracking();
+        flashStageNotice('mouse tracking off: drag selects text · Ctrl+G restores wheel/click');
       }
       return;
     }
 
-    if (room.approvals.length) {
-      const approval = room.approvals[0];
-      const choices = approval.choices && approval.choices.length
-        ? approval.choices
+    if (viewApproval) {
+      const choices = viewApproval.choices && viewApproval.choices.length
+        ? viewApproval.choices
         : ['once', 'deny'];
       const action = approvalAction(input, key, approvalSelRef.current, choices);
       if (action.kind === 'choose') {
-        room.respond(action.choice);
+        respondApproval(action.choice, viewApproval);
         return;
       }
       if (action.kind === 'move') {
@@ -4460,25 +2986,19 @@ function Stage() {
     }
     if (input.startsWith('\u001b')) return;
 
-    if (room.approvals.length && (input === 'a' || input === 'A')) { room.respond('once'); return; }
-    if (room.approvals.length && (input === 'd' || input === 'D')) { room.respond('deny'); return; }
-    if (key.return) { submit(); return; }
+    if (viewApproval && (input === 'a' || input === 'A')) { respondApproval('once', viewApproval); return; }
+    if (viewApproval && (input === 'd' || input === 'D')) { respondApproval('deny', viewApproval); return; }
+    if (key.return) {
+      if (key.ctrl || key.meta) { insertText('\n'); return; }
+      submit();
+      return;
+    }
     if (key.backspace) { deleteBackward(); return; }
     if (key.delete) { deleteForward(); return; }
     if (!input || key.ctrl || key.meta) return;
     const nl = input.search(/[\r\n]/);
     if (nl >= 0) {
-      const full = composer.slice(0, composerCursor) + input.slice(0, nl) + composer.slice(composerCursor);
-      setComposerText('', 0);
-      if (full.trim() === '@mention') {
-        openPicker('mention');
-        return;
-      }
-      if (full.trim() === '@focus') {
-        openPicker('focus');
-        return;
-      }
-      room.submit(full, view === 'stage' ? null : view);
+      insertText(input);
       return;
     }
 
@@ -4555,7 +3075,7 @@ function Stage() {
       ? { model: b.modelHint }
       : (room.runtimes[b.name] || (b.modelHint ? { model: b.modelHint } : undefined));
     const status = b.placeholder ? 'not-ready' : (room.statuses[b.name] || 'ready');
-    const parts = statusParts(b.name, runtime, status, t, room.liveMetrics[b.name], room.tick, columns, room.tools[b.name], room.unread[b.name] || 0, room.thinking[b.name], queuedCount, capacityInfo, b.modelHint || '');
+    const parts = statusParts(b.name, runtime, status, t, room.liveMetrics[b.name], room.tick, columns, room.tools[b.name], room.unread[b.name] || 0, room.thinking[b.name], queuedCount, capacityInfo, b.modelHint || '', approvalNames.has(b.name));
     const anchor = b.name === statusAnchorName;
     return {
       key: b.name,
@@ -4581,7 +3101,7 @@ function Stage() {
   const maxStatusRows = 1;
   const pickerRowsVisible = pickerOpen ? pickerItems.length : 0;
   const slashRowsVisible = slashOpen && slashItems.length ? slashWindow.length : 0;
-  const viewportHeight = Math.max(3, rows - (fixedChromeRows + approvalRows + pickerRowsVisible + slashRowsVisible));
+  const viewportHeight = Math.max(approval ? 1 : 3, rows - (fixedChromeRows + approvalRows + pickerRowsVisible + slashRowsVisible));
 
   const activePerBubble = active.length
     ? Math.max(1, Math.min(8, Math.floor(viewportHeight / active.length) - 4))
@@ -4663,12 +3183,14 @@ function Stage() {
           h(StageBanner, { columns, t }),
           ...completed.map((b) => h(MemoBubble, bubbleProps(displayBubble(b, view), null, 0))),
           ...streaming))),
-    room.approvals.length ? renderApprovalCard({
-      approval: room.approvals[0],
+    approval ? h(ApprovalCard, {
+      approval,
       selected: approvalSel,
       t,
       columns,
       maxCommandRows: maxApprovalCommandRows,
+      registerClickArea,
+      onChoose: (choice) => respondApproval(choice, approval),
     }) : null,
     slashOpen && slashItems.length ? h(Box, {
       alignSelf: 'flex-start',
@@ -4753,19 +3275,21 @@ function Stage() {
     h(StageRoomRow, { view, cursor: tabCursor, t, columns, registerClickArea }),
     h(Box, { flexDirection: 'column', flexShrink: 0 },
       h(Text, { color: t.border, dimColor: true }, composerRule),
-      h(Text, { wrap: 'truncate-end' },
-        h(Text, { color: t.label }, `${t.promptSymbol} `),
-        composer
-          ? h(Text, { color: t.text }, composer.slice(0, composerCursor))
-          : h(Text, {
+      composer
+        ? h(Text, { wrap: 'wrap' },
+          h(Text, { color: t.label }, `${t.promptSymbol} `),
+          h(Text, { color: t.text }, composer.slice(0, composerCursor)),
+          h(Text, { color: t.primary, inverse: true },
+            composer[composerCursor] === '\n' ? ' ' : (composer[composerCursor] || ' ')),
+          h(Text, { color: t.text },
+            composer.slice(composer[composerCursor] === '\n' ? composerCursor : composerCursor + 1)))
+        : h(Text, { wrap: 'truncate-end' },
+          h(Text, { color: t.label }, `${t.promptSymbol} `),
+          h(Text, {
             color: 'gray',
             italic: view !== 'stage' && !!lastLine,
             dimColor: view !== 'stage' && !!lastLine,
-          }, view === 'stage' ? composerHint : (lastLine || composerHint)),
-        composer
-          ? h(Text, { color: t.primary, inverse: true }, composer[composerCursor] || ' ')
-          : null,
-        composer ? h(Text, { color: t.text }, composer.slice(composerCursor + 1)) : null),
+          }, view === 'stage' ? composerHint : (lastLine || composerHint))),
       h(Text, { color: t.border, dimColor: true }, composerRule)),
     statusBar,
     h(Text, {
@@ -4774,7 +3298,7 @@ function Stage() {
       dimColor: true,
       wrap: 'truncate-end',
     }, '═'.repeat(Math.max(20, columns - 2))),
-    h(StageTabs, { tabs, view, cursor: tabCursor, unread: room.unread, statuses: room.statuses, t, columns, tick: room.tick, registerClickArea }));
+    h(StageTabs, { tabs, view, cursor: tabCursor, unread: room.unread, statuses: room.statuses, t, columns, tick: room.tick, registerClickArea, approvalNames }));
 }
 
 let mouseTrackingEnabled = false;
@@ -4807,7 +3331,7 @@ function main() {
   process.stdout.write('\x1b[H');
   process.on('exit', disableMouseTracking);
   process.on('SIGINT', () => { disableMouseTracking(); process.exit(130); });
-  if (process.env.HERMES_STAGE_MOUSE !== '0') enableMouseTracking();
+  if (process.env.HERMES_STAGE_MOUSE === '1') enableMouseTracking();
   try {
     render(h(Stage), {
       alternateScreen: true,
