@@ -4,11 +4,13 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.71.0] - 2026-12-06
 
 ### Added
 
-- Profile tabs now have a separate cursor: arrow keys highlight a pending tab,
+- Sleeping profile tabs show an empty circle (`○`) indicator instead of a blank
+  slot, so asleep is visible at a glance.
+- Profile tabs have a separate cursor: arrow keys highlight a pending tab,
   Enter opens it on an empty composer, and the scroll window follows the cursor.
   Clicking a profile tab or the `STAGE` row activates it.
 - Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
@@ -45,6 +47,9 @@ All notable changes to Hermes Stage are documented here. The format follows
 
 ### Fixed
 
+- Sleeping profile labels are rendered in the theme's text color against their
+  tab background (with a black/white fallback when contrast is low), so the name
+  stays visible on light skins instead of blending into the background.
 - Approval Enter detection accepts `key.return`, `key.enter`, and any `\r` / `\n`
   inside a mixed input chunk. Arrow sequences in the same read are counted first,
   and the selection is ref-backed, so Down+Down+Enter selects the highlighted

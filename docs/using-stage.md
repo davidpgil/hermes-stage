@@ -119,8 +119,8 @@ change and `hermes pm install` commits that generation.
 The status row shows the focused member: model, tool, activity and elapsed time from
 the plugin driver, including the current tool and queued state. The status board
 and active tab use a solid yellow orb while a member is busy; a queued profile
-uses a green spinner and a connecting profile uses a yellow spinner. Streaming
-bubbles keep their animated dots. The turn itself streams into its bubble as the
+uses a green spinner and a connecting profile uses a yellow spinner. A sleeping
+profile tab uses an empty `○`; streaming bubbles keep their animated dots. The turn itself streams into its bubble as the
 gateway emits frames — a dim reasoning line, the tool card, then the reply — and
 the settled turn is read back with `session.resume`. The launch-skin icon is shown
 only on the primary/default row; non-default rows start with the bare profile
@@ -132,8 +132,10 @@ The plugin owns the room log, rounds, approvals and member activity. The layers
 around it remain plugin-side:
 
 - **Presence** — the default profile is awake; other members start asleep and wake
-  on focus, mention, a member turn, or a due cron job. A cron-woken member sleeps
-  again after the hold window when idle.
+  on focus, mention, a member turn, or a due cron job. A sleeping tab shows an
+  empty `○` and its name in a contrast-safe color, so the label stays readable on
+  light skin backgrounds. A cron-woken member sleeps again after the hold window
+  when idle.
 - **Profile feed** — public Bot Chat speech, cron reports, and background-process /
   delegation notifications are read from each profile's `state.db`. Member room
   replies are excluded because the plugin room log already carries them.

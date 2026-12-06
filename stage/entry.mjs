@@ -97,7 +97,7 @@ const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_F
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.70.0';
+const STAGE_VERSION = '0.71.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -373,6 +373,50 @@ function scrollbarLines(offset, total, visible) {
     ...Array(thumb).fill('┃'),
     ...Array(below).fill('│'),
   ];
+}
+
+const COLOR_HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+function parseHexColor(value) {
+  const match = COLOR_HEX.exec(String(value || '').trim());
+  if (!match) return null;
+  let hex = match[1];
+  if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+  return [
+    parseInt(hex.slice(0, 2), 16),
+    parseInt(hex.slice(2, 4), 16),
+    parseInt(hex.slice(4, 6), 16),
+  ];
+}
+
+function channelLuminance(value) {
+  const c = value / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+function luminance(rgb) {
+  return 0.2126 * channelLuminance(rgb[0]) + 0.7152 * channelLuminance(rgb[1]) + 0.0722 * channelLuminance(rgb[2]);
+}
+
+function contrastRatio(a, b) {
+  const la = luminance(a);
+  const lb = luminance(b);
+  const light = Math.max(la, lb);
+  const dark = Math.min(la, lb);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/** Keep a label readable on its own background: return the requested colour when
+ *  it already clears 4.5:1, otherwise choose black or white against the background.
+ *  Named or unparseable colours are passed through (Ink handles them). */
+export function readableColor(color, background) {
+  const fg = parseHexColor(color);
+  const bg = parseHexColor(background);
+  if (!fg || !bg) return color;
+  if (contrastRatio(fg, bg) >= 4.5) return color;
+  const black = contrastRatio([0, 0, 0], bg);
+  const white = contrastRatio([255, 255, 255], bg);
+  return black >= white ? '#000000' : '#ffffff';
 }
 
 function buildTheme(skin) {
@@ -905,7 +949,7 @@ export function tabIndicator({ status = 'ready', count = 0, needsApproval = fals
   const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
   if (needsApproval) return { glyph: '!', color: '#2ecc71', dim: false };
   if (count > 0) return { glyph: '●', color: '#5aa9ff', dim: false };
-  if (status === 'not-ready') return { glyph: '', color: 'gray', dim: true };
+  if (status === 'not-ready') return { glyph: '○', color: t.muted || 'gray', dim: false };
   if (status === 'error' || status === 'offline') {
     return { glyph: '●', color: t.error, dim: status === 'offline' };
   }
@@ -946,6 +990,7 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
       pending,
       color: indicator.color,
       dim: indicator.dim,
+      asleep: st === 'not-ready',
     });
   };
 
@@ -1031,7 +1076,7 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
       i > 0 ? h(Text, { key: `gap-${i}`, color: t.border }, ' ') : null,
       h(Text, {
         key: `tab-${i}`,
-        color: item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.color,
+        color: item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? readableColor(t.text, t.completionBg) : item.color,
         bold: item.active || item.pending,
         underline: item.pending,
         dimColor: item.dim && !item.pending,
@@ -1039,7 +1084,7 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
         wrap: 'truncate-end',
       },
       `[${item.name}`,
-      item.glyph ? h(Text, { color: item.color }, ` ${item.glyph}`) : null,
+      item.glyph ? h(Text, { color: item.asleep ? readableColor(item.color, t.completionBg) : item.color }, ` ${item.glyph}`) : null,
       ']'),
     ]),
     hasRight ? h(Text, { key: 'scroll-right', color: t.border }, ' ›') : null));
@@ -3242,9 +3287,9 @@ function Stage() {
             width: '100%',
           },
             h(Text, {
-              color: sleeping ? 'gray' : selected ? t.primary : current ? t.accent : t.text,
+              color: sleeping ? readableColor(t.text, selected ? t.completionCurrentBg : t.completionBg) : selected ? t.primary : current ? t.accent : t.text,
               bold: selected && !sleeping,
-              dimColor: sleeping,
+              dimColor: false,
               wrap: 'truncate-end',
             }, `${prefix}${idx + 1}. ${option.name}`));
         })),
