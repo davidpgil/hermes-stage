@@ -44,13 +44,9 @@ HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
 
 ## Terminal mouse mode
 
-Stage starts with terminal mouse tracking off, so plain drag selects text and
-the terminal keeps its native copy behavior. When an approval card appears,
-Stage enables tracking automatically so its choices can be clicked; after the
-card is answered it returns to the saved preference. `Ctrl+G` toggles tracking
-at runtime and shows a short notice describing how to select in the current
-mode. With tracking on, **Shift+drag** selects text. Set `HERMES_STAGE_MOUSE=1`
-before launch to start with tracking on.
+Terminal mouse tracking is always on so profile tabs, the `STAGE` row and
+approval choices are clickable. Native terminal drag selection is therefore not
+available. App-level text selection and copy are planned but not implemented.
 
 ## Profile skins
 
@@ -107,8 +103,9 @@ stream; the driver reads each completed turn with `session.resume`.
 
 - Arrow keys move the tab cursor; Enter on an empty composer activates it. Tab /
   Shift+Tab activates directly; clicking a profile tab or `STAGE` activates it.
-- `Ctrl+G` toggles terminal mouse tracking (`HERMES_STAGE_MOUSE=1` starts on;
-  tracking is off by default and auto-enables while an approval card is open).
+- **Mouse clicks** activate profile tabs, the `STAGE` row, and approval choices.
+  Tracking is always on, so native terminal drag selection is not available;
+  app-level text selection and copy are a future feature, not implemented.
 - `/stop` — `session.interrupt` for active member sessions.
 - `/continue` — clears a bounded pause.
 - Approvals — read from `session.resume` prompts per member session (each card

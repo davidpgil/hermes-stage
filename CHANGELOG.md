@@ -13,10 +13,10 @@ All notable changes to Hermes Stage are documented here. The format follows
   Clicking a profile tab or the `STAGE` row activates it.
 - Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
   and peer markers also carry the stamp.
-- `HERMES_STAGE_MOUSE=1` starts Stage with terminal mouse tracking on;
-  tracking now starts off by default so plain drag selects text. An approval
-  card enables tracking automatically for clickable choices and restores the
-  saved mode afterwards.
+- Terminal mouse tracking is always on: profile tabs, the `STAGE` row and
+  approval choices are clickable. There is no runtime toggle. Native terminal
+  drag selection is not available; app-level selection and copy are a future
+  feature.
 - The composer accepts multiple lines with `Ctrl+J`, `Alt+Enter`, or a trailing
   backslash plus `Enter`; `Enter` still sends.
 - Approval cards are scoped to the member's own lens, not shown over another

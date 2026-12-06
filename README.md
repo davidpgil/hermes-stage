@@ -109,8 +109,10 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript.
 - **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
-- **Ctrl+G** toggles terminal mouse tracking. Tracking starts off, so plain drag
-  selects text; an approval card enables it automatically for clickable choices.
+- **Mouse clicks** activate profile tabs, the `STAGE` row, and approval choices.
+  Terminal mouse tracking is on so clicks work; native terminal drag selection is
+  not available. App-level text selection and copy are a future feature, not yet
+  implemented.
 - **`/stop`** interrupts the room's active member sessions.
 - **`/continue`** clears a bounded pause.
 

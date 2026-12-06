@@ -481,7 +481,7 @@ function StageHelp({ columns, t }) {
     row('@', 'command menu', 'Shift+Arrow', 'focus profile', 'help-1'),
     row('Tab / Shift+Tab', 'cycle lenses', '↑ ↓ ← →', 'select tab', 'help-2'),
     row('@name', 'route one message', 'Esc', 'STAGE room', 'help-3'),
-    row('Enter', 'send / open tab', 'Ctrl+G', 'mouse / select', 'help-4'),
+    row('Enter', 'send / open tab', 'Alt+Enter', 'newline', 'help-4'),
     row('Ctrl+J', 'newline', 'PgUp/PgDn', 'scroll', 'help-5'),
     h(Text, { color: t.border }, `╰${'─'.repeat(Math.max(0, width - 2))}╯`));
 }
@@ -2513,11 +2513,6 @@ function Stage() {
     approvalSelRef.current = 0;
     setApprovalSel(0);
   }, [approvalKey, view]);
-  const [mouseMode, setMouseMode] = React.useState(process.env.HERMES_STAGE_MOUSE === '1' ? 'ui' : 'select');
-  React.useEffect(() => {
-    if (viewApproval || mouseMode === 'ui') enableMouseTracking();
-    else disableMouseTracking();
-  }, [viewApproval, mouseMode]);
   const [composer, setComposer] = React.useState('');
   const [composerCursor, setComposerCursor] = React.useState(0);
 
@@ -2829,22 +2824,6 @@ function Stage() {
   useInput((input, key) => {
     if (key.ctrl && input === 'c') { app.exit(); return; }
     if (key.ctrl && (input === 'j' || input === '\n')) { insertText('\n'); return; }
-    if (key.ctrl && input === 'g') {
-      if (viewApproval) {
-        flashStageNotice('approval card is open: answer it before toggling mouse tracking');
-        return;
-      }
-      const next = mouseMode === 'ui' ? 'select' : 'ui';
-      setMouseMode(next);
-      if (next === 'ui') {
-        enableMouseTracking();
-        flashStageNotice('mouse tracking on: Shift+drag selects text · Ctrl+G disables it for plain drag');
-      } else {
-        disableMouseTracking();
-        flashStageNotice('mouse tracking off: drag selects text · Ctrl+G restores wheel/click');
-      }
-      return;
-    }
 
     if (viewApproval) {
       const choices = viewApproval.choices && viewApproval.choices.length
@@ -3336,7 +3315,7 @@ function main() {
   process.stdout.write('\x1b[H');
   process.on('exit', disableMouseTracking);
   process.on('SIGINT', () => { disableMouseTracking(); process.exit(130); });
-  if (process.env.HERMES_STAGE_MOUSE === '1') enableMouseTracking();
+  enableMouseTracking();
   try {
     render(h(Stage), {
       alternateScreen: true,

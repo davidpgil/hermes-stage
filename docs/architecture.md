@@ -44,7 +44,7 @@ not capped at six and no sharding is needed.
   are counted before Enter, so a chunked Down+Enter selects the highlighted
   choice. Cards are filtered to the active profile lens, so one member's card
   never overlays another profile. The card command wraps and the choices are
-  clickable when mouse tracking is on. After
+  clickable. After
   a successful answer the hosted hook removes the card optimistically and flashes
   a short notice; the next poll confirms the same state. `approval.pending` is
   not needed for the generation-bound wait.
@@ -83,13 +83,10 @@ notices render as a full-width centred row with no frame or speaker label. Bot
 and user headers carry a local `YYYY-MM-DD HH:MM` timestamp derived from the
 bubble's stored `at` epoch; ambient machine rows and peer markers also carry the stamp.
 
-Terminal mouse tracking starts off, so native drag selection works by default.
-It is enabled automatically while an approval card is open so its choices can be
-clicked, and disabled again when the card closes. That means the terminal sends
-drag events to Stage only in UI mode; with tracking on, Shift+drag is the native
-selection gesture. `Ctrl+G` toggles tracking at runtime and `HERMES_STAGE_MOUSE=1`
-starts with it on. The tradeoff is deliberate: plain selection is the default,
-and clickable UI mode is explicit or approval-scoped.
+Terminal mouse tracking is always on so profile tabs, the `STAGE` row and
+approval choices are clickable. Native terminal drag selection is therefore not
+available. App-level text selection and copy are a future feature, not yet
+implemented; there is no runtime toggle.
 
 ## Performance
 

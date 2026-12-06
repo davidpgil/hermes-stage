@@ -42,18 +42,17 @@ does not apply, and no sharding is used.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript.
 - **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
-- **Ctrl+G** toggles terminal mouse tracking.
+- **Mouse clicks** activate profile tabs and approval choices.
+- **Text selection:** native drag selection is not available while mouse tracking
+  is on; app-level selection and copy are planned but not implemented.
 - **`/stop`** asks the gateway to stop the room's live work.
 - **`/continue`** grants one more budget after a bounded discussion.
 
 ## Selecting text
 
-Stage starts with terminal mouse tracking off, so plain drag selects text.
-Mouse tracking is enabled automatically while an approval card is open so its
-choices can be clicked, then disabled again after the answer. While tracking is
-on, use **Shift+drag** for native selection. Press **Ctrl+G** to toggle tracking;
-set `HERMES_STAGE_MOUSE=1` before launch to start with it on. The toggle shows a
-short notice describing the current mode.
+Terminal mouse tracking is always on so clicks reach Stage. Native terminal
+drag selection is not available in this mode. App-level text selection and copy
+are planned but not implemented.
 
 ## Mentions and alignment
 
