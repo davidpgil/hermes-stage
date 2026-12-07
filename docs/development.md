@@ -50,8 +50,10 @@ reconnect policy (backoff, attempt budget, terminal-error classification), the s
 resolver (focused/primary/placeholder and configured-model fallback), and the RPC retry
 policy (retryable vs semantic errors, attempt budget), occupancy admission (live
 `/slots` probe plus foreign-occupancy accounting), lazy profile loading, persistence
-(interrupted-turn marking), the idle status-refresh policy, and dialog sizing
-(approval truncation and picker height budgets). The suite is local-only and is not part
+(interrupted-turn marking), the idle status-refresh policy, dialog sizing
+(approval truncation and picker height budgets), the profile-scoped skill catalog
+filter and centered approval layout, and the skill-turn request shape
+(`commands.catalog`, `slash.exec`, expanded `prompt.submit`). The suite is local-only and is not part
 of the published repository.
 
 ## Versioning

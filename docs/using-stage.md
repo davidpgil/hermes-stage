@@ -50,6 +50,10 @@ does not apply, and no sharding is used.
 - **Mouse clicks** activate profile tabs and approval choices.
 - **Text selection:** native drag selection is not available while mouse tracking
   is on; app-level selection and copy are planned but not implemented.
+- **`/`** opens the active profile tab's skill library. Select a skill row to
+  insert its command into the composer; add an instruction and press Enter.
+  Stage resolves the skill through the gateway and submits the expanded skill
+  payload as that profile's turn. The `STAGE` room tab does not load skills.
 - **`/stop`** asks the gateway to stop the room's live work.
 - **`/continue`** grants one more budget after a bounded discussion.
 
@@ -93,7 +97,11 @@ missing or non-numeric one is refused. A successful answer removes the card from
 the view immediately and shows a transient acknowledgement that clears after
 about three seconds. The card is shown only in the lens of the member that owns
 the approval; its command wraps inside the card, and its choices are clickable
-while the card is open. A green `!` on a tab indicates a pending approval. Failed
+while the card is open. The card's visible box is vertically centered in the
+terminal: the transcript viewport above it gives up rows, and a spacer below it
+keeps the composer and tab row at the bottom edge. On a terminal too short for
+that split, the card falls back to the bottom-of-transcript placement. A green
+`!` on a tab indicates a pending approval. Failed
 and cancelled turns surface as machine notices. Use
 `/stop` to interrupt the room's active member sessions.
 

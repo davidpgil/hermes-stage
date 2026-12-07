@@ -54,7 +54,16 @@ not capped at six and no sharding is needed.
   `/continue` clears a bounded pause.
 - **Screen-budgeted dialogs** — approval and profile-picker rows are deducted from
   the transcript viewport. The approval command wraps to the available card width;
-  the picker scrolls.
+  the picker scrolls. An approval card is centered vertically: its visible box
+  starts at `floor((rows - cardRows) / 2)`, the viewport above absorbs the freed
+  rows, and a spacer below keeps the composer/status/tab chrome at the bottom.
+  When the terminal cannot fit that split, the card falls back to the
+  bottom-of-transcript layout.
+- **Profile-scoped skills** — a profile tab's `/` menu calls the gateway's
+  `commands.catalog` with that profile and renders only the skill entries. On
+  submit, Stage calls `slash.exec` for the member's hidden session; the gateway
+  expands the skill into a user payload, and Stage submits that payload through
+  `prompt.submit`. The skill turn is single-member and does not start peer rounds.
 
 ## Event flow
 

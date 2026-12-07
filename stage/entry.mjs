@@ -61,6 +61,20 @@ const AT_COMMANDS = [
 ];
 const AT_BACK = { display: '‹ Back', text: 'back', meta: 'Close menu', isBack: true };
 
+/** Skill rows from a profile's `commands.catalog` reply, ranked like stock Hermes browsing. */
+export function skillCatalogItems(catalog) {
+  const pairs = Array.isArray(catalog && catalog.pairs) ? catalog.pairs : [];
+  const skills = catalog && catalog.skills && typeof catalog.skills === 'object' ? catalog.skills : {};
+  return pairs
+    .filter((pair) => Array.isArray(pair) && pair[0] && skills[pair[0]])
+    .map(([key, desc]) => ({
+      text: key,
+      meta: desc || 'Skill',
+      usage: Number(skills[key].usage) || 0,
+    }))
+    .sort((a, b) => (b.usage - a.usage) || a.text.localeCompare(b.text));
+}
+
 const MAX_ROUNDS = 3;
 const MAX_MESSAGES = 10;
 const MAX_DELTA_MESSAGES = 200;
@@ -97,7 +111,7 @@ const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_F
 const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.74.0';
+const STAGE_VERSION = '0.75.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -1647,6 +1661,35 @@ export function approvalCardRows(approval, columns, maxLines = 6) {
   return APPROVAL_CARD_CHROME_ROWS + approvalCommandLines(approval, columns, maxLines).length + choices.length;
 }
 
+/**
+ * Screen budget for an approval card.
+ *
+ * The card's visible box (its border rows, not the one-row top margin) is placed
+ * so its center lands on the terminal's middle row. The transcript viewport
+ * above it absorbs the freed rows, and a spacer below it keeps the composer,
+ * status board and tab row on the last rows. When the terminal is too short for
+ * that split, the card falls back to the bottom-of-transcript layout.
+ */
+export function approvalLayout({ rows, approvalRows, fixedChromeRows, menuRows = 0 }) {
+  const bottomChromeRows = Math.max(0, fixedChromeRows - 2);
+  const centeredCardStart = Math.floor((rows - approvalRows) / 2);
+  const centeredViewport = Math.max(1, centeredCardStart - 3);
+  const spaceAfterCenteredCard = approvalRows
+    ? rows - (2 + centeredViewport + 1 + approvalRows + bottomChromeRows + menuRows)
+    : 0;
+  const centered = approvalRows > 0 && centeredCardStart >= 3 && spaceAfterCenteredCard >= 0;
+  const viewportHeight = approvalRows
+    ? (centered ? centeredViewport : Math.max(1, rows - (fixedChromeRows + approvalRows + menuRows + 1)))
+    : Math.max(3, rows - (fixedChromeRows + menuRows));
+  return {
+    centered,
+    viewportHeight,
+    bottomSpacer: centered ? spaceAfterCenteredCard : 0,
+    cardStart: centered ? centeredCardStart : null,
+    cardCenter: centered ? centeredCardStart + approvalRows / 2 : null,
+  };
+}
+
 export function ApprovalCard({ approval, selected, t, columns, maxCommandRows = 6, registerClickArea, onChoose }) {
   const width = Math.max(20, Math.min(columns - 2, 120));
   const choices = approval.choices && approval.choices.length ? approval.choices : ['once', 'deny'];
@@ -1999,7 +2042,9 @@ function useHostedRoom(viewRef) {
           }
           continue;
         }
-        const targets = resolveUserTargets(text, [...membersRef.current.values()]);
+        const targets = Array.isArray(payload.targets)
+          ? payload.targets.filter((p) => typeof p === 'string' && p)
+          : resolveUserTargets(text, [...membersRef.current.values()]);
         // Only new messages wake cold members; replaying the log must not.
         if (at > bootAtRef.current) {
           for (const m of membersRef.current.values()) {
@@ -2295,6 +2340,30 @@ function useHostedRoom(viewRef) {
     }
   }, [applyEvents, normalizeMentions]);
 
+  const loadSkillCatalog = React.useCallback(async (profile) => {
+    const client = clientRef.current;
+    if (!client) throw new Error('hosted room: not connected');
+    return client.slashCatalog(profile);
+  }, []);
+
+  const submitSkill = React.useCallback(async (profile, command, display) => {
+    const client = clientRef.current;
+    if (!client) { setNotice('hosted room: not connected'); return false; }
+    try {
+      const result = await client.submitSkill(profile, command, display);
+      if (result && result.event) applyEvents([result.event]);
+      if (result && result.skill) {
+        setNotice(`skill loaded: ${result.skill.name || command}`);
+      } else if (result && result.output) {
+        setNotice(String(result.output).split('\n')[0].slice(0, 200));
+      }
+      return true;
+    } catch (e) {
+      setNotice(`skill: ${e.message}`);
+      return false;
+    }
+  }, [applyEvents]);
+
   const respond = React.useCallback(async (choice, target) => {
     const approval = target || approvalsRef.current[0];
     if (!approval) return;
@@ -2576,6 +2645,7 @@ function useHostedRoom(viewRef) {
 
   return {
     bubbles, statuses, notice, setNotice, tick, online, submit, approvals, respond,
+    loadSkillCatalog, submitSkill,
     bootPhase, bootAt: bootAtRef.current,
     bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
@@ -2601,6 +2671,12 @@ function Stage() {
   const lastLensRef = React.useRef('');
   viewRef.current = view;
   const room = useHostedRoom(viewRef);
+  // Skills are profile-scoped: each profile tab reads its own skill catalog from
+  // the gateway, never the launch profile's catalog.
+  const activeProfileName = view === 'stage' ? room.focusName : view;
+  const activeProfileRow = room.roster.find((r) => r.name === activeProfileName)
+    || room.roster.find((r) => r.profile === activeProfileName);
+  const skillsProfile = view === 'stage' ? '' : (activeProfileRow ? activeProfileRow.profile : '');
   // Tab order is a render-time projection: the profile that spoke most recently
   // moves to the far left. The frozen room roster itself is not reordered.
   const orderedRoster = orderTabsByLastSpeech(room.roster, room.bubbles);
@@ -2652,6 +2728,9 @@ function Stage() {
   const [lastProfile, setLastProfile] = React.useState(null);
   const [slashOpen, setSlashOpen] = React.useState(false);
   const [slashIndex, setSlashIndex] = React.useState(0);
+  const [skillCatalog, setSkillCatalog] = React.useState([]);
+  const [skillCatalogState, setSkillCatalogState] = React.useState('idle');
+  const [skillCatalogError, setSkillCatalogError] = React.useState('');
   const [scrollUp, setScrollUp] = React.useState(0);
   const contentRef = React.useRef(null);
   const viewportRef = React.useRef(null);
@@ -2719,10 +2798,54 @@ function Stage() {
   ));
   const pickerItems = pickerRows.slice(pickerOffset, pickerOffset + pickerVisible);
 
+  const menuKind = slashOpen
+    ? (composer.startsWith('@') ? 'at' : composer.startsWith('/') ? 'skill' : '')
+    : '';
   const slashQuery = composer.startsWith('@') ? (composer.split(/\s+/)[0] || '@') : '';
-  const slashItems = slashOpen
-    ? [...AT_COMMANDS.filter((item) => item.display.startsWith(slashQuery)), AT_BACK]
+  const skillQuery = (composer.split(/\s+/)[0] || '/').toLowerCase();
+  const matchedSkills = menuKind === 'skill' && skillsProfile && skillCatalogState === 'ready'
+    ? skillCatalog.filter((item) => item.text.toLowerCase().startsWith(skillQuery))
     : [];
+  const skillMenuItems = menuKind === 'skill'
+    ? (skillCatalogState === 'idle' || skillCatalogState === 'loading'
+        ? [{ display: '⚡ loading skills…', text: '', meta: 'Reading this profile catalog', busy: true }]
+        : skillCatalogState === 'error'
+          ? [{ display: '⚠ skills unavailable', text: '', meta: skillCatalogError || 'Catalog fetch failed', busy: true }]
+          : !skillsProfile
+            ? [{ display: '⚡ skills', text: '', meta: 'Switch to a profile tab to load skills', busy: true }]
+            : matchedSkills.length
+              ? matchedSkills.map((item) => ({ display: `⚡ ${item.text}`, text: item.text, meta: item.meta }))
+              : [{ display: '⚡ no matching skills', text: '', meta: 'Esc closes', busy: true }])
+    : [];
+  const slashItems = menuKind === 'at'
+    ? [...AT_COMMANDS.filter((item) => item.display.startsWith(slashQuery)), AT_BACK]
+    : menuKind === 'skill' ? skillMenuItems : [];
+
+  React.useEffect(() => {
+    if (menuKind !== 'skill') return;
+    if (!skillsProfile) {
+      setSkillCatalog([]);
+      setSkillCatalogState('ready');
+      setSkillCatalogError('');
+      return;
+    }
+    let cancelled = false;
+    setSkillCatalogState('loading');
+    setSkillCatalogError('');
+    room.loadSkillCatalog(skillsProfile).then((cat) => {
+      if (cancelled) return;
+      setSkillCatalog(skillCatalogItems(cat));
+      setSkillCatalogState('ready');
+      if (cat && cat.warning) room.setNotice(cat.warning);
+    }).catch((e) => {
+      if (cancelled) return;
+      setSkillCatalog([]);
+      setSkillCatalogState('error');
+      setSkillCatalogError(e.message);
+    });
+    return () => { cancelled = true; };
+  }, [menuKind, skillsProfile, room.loadSkillCatalog, room.setNotice]);
+
   const slashVisible = 12;
   const slashOffset = Math.max(0, Math.min(
     slashIndex - Math.floor(slashVisible / 2),
@@ -2767,6 +2890,15 @@ function Stage() {
     setSlashOpen(false);
     setComposerText('', 0);
     setScrollUp(0);
+    const trimmed = text.trim();
+    if (trimmed.startsWith('/') && trimmed !== '/stop' && trimmed !== '/continue') {
+      if (!skillsProfile) {
+        room.setNotice('Skills load from a profile tab.');
+        return;
+      }
+      await room.submitSkill(skillsProfile, trimmed.slice(1), trimmed);
+      return;
+    }
     const mentionCmd = text.trim().match(/^@mention(?:\s+(.+))?$/i);
     if (mentionCmd) {
       const arg = (mentionCmd[1] || '').trim();
@@ -2816,7 +2948,7 @@ function Stage() {
       return;
     }
     await room.submit(text, view === 'stage' ? null : view);
-  }, [composer, room, openPicker, view]);
+  }, [composer, room, openPicker, view, skillsProfile]);
 
   const commitPicker = React.useCallback((option) => {
     if (!option) return;
@@ -2990,10 +3122,17 @@ function Stage() {
       if (key.escape) { setSlashOpen(false); return; }
       if (key.return) {
         const item = slashItems[slashIndex];
-        if (!item) return;
+        if (!item || item.busy) return;
         if (item.isBack) {
           setComposerText('', 0);
           setSlashOpen(false);
+          return;
+        }
+        if (menuKind === 'skill') {
+          const next = `${item.text} `;
+          setComposerText(next, next.length);
+          setSlashOpen(false);
+          setSlashIndex(0);
           return;
         }
         if (item.text === '@mention') {
@@ -3013,7 +3152,8 @@ function Stage() {
         setComposer(next);
         setComposerCursor(key.backspace ? Math.max(0, composerCursor - 1) : composerCursor);
         setSlashIndex(0);
-        if (!next || !next.startsWith('@')) setSlashOpen(false);
+        if (menuKind === 'at' && (!next || !next.startsWith('@'))) setSlashOpen(false);
+        if (menuKind === 'skill' && (!next || !next.startsWith('/'))) setSlashOpen(false);
         return;
       }
       if (input === ' ') {
@@ -3031,8 +3171,12 @@ function Stage() {
       const nextText = composer.slice(0, composerCursor) + inserted + composer.slice(composerCursor);
       insertText(inserted);
       setSlashIndex(0);
-      const nextQuery = nextText.split(/\s+/)[0] || '@';
-      if (!AT_COMMANDS.some((item) => item.display.startsWith(nextQuery))) {
+      if (menuKind === 'at') {
+        const nextQuery = nextText.split(/\s+/)[0] || '@';
+        if (!AT_COMMANDS.some((item) => item.display.startsWith(nextQuery))) {
+          setSlashOpen(false);
+        }
+      } else if (menuKind === 'skill' && !nextText.startsWith('/')) {
         setSlashOpen(false);
       }
       return;
@@ -3104,6 +3248,15 @@ function Stage() {
       const hasSpace = /\s/.test(input);
       setComposerText(input, input.length);
       setSlashOpen(!hasSpace && AT_COMMANDS.some((item) => item.display.startsWith(q)));
+      setSlashIndex(0);
+      return;
+    }
+
+    if (!composer && input.startsWith('/')) {
+      const q = input.split(/\s+/)[0] || '/';
+      const hasSpace = /\s/.test(input);
+      setComposerText(input, input.length);
+      setSlashOpen(!hasSpace && !/^\/(stop|continue)$/i.test(q));
       setSlashIndex(0);
       return;
     }
@@ -3199,7 +3352,18 @@ function Stage() {
   const maxStatusRows = 1;
   const pickerRowsVisible = pickerOpen ? pickerItems.length : 0;
   const slashRowsVisible = slashOpen && slashItems.length ? slashWindow.length : 0;
-  const viewportHeight = Math.max(approval ? 1 : 3, rows - (fixedChromeRows + approvalRows + pickerRowsVisible + slashRowsVisible));
+  const menuRowsVisible = pickerRowsVisible + slashRowsVisible;
+  // Center the approval card's visible box in the terminal; the transcript
+  // viewport absorbs the freed rows and a spacer keeps the bottom chrome at the
+  // last rows. See approvalLayout() for the budget.
+  const approvalBudget = approvalLayout({
+    rows,
+    approvalRows,
+    fixedChromeRows,
+    menuRows: menuRowsVisible,
+  });
+  const viewportHeight = approvalBudget.viewportHeight;
+  const approvalBottomSpacer = approvalBudget.bottomSpacer;
 
   const activePerBubble = active.length
     ? Math.max(1, Math.min(8, Math.floor(viewportHeight / active.length) - 4))
@@ -3290,6 +3454,9 @@ function Stage() {
       registerClickArea,
       onChoose: (choice) => respondApproval(choice, approval),
     }) : null,
+    approvalBottomSpacer > 0
+      ? h(Box, { key: 'approval-center-spacer', height: approvalBottomSpacer, flexShrink: 0 })
+      : null,
     slashOpen && slashItems.length ? h(Box, {
       alignSelf: 'flex-start',
       backgroundColor: t.completionBg,

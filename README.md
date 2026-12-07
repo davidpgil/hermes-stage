@@ -28,7 +28,10 @@ room log still stores the reply body.
 - Member sessions created per profile on demand, titled `Group: <room>`, hidden
   from the session picker.
 - Local transcript persistence across Stage restarts.
-- Approvals surfaced as in-room cards and answered with `approval.respond`.
+- Approvals surfaced as in-room cards and answered with `approval.respond`; the
+  card is vertically centered in the terminal.
+- Profile-scoped `/` skill menu: each profile tab lists that profile's skills and
+  loads a selected skill through the gateway.
 - Sleep/awake presence: the default profile is awake; other members start dim and
   wake on focus, mention, a member turn, or a due cron job, then sleep again after
   the cron hold when idle.
@@ -113,13 +116,17 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   Terminal mouse tracking is on so clicks work; native terminal drag selection is
   not available. App-level text selection and copy are a future feature, not yet
   implemented.
+- **`/`** opens the active profile tab's skill library. Select a skill row, add
+  an instruction if needed, and press Enter to load it through the gateway.
 - **`/stop`** interrupts the room's active member sessions.
 - **`/continue`** clears a bounded pause.
 
 Approval cards are shown only in the lens of the member that owns the approval.
 They use number keys, Up/Down plus Enter, Esc to deny, and clickable choices when
 mouse tracking is on. The command wraps inside the card instead of being cut off.
-A green `!` on a tab means that member has a pending approval.
+The card's box is vertically centered; the transcript above gives up rows and a
+spacer below keeps the bottom chrome in place. A green `!` on a tab means that
+member has a pending approval.
 
 Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
 and peer markers also carry the stamp. The status board and active tab show a
@@ -184,7 +191,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.74.0**
+Current release: **0.75.0**
 
 ## License
 

@@ -337,6 +337,55 @@ export class PluginRoom {
     return { event: userEvent };
   }
 
+  /**
+   * Resolve a slash skill command for one profile without loading plugin code in
+   * Stage. The gateway's `slash.exec` builds the expanded skill payload (the
+   * same path stock Hermes uses), and the payload is submitted as that
+   * profile's next user turn.
+   */
+  async submitSkill(profile, command, display) {
+    const member = this.members.find((m) => m.profile === profile);
+    if (!member) throw new Error(`unknown profile: ${profile}`);
+    const sessionId = await this.ensureSession(member);
+    const directive = await this.rpc('slash.exec', {
+      command,
+      session_id: sessionId,
+      profile: member.profile,
+    });
+    if (!directive || directive.type !== 'skill' || !String(directive.message || '').trim()) {
+      const output = directive && (directive.output || directive.message || directive.display);
+      if (output) return { output: String(output), skill: null };
+      throw new Error(`/${command}: skill payload unavailable`);
+    }
+    const threadId = `skill-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const userEvent = this._append('message.user', {
+      text: display,
+      thread_id: threadId,
+      targets: [member.display_name || member.profile],
+    }, { kind: 'user', id: 'desktop' });
+    const disc = {
+      eventId: userEvent.event_id,
+      threadId,
+      responders: [member.profile],
+      cited: new Set(),
+      heard: new Set(),
+      messages: 0,
+      recent: [{ speaker: 'You', text: display }],
+    };
+    this.discussions.set(threadId, disc);
+    this.runMember(disc, member, 0, { promptOverride: directive.message, noPeers: true }).catch((err) => {
+      this._append('member.unavailable', {
+        error: `Skill turn failed: ${err.message}`,
+        reason_code: 'skill_turn_failed',
+      });
+    });
+    return { event: userEvent, skill: directive };
+  }
+
+  async slashCatalog(profile) {
+    return this.rpc('commands.catalog', { profile });
+  }
+
   turnIdFor(member, disc, roundIndex) {
     return `${disc.eventId}:${member.member_id}:${roundIndex}`;
   }
@@ -470,7 +519,7 @@ export class PluginRoom {
     row.done = true;
   }
 
-  async runMember(disc, member, roundIndex) {
+  async runMember(disc, member, roundIndex, { promptOverride = null, noPeers = false } = {}) {
     let sessionId;
     try {
       sessionId = await this.ensureSession(member);
@@ -503,7 +552,7 @@ export class PluginRoom {
       discussion_event_id: disc.eventId,
     });
 
-    const prompt = buildMemberPrompt({
+    const prompt = promptOverride || buildMemberPrompt({
       roomName: this.name,
       member,
       members: this.members,
@@ -652,7 +701,7 @@ export class PluginRoom {
 
     const passed = row.passed === true;
     const text = passed ? '(pass)' : (row.text || '');
-    const cited = passed ? [] : citedPeers(text, this.members, disc.heard, member.profile);
+    const cited = (passed || noPeers) ? [] : citedPeers(text, this.members, disc.heard, member.profile);
     if (!passed) {
       disc.heard.add(member.profile);
       disc.messages += 1;

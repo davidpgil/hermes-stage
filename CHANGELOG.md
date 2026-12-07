@@ -4,6 +4,29 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.75.0] - 2026-12-07
+
+### Added
+
+- Profile tabs now have a `/` skills menu. Typing `/` in a profile lens opens that
+  profile's own skill catalog (from the gateway `commands.catalog` reply), ranked
+  like stock Hermes browsing: most-used first, then name. Selecting a row inserts
+  the skill command into the composer; submitting it resolves the skill through
+  the gateway's `slash.exec` and submits the expanded skill payload as that
+  profile's next turn. The menu is profile-scoped and does not list the launch
+  profile's skills when a sibling profile is active.
+- `PluginRoom.submitSkill()` resolves the skill for one member session and runs a
+  single skill turn without peer rounds, so a skill invocation does not broadcast
+  into the room.
+
+### Changed
+
+- Approval cards are vertically centered in the terminal: the card's visible box
+  sits on the middle row, with the transcript viewport above it and a spacer
+  below it keeping the composer, status board and tab row on the last rows. The
+  previous bottom-of-transcript placement is retained as the fallback when the
+  terminal is too short for the centered split.
+
 ## [0.74.0] - 2026-12-06
 
 ### Changed
