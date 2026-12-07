@@ -34,7 +34,13 @@ profiles.
 - Approvals surfaced as in-room cards and answered with `approval.respond`; the
   card is vertically centered in the terminal.
 - Profile-scoped `/` skill menu: each profile tab lists that profile's skills and
-  loads a selected skill through the gateway.
+  loads a selected skill through the gateway. A `skills.changed` gateway signal
+  refreshes the open catalog.
+- Self-improvement review summaries from the gateway's `review.summary` frame are
+  shown as dim room rows, so newly learned or updated skills and memories are not
+  lost to a transient status flash.
+- Sending a message while a profile is responding redirects that live turn with the
+  typed correction; Ctrl+C clears a draft, interrupts a busy profile, or exits.
 - Sleep/awake presence: the default profile is awake; other members start dim and
   wake on focus, mention, a member turn, or a due cron job, then sleep again after
   the cron hold when idle.
@@ -125,8 +131,13 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   implemented.
 - **`/`** opens the active profile tab's skill library. Select a skill row, add
   an instruction if needed, and press Enter to load it through the gateway.
-- **`/stop`** interrupts the room's active member sessions.
+- **`/stop`** interrupts the room's active member sessions. In a profile lens it
+  interrupts only that profile.
 - **`/continue`** clears a bounded pause.
+- **Ctrl+C** clears a non-empty draft; with an empty composer it interrupts the
+  busy profile in the current lens, or exits when no profile turn is live. Sending
+  text in a profile lens while that profile responds redirects its live turn.
+  Ink's default Ctrl+C exit is disabled so Stage owns this clear/interrupt/exit path.
 
 Approval cards are shown only in the lens of the member that owns the approval.
 They use number keys, Up/Down plus Enter, Esc to deny, and clickable choices when
@@ -199,7 +210,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.76.0**
+Current release: **0.77.0**
 
 ## License
 

@@ -4,6 +4,24 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.77.0] - 2026-12-07
+
+### Added
+
+- Gateway `review.summary` frames are shown as dim `review` room rows, mapped to
+  the profile whose session produced them. Newly learned or updated skills and
+  memories are therefore visible in `STAGE` and in that profile's lens.
+- A global `skills.changed` signal bumps a catalog revision so an open profile
+  skill menu reloads without restarting Stage.
+- Submitting in a profile lens while that profile is responding calls
+  `session.redirect` with the live `execution_generation`, so the profile stops its
+  current response and resumes from the typed correction. A rejected redirect is
+  retried as a new prompt only when the gateway reports `delivered: false`.
+- Ctrl+C clears a non-empty draft, interrupts the busy profile in the current lens,
+  or exits when no profile turn is live. `/stop` in a profile lens interrupts only
+  that profile and seals its partial reply with `*[interrupted]*`. Ink's default
+  Ctrl+C exit is disabled so Stage owns this path.
+
 ## [0.76.0] - 2026-12-07
 
 ### Added

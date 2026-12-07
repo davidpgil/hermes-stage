@@ -110,7 +110,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.76.0';
+const STAGE_VERSION = '0.77.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -1952,6 +1952,7 @@ function useHostedRoom(viewRef) {
   const [runtimes, setRuntimes] = React.useState({});
   const [liveMetrics, setLiveMetrics] = React.useState({});
   const [unread, setUnread] = React.useState({});
+  const [skillsRevision, setSkillsRevision] = React.useState(0);
   const [roster, setRoster] = React.useState([]);
   const [theme, setTheme] = React.useState(null);
   const [tools, setTools] = React.useState({});
@@ -2152,6 +2153,39 @@ function useHostedRoom(viewRef) {
             setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
           }
         }
+        continue;
+      }
+      if (ev.kind === 'review.summary') {
+        const m = memberFor(payload.member_id);
+        const text = String(payload.text || '').trim();
+        if (!text) continue;
+        appendBubble({
+          id: `ev-${ev.event_id}`,
+          speaker: m ? m.name : '',
+          color: 'gray',
+          text,
+          done: true,
+          at,
+          role: 'bot',
+          icon: '',
+          auto: true,
+          machine: true,
+          parts: [{ kind: 'text', text }],
+          asksPeer: false,
+          tag: 'review',
+        });
+        if (m) {
+          if (at > bootAtRef.current) {
+            markAwake(m.profile);
+            if (viewRef.current !== m.name) {
+              setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
+            }
+          }
+        }
+        continue;
+      }
+      if (ev.kind === 'skills.changed') {
+        setSkillsRevision((n) => n + 1);
         continue;
       }
       if (ev.kind === 'turn.stream') {
@@ -2424,6 +2458,44 @@ function useHostedRoom(viewRef) {
       return false;
     }
   }, [applyEvents]);
+
+  const redirectProfile = React.useCallback(async (profile, text, display) => {
+    const client = clientRef.current;
+    if (!client) { setNotice('hosted room: not connected'); return 'error'; }
+    try {
+      const result = await client.redirectMember(profile, text, display);
+      if (result && result.event) applyEvents([result.event]);
+      if (result && result.redirected) {
+        setNotice(`interrupted and resumed: ${result.status}`);
+        return 'redirected';
+      }
+      if (result && result.retry) {
+        setNotice('redirect rejected; sending as the next turn');
+        return 'retry';
+      }
+      if (result && result.status !== 'inactive') {
+        setNotice(`redirect rejected: ${result.status}`);
+        return 'rejected';
+      }
+      return 'inactive';
+    } catch (e) {
+      setNotice(`redirect: ${e.message}`);
+      return 'error';
+    }
+  }, [applyEvents]);
+
+  const interruptProfile = React.useCallback(async (profile) => {
+    const client = clientRef.current;
+    if (!client) { setNotice('hosted room: not connected'); return false; }
+    try {
+      const done = await client.interruptMember(profile);
+      if (done) setNotice(`interrupted: ${profile}`);
+      return done;
+    } catch (e) {
+      setNotice(`interrupt: ${e.message}`);
+      return false;
+    }
+  }, []);
 
   const respond = React.useCallback(async (choice, target) => {
     const approval = target || approvalsRef.current[0];
@@ -2707,6 +2779,7 @@ function useHostedRoom(viewRef) {
   return {
     bubbles, statuses, notice, setNotice, tick, online, submit, approvals, respond,
     loadSkillCatalog, submitSkill,
+    redirectProfile, interruptProfile, skillsRevision,
     bootPhase, bootAt: bootAtRef.current,
     bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
@@ -2915,7 +2988,7 @@ function Stage() {
       setSkillCatalogError(e.message);
     });
     return () => { cancelled = true; };
-  }, [menuKind, skillsProfile, room.loadSkillCatalog, room.setNotice]);
+  }, [menuKind, skillsProfile, room.loadSkillCatalog, room.setNotice, room.skillsRevision]);
 
   const slashVisible = 12;
   const slashOffset = Math.max(0, Math.min(
@@ -2962,7 +3035,16 @@ function Stage() {
     setComposerText('', 0);
     setScrollUp(0);
     const trimmed = text.trim();
-    if (trimmed.startsWith('/') && trimmed !== '/stop' && trimmed !== '/continue') {
+    if (trimmed === '/stop') {
+      if (view !== 'stage' && skillsProfile) {
+        const stopped = await room.interruptProfile(skillsProfile);
+        if (!stopped) room.setNotice('no active turn for this profile');
+      } else {
+        await room.submit(trimmed, null);
+      }
+      return;
+    }
+    if (trimmed.startsWith('/') && trimmed !== '/continue') {
       if (!skillsProfile) {
         room.setNotice('Skills load from a profile tab.');
         return;
@@ -3018,8 +3100,14 @@ function Stage() {
       setComposerText('', 0);
       return;
     }
+    const mentioned = resolveUserTargets(trimmed, room.roster);
+    const targetsCurrent = !mentioned.length || mentioned.includes(activeProfileRow?.name);
+    if (view !== 'stage' && skillsProfile && targetsCurrent && !trimmed.startsWith('/')) {
+      const redirected = await room.redirectProfile(skillsProfile, trimmed, trimmed);
+      if (redirected === 'redirected' || redirected === 'rejected' || redirected === 'error') return;
+    }
     await room.submit(text, view === 'stage' ? null : view);
-  }, [composer, room, openPicker, view, skillsProfile]);
+  }, [composer, room, openPicker, view, skillsProfile, activeProfileRow]);
 
   const commitPicker = React.useCallback((option) => {
     if (!option) return;
@@ -3142,7 +3230,21 @@ function Stage() {
   };
 
   useInput((input, key) => {
-    if (key.ctrl && input === 'c') { app.exit(); return; }
+    if (key.ctrl && input === 'c') {
+      if (viewApproval) return;
+      if (composer) {
+        setComposerText('', 0);
+        return;
+      }
+      const busy = view !== 'stage'
+        && /^(streaming|waiting|queued|stopping|connecting)/.test(String(room.statuses[view] || ''));
+      if (busy && skillsProfile) {
+        void room.interruptProfile(skillsProfile);
+        return;
+      }
+      app.exit();
+      return;
+    }
     if (key.ctrl && (input === 'j' || input === '\n')) { insertText('\n'); return; }
 
     if (viewApproval) {
@@ -3688,6 +3790,7 @@ function main() {
     render(h(Stage), {
       alternateScreen: true,
       incrementalRendering: true,
+      exitOnCtrlC: false,
     });
   } catch (e) {
     process.stderr.write(`Hermes Stage failed to render: ${e && e.message ? e.message : e}\n`);

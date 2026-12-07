@@ -274,8 +274,11 @@ export class PluginRoom {
     const ev = this._append('room.stop_requested', { cancel_id: cancelId });
     for (const row of this.active.values()) {
       row.cancelled = true;
+      const generation = generationOf(row.generation);
+      const interruptParams = { session_id: row.sessionId, profile: row.member.profile };
+      if (Number.isFinite(generation)) interruptParams.execution_generation = generation;
       try {
-        await this.rpc('session.interrupt', { session_id: row.sessionId, profile: row.member.profile });
+        await this.rpc('session.interrupt', interruptParams);
       } catch {
         // the turn loop will surface cancellation
       }
@@ -386,6 +389,77 @@ export class PluginRoom {
     return this.rpc('commands.catalog', { profile });
   }
 
+  activeRowFor(profile) {
+    for (const row of this.active.values()) {
+      if (row && row.member && row.member.profile === profile && row.sessionId) return row;
+    }
+    return null;
+  }
+
+  /**
+   * Redirect the profile's live turn with the user's correction. The gateway
+   * owns the atomic decision: it injects the text into the current generation
+   * or reports that no live agent can take it. A rejected, undelivered redirect
+   * is safe to submit as the next prompt; a rejected delivered one is not.
+   */
+  async redirectMember(profile, text, display) {
+    const member = this.members.find((m) => m.profile === profile);
+    if (!member) throw new Error(`unknown profile: ${profile}`);
+    const row = this.activeRowFor(profile);
+    const generation = row ? generationOf(row.generation) : null;
+    if (!row || !Number.isFinite(generation)) {
+      return { status: 'inactive', redirected: false };
+    }
+    const response = await this.rpc('session.redirect', {
+      session_id: row.sessionId,
+      profile: member.profile,
+      execution_generation: generation,
+      text,
+    });
+    const status = response && response.status;
+    if (status === 'redirected' || status === 'queued') {
+      const threadId = row.discussion.threadId;
+      const userEvent = this._append('message.user', {
+        text: display,
+        thread_id: threadId,
+        targets: [member.display_name || member.profile],
+      }, { kind: 'user', id: 'desktop' });
+      row.discussion.recent.push({ speaker: 'You', text: display });
+      this._notify();
+      return { status, redirected: true, event: userEvent };
+    }
+    return {
+      status: status || 'rejected',
+      redirected: false,
+      retry: Boolean(response && response.delivered === false),
+    };
+  }
+
+  /** Interrupt one profile's live turn and seal its partial reply as interrupted. */
+  async interruptMember(profile) {
+    const member = this.members.find((m) => m.profile === profile);
+    if (!member) throw new Error(`unknown profile: ${profile}`);
+    const row = this.activeRowFor(profile);
+    if (!row) return false;
+    const generation = generationOf(row.generation);
+    if (!Number.isFinite(generation)) return false;
+    await this.rpc('session.interrupt', {
+      session_id: row.sessionId,
+      profile: member.profile,
+      execution_generation: generation,
+    });
+    const partial = finalBubbleText(row.parts, '');
+    const text = partial ? `${partial}\n\n*[interrupted]*` : '*[interrupted]*';
+    row.parts = ensureFinalText(row.parts, text);
+    row.text = text;
+    row.interrupted = true;
+    row.passed = false;
+    row.error = null;
+    row.done = true;
+    this._notify();
+    return true;
+  }
+
   turnIdFor(member, disc, roundIndex) {
     return `${disc.eventId}:${member.member_id}:${roundIndex}`;
   }
@@ -416,6 +490,22 @@ export class PluginRoom {
    */
   handleEvent(params) {
     if (!params || typeof params !== 'object') return;
+    if (params.type === 'review.summary') {
+      const text = String((params.payload && params.payload.text) || '').trim();
+      if (!text) return;
+      const member = this.sessionMembers.get(params.session_id);
+      this._append('review.summary', {
+        text,
+        member_id: member ? member.member_id : '',
+        member_name: member ? member.display_name : '',
+        session_id: params.session_id || '',
+      }, { kind: 'gateway', id: 'review' });
+      return;
+    }
+    if (params.type === 'skills.changed') {
+      this._append('skills.changed', {}, { kind: 'gateway', id: 'skills' });
+      return;
+    }
     const payload = params.payload || {};
     const admissionId = String(params.admission_id || payload.admission_id || '');
     const row = admissionId ? this.byAdmission.get(admissionId) : null;
@@ -624,8 +714,11 @@ export class PluginRoom {
       }
       if (Date.now() >= deadline) {
         row.error = `turn timed out after ${Math.round(this.turnTimeoutMs / 60000)} min`;
+        const generation = generationOf(row.generation);
+        const interruptParams = { session_id: sessionId, profile: member.profile };
+        if (Number.isFinite(generation)) interruptParams.execution_generation = generation;
         try {
-          await this.rpc('session.interrupt', { session_id: sessionId, profile: member.profile });
+          await this.rpc('session.interrupt', interruptParams);
         } catch {
           // the turn may already be gone
         }
@@ -701,7 +794,8 @@ export class PluginRoom {
 
     const passed = row.passed === true;
     const text = passed ? '(pass)' : (row.text || '');
-    const cited = (passed || noPeers) ? [] : citedPeers(text, this.members, disc.heard, member.profile);
+    const cited = (passed || noPeers || row.interrupted) ? []
+      : citedPeers(text, this.members, disc.heard, member.profile);
     if (!passed) {
       disc.heard.add(member.profile);
       disc.messages += 1;

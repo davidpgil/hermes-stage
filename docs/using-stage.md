@@ -32,6 +32,10 @@ are display lenses over the same transcript, not separate private chats.
   with a tag append the same stamp to the tag. Completed bubbles default to a
   collapsed row with the timestamp, speaker and a preview; click the row to expand
   or collapse it. The visible transcript is ordered by bubble timestamp.
+- A self-improvement review summary arrives from the gateway as a `review.summary`
+  frame. Stage renders it as a dim room row; the profile lens carries it when the
+  summary belongs to that profile. A `skills.changed` signal refreshes an open
+  profile skill catalog without adding a transcript line.
 
 The plugin owns the round and message budget: three rounds and
 `max(10, members × 3)` messages per discussion. The gateway's six-member roster cap
@@ -61,8 +65,13 @@ does not apply, and no sharding is used.
   insert its command into the composer; add an instruction and press Enter.
   Stage resolves the skill through the gateway and submits the expanded skill
   payload as that profile's turn. The `STAGE` room tab does not load skills.
-- **`/stop`** asks the gateway to stop the room's live work.
+- **`/stop`** asks the gateway to stop the room's live work. In a profile lens it
+  interrupts only that profile.
 - **`/continue`** grants one more budget after a bounded discussion.
+- **Ctrl+C** clears a non-empty draft; with an empty composer it interrupts the
+  busy profile in the current lens, or exits when no profile turn is live. Sending
+  text in a profile lens while that profile responds redirects the live turn with
+  the typed correction.
 
 ## Selecting text
 

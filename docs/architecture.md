@@ -21,6 +21,19 @@ not capped at six and no sharding is needed.
   `Group: <room>` and hidden from the session picker.
 - **Shared transcript** — the plugin notifies Stage on every appended event; the UI
   applies it immediately and keeps a slow 15 s poll as a backstop.
+- **Self-improvement review** — the gateway publishes `review.summary` with
+  `session_id` and a formatted `payload.text` (`💾 Self-improvement review: …`).
+  The plugin maps the session to its member and appends a dim machine row tagged
+  `review`; the profile lens keeps it when the summary belongs to that profile.
+  A global `skills.changed` signal bumps a catalog revision and refreshes an open
+  profile skill menu without adding a transcript line.
+- **Busy controls** — a submit in a profile lens while that profile's turn is live
+  calls `session.redirect` with the turn's `execution_generation`, logs the user's
+  correction, and lets the same turn resume. A rejected redirect is retried as a
+  new prompt only when the gateway reports `delivered: false`. Ctrl+C clears a draft,
+  interrupts a busy profile, or exits; Ink's `exitOnCtrlC` is disabled so Stage
+  owns that chord. `/stop` in a profile lens interrupts only that profile and seals
+  its partial reply with `*[interrupted]*`.
 - **Profile lenses** — tabs render a filtered view of the same plugin room log:
   user messages aimed at the profile and that profile's own replies. Messages
   between other profiles are excluded. A bare `STAGE` message remains in `STAGE`.

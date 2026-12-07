@@ -54,7 +54,9 @@ policy (retryable vs semantic errors, attempt budget), occupancy admission (live
 (approval truncation and picker height budgets), the profile-scoped skill catalog
 filter and centered approval layout, the skill-turn request shape
 (`commands.catalog`, `slash.exec`, expanded `prompt.submit`), the profile-lens peer
-summary, collapsed bubble rendering and line budgets, and timestamp ordering. The suite is local-only and is not part
+summary, collapsed bubble rendering and line budgets, timestamp ordering,
+`review.summary` binding, `skills.changed` catalog revision, and
+`session.redirect` / `session.interrupt` busy-control paths. The suite is local-only and is not part
 of the published repository.
 
 ## Versioning
