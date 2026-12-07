@@ -83,6 +83,8 @@ const OVERSIZED_MESSAGE_CHARS = 8000;
 const MAX_STATE_MESSAGES = 400;
 const TOOL_CALL_COLOR = '#8A8F98';
 const MENTION_COLOR = '#4DA6FF';
+const TAB_ROW_BG = '#000000';
+const TAB_SELECTED_BG = '#262626';
 
 export function acknowledgementFor(bot) {
   const branding = (bot && bot.skin && bot.skin.branding) || {};
@@ -106,12 +108,9 @@ const ROOM_STATE_PATH = process.env.HERMES_STAGE_ROOM_STATE
 const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
   || (ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json` : '');
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
-// Peer-addressed member messages keep their body in a profile lens by default and
-// carry a gray sender→recipient marker; HERMES_STAGE_PEER_BODIES=0 hides the body.
-const PEER_BODIES = process.env.HERMES_STAGE_PEER_BODIES !== '0';
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.75.0';
+const STAGE_VERSION = '0.76.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -651,35 +650,52 @@ export function fitText(s, width) {
  * (machine:false), so a profile that actually says or does something keeps its
  * bubble; only unattributed machine chatter loses the frame.
  */
-/** Lens view: user messages aimed at this profile, its own messages, and peer messages that cite it. */
+/** Lens view: only messages addressed to this profile by the user, plus the profile's own replies. */
 export function lensBubbles(all, view) {
   if (view === 'stage') return all;
-  return all.filter((b) =>
-    b.speaker === view ||
-    (b.role === 'user' && Array.isArray(b.targets) && b.targets.includes(view)) ||
-    (b.role === 'bot' && b.speaker !== view && mentionsMember(view, b.text)));
+  return all.filter((b) => {
+    if (b.role === 'user') return Array.isArray(b.targets) && b.targets.includes(view);
+    return b.role === 'bot' && b.speaker === view;
+  });
 }
 
 export function isAmbientMachine(b) {
   return Boolean(b && b.machine === true && b.peerIndicator !== true);
 }
 
+function formatPeerList(names) {
+  const unique = [...new Set((Array.isArray(names) ? names : []).filter(Boolean))];
+  if (!unique.length) return 'another profile';
+  if (unique.length === 1) return unique[0];
+  return `${unique.slice(0, -1).join(', ')} and ${unique[unique.length - 1]}`;
+}
+
 /**
- * A peer-addressed member reply is shown in a profile lens as a gray
- * "sender messaged recipient" machine row; STAGE (or PEER_BODIES) keeps the body.
+ * A profile lens keeps only messages to the user. When the profile relays a
+ * message by mentioning peers, its own lens shows a dim thought summary
+ * ("messaged Nei and Shir") instead of the full peer body. STAGE keeps the
+ * actual relayed message.
  */
-export function displayBubble(b, view, peerBodies = PEER_BODIES) {
+export function displayBubble(b, view) {
+  if (view === 'stage') return b;
   const peerNames = Array.isArray(b && b.peerNames) ? b.peerNames.filter(Boolean) : [];
-  if (!peerNames.length || view === 'stage') return b;
-  const sender = String(b.speaker || '').split(' · ')[0];
-  const label = `${sender} → ${peerNames.join(', ')}`;
-  if (peerBodies) {
-    return { ...b, peerIndicator: true, speaker: label };
+  const peerTargets = Array.isArray(b && b.peerTargets) ? b.peerTargets.filter(Boolean) : [];
+  const asksPeer = (b && b.asksPeer === true) || peerNames.length > 0;
+  if (b && b.role === 'bot' && b.speaker === view && asksPeer) {
+    const summary = `💭 messaged ${formatPeerList(peerNames.length ? peerNames : peerTargets)}`;
+    return {
+      ...b,
+      machine: true,
+      speaker: '',
+      text: summary,
+      parts: [{ kind: 'text', text: summary }],
+      asksPeer: false,
+      peerTargets: [],
+      peerNames: [],
+      tag: 'thought',
+    };
   }
-  return {
-    ...b, machine: true, peerIndicator: true, speaker: '', text: label,
-    parts: [{ kind: 'text', text: label }],
-  };
+  return b;
 }
 
 export function turnBubbleId(turnId) {
@@ -862,7 +878,8 @@ export function machineRowLines(text, width) {
  * gap at the top of the transcript viewport. Used to window the transcript
  * instead of laying out every stored bubble on every frame.
  */
-export function bubbleLineBudget(b, bubbleWidth, displayText = null) {
+export function bubbleLineBudget(b, bubbleWidth, displayText = null, collapsed = false) {
+  if (collapsed) return 2; // marginTop + one collapsed row
   if (isAmbientMachine(b)) {
     const text = displayText == null ? (b.text || '') : displayText;
     return machineRowLines(text, Math.max(8, bubbleWidth)).length + 1;
@@ -890,13 +907,13 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null) {
 }
 
 /** Tail slice of bubbles that fits a line budget, oldest first. */
-export function tailWindow(items, lineBudget, bubbleWidth, getDisplay = () => null) {
+export function tailWindow(items, lineBudget, bubbleWidth, getDisplay = () => null, isCollapsed = () => false) {
   const out = [];
   let used = 0;
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i];
     out.push(item);
-    used += bubbleLineBudget(item, bubbleWidth, getDisplay(item));
+    used += bubbleLineBudget(item, bubbleWidth, getDisplay(item), isCollapsed(item));
     if (used >= lineBudget) break;
   }
   return out.reverse();
@@ -1140,22 +1157,26 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
     flexShrink: 0,
     alignItems: 'flex-start',
   },
-  h(Text, { key: 'profile-row', wrap: 'truncate-end', backgroundColor: '#000000' },
+  h(Text, { key: 'profile-row', wrap: 'truncate-end', backgroundColor: TAB_ROW_BG },
     hasLeft ? h(Text, { key: 'scroll-left', color: t.border }, '‹ ') : null,
-    ...window.flatMap(({ item }, i) => [
-      i > 0 ? h(Text, { key: `gap-${i}`, color: t.border }, ' ') : null,
-      h(Text, {
-        key: `tab-${i}`,
-        color: item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text,
-        bold: item.active || item.pending,
-        underline: item.pending,
-        dimColor: item.asleep,
-        wrap: 'truncate-end',
-      },
-      `[${item.name}`,
-      item.glyph ? h(Text, { color: item.color }, ` ${item.glyph}`) : null,
-      ']'),
-    ]),
+    ...window.flatMap(({ item }, i) => {
+      const tabBg = item.active ? TAB_SELECTED_BG : undefined;
+      return [
+        i > 0 ? h(Text, { key: `gap-${i}`, color: t.border }, ' ') : null,
+        h(Text, {
+          key: `tab-${i}`,
+          backgroundColor: tabBg,
+          color: item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text,
+          bold: item.active || item.pending,
+          underline: item.pending,
+          dimColor: item.asleep,
+          wrap: 'truncate-end',
+        },
+        `[${item.name}`,
+        item.glyph ? h(Text, { color: item.color, backgroundColor: tabBg }, ` ${item.glyph}`) : null,
+        ']')
+      ];
+    }),
     hasRight ? h(Text, { key: 'scroll-right', color: t.border }, ' ›') : null));
 }
 
@@ -1177,8 +1198,8 @@ function StageRoomRow({ view, cursor, t, columns, registerClickArea }) {
     } : null);
   }, [registerClickArea, rowMetrics.left, rowMetrics.top, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured]);
 
-  return h(Box, { width, flexShrink: 0, flexDirection: 'column', alignItems: 'flex-end' },
-    h(Box, { key: 'stage-row', ref: rowRef, alignSelf: 'flex-end' },
+  return h(Box, { ref: rowRef, width, flexShrink: 0, flexDirection: 'column', alignItems: 'flex-end' },
+    h(Box, { key: 'stage-row', alignSelf: 'flex-end' },
       h(Text, {
         color: active ? t.text : pending ? (t.primary || '#FFD700') : t.muted,
         bold: active || pending,
@@ -1296,13 +1317,6 @@ function cleanInlineDiff(raw) {
 const DIFF_FILE_RE = /^a\/(.+?) → b\/(.+)$/m;
 
 // Display paths resolve cwd-relative first, then home-relative, then absolute.
-function mentionsMember(name, text) {
-  const short = String(name).toLowerCase().split(' · ')[0].trim();
-  if (!short) return false;
-  const escaped = short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:^|[^A-Za-z0-9_])@${escaped}\\b`, 'i').test(String(text || ''));
-}
-
 export function mentionSegments(text) {
   const value = String(text || '');
   const re = /@(?!everyone\b|all\b)[A-Za-z][\w-]*/g;
@@ -1457,7 +1471,17 @@ export function formatBubbleStamp(at) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick }) {
+export function sortBubblesByAt(items) {
+  return (Array.isArray(items) ? items.slice() : [])
+    .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+}
+
+export const collapsedPreview = (text, width) => {
+  const clean = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  return fitText(clean || '(empty)', Math.max(4, width));
+};
+
+export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick, expanded = true, onToggle = null, registerClickArea = null }) {
   const user = b.speaker === 'You';
   const machine = b.machine === true;
   const parts = Array.isArray(b.parts) && b.parts.length
@@ -1469,6 +1493,25 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
   const bubbleText = displayText == null ? (b.text || '') : displayText;
   const ambient = isAmbientMachine(b);
   const stamp = formatBubbleStamp(b.at);
+
+  const clickRef = React.useRef(null);
+  const clickMetrics = useBoxMetrics(clickRef);
+  const clickable = !machine && b.done === true && typeof onToggle === 'function';
+  const clickKey = `bubble:${b.id}`;
+  React.useEffect(() => {
+    if (!clickable || !registerClickArea) return;
+    registerClickArea(clickKey, clickMetrics.hasMeasured ? {
+      kind: 'bubble',
+      left: clickMetrics.left,
+      top: clickMetrics.top,
+      width: clickMetrics.width,
+      height: Math.max(1, clickMetrics.height),
+      id: b.id,
+      onToggle: () => onToggle(b.id),
+    } : null);
+    return () => registerClickArea(clickKey, null);
+  }, [clickable, registerClickArea, clickKey, clickMetrics.left, clickMetrics.top,
+      clickMetrics.width, clickMetrics.height, clickMetrics.hasMeasured, b.id, onToggle]);
 
   // System chatter gets its own full-width centred row: no bubble frame, no
   // speaker label. Anything a profile actually says or does keeps a bubble.
@@ -1493,12 +1536,30 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
 
   const align = bubbleAlignment(b);
 
+  if (!expanded && clickable) {
+    const speaker = user ? 'You' : String(b.speaker || '');
+    const raw = bubbleText || partsText(parts);
+    const prefix = `▸ ${stamp || '--'}${speaker ? `  ${speaker}` : ''}`;
+    const preview = collapsedPreview(raw, bodyWidth - stringWidth(prefix) - 2);
+    return h(Box, {
+      ref: clickRef,
+      width: bodyWidth,
+      flexShrink: 0,
+      marginTop: 1,
+    },
+      h(Text, { wrap: 'truncate-end' },
+        h(Text, { color: t.muted, dimColor: true }, prefix),
+        h(Text, { color: t.muted, dimColor: true }, `  ${preview}`)));
+  }
+
   const borderColor = user ? t.accent : (b.borderColor || t.border);
   const edgeColor = machine ? 'gray' : borderColor;
   const topRule = `┏${'━'.repeat(Math.max(0, bubbleWidth - 2))}┓`;
   const bottomRule = `┗${'━'.repeat(Math.max(0, bubbleWidth - 2))}┛`;
+  const toggleMarker = clickable ? (expanded ? '▾ ' : '▸ ') : '';
 
   return h(Box, {
+    ref: clickRef,
     width: bodyWidth,
     flexShrink: 0,
     justifyContent: align,
@@ -1513,11 +1574,11 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
       h(Box, { flexDirection: 'column', paddingX: 1 },
         user
           ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
-            `You${stamp ? ` · ${stamp}` : ''}`)
+            `${toggleMarker}You${stamp ? ` · ${stamp}` : ''}`)
           : machine
             ? (stamp ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, stamp) : null)
             : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
-              `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`),
+              `${toggleMarker}${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`),
         b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
         parts.map((part, i) => {
           if (part.kind === 'reasoning') {
@@ -2731,6 +2792,16 @@ function Stage() {
   const [skillCatalog, setSkillCatalog] = React.useState([]);
   const [skillCatalogState, setSkillCatalogState] = React.useState('idle');
   const [skillCatalogError, setSkillCatalogError] = React.useState('');
+  const [expandedBubbles, setExpandedBubbles] = React.useState(() => new Set());
+  const toggleBubble = React.useCallback((id) => {
+    if (!id) return;
+    setExpandedBubbles((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
   const [scrollUp, setScrollUp] = React.useState(0);
   const contentRef = React.useRef(null);
   const viewportRef = React.useRef(null);
@@ -3038,6 +3109,10 @@ function Stage() {
       if (!area) continue;
       if (column < area.left || column >= area.left + area.width) continue;
       if (row < area.top || row >= area.top + area.height) continue;
+      if (area.kind === 'bubble') {
+        area.onToggle?.();
+        return;
+      }
       if (area.kind === 'tabs') {
         const local = column - area.left;
         const hit = (area.segments || []).find((seg) => local >= seg.start && local < seg.end);
@@ -3344,7 +3419,8 @@ function Stage() {
     return texts.length ? texts[texts.length - 1].text : b.text;
   };
 
-  const completedAll = lens.filter((b) => b.done && (b.text || hasToolPart(b) || hasDiffPart(b)));
+  const completedAll = sortBubblesByAt(
+    lens.filter((b) => b.done && (b.text || hasToolPart(b) || hasDiffPart(b))));
   const active = lens.filter((b) => !b.done);
 
   // Fixed chrome: one version row, one scroll-hint row, the status board,
@@ -3368,7 +3444,7 @@ function Stage() {
   const activePerBubble = active.length
     ? Math.max(1, Math.min(8, Math.floor(viewportHeight / active.length) - 4))
     : 0;
-  const bubbleProps = (b, displayText, tick) => ({
+  const bubbleProps = (b, displayText, tick, expanded = true) => ({
     key: b.id,
     b,
     displayText,
@@ -3378,9 +3454,12 @@ function Stage() {
     bots,
     cwd: (room.runtimes[b.speaker] && room.runtimes[b.speaker].cwd) || '',
     tick,
+    expanded,
+    onToggle: toggleBubble,
+    registerClickArea,
   });
   const streaming = active.map((b) =>
-    h(MemoBubble, bubbleProps(b, fitTail(bubbleTail(b), activePerBubble, bubbleWidth), room.tick)));
+    h(MemoBubble, bubbleProps(b, fitTail(bubbleTail(b), activePerBubble, bubbleWidth), room.tick, true)));
   const measuredContentHeight = contentMetrics.height || 0;
   const measuredViewportHeight = viewportMetrics.clientHeight || viewportHeight;
   const contentViewportHeight = viewportHeight;
@@ -3394,7 +3473,15 @@ function Stage() {
   // the whole rendered tree on every frame, so an unwindowed 265-bubble room
   // was re-laid out on each animated tick no matter where the viewport sat.
   const transcriptBudget = viewportHeight + Math.max(40, scrollLine) + 12;
-  const completed = tailWindow(completedAll, Math.min(transcriptBudget, viewportHeight * 8), bubbleWidth);
+  const completed = tailWindow(
+    completedAll,
+    Math.min(transcriptBudget, viewportHeight * 8),
+    bubbleWidth,
+    (b) => displayBubble(b, view),
+    (b) => {
+      const shown = displayBubble(b, view);
+      return !shown.machine && !expandedBubbles.has(b.id);
+    });
 
   const statusBar = h(Box, { marginTop: 0, height: maxStatusRows, flexDirection: 'column', width: Math.max(20, columns - 2), flexShrink: 0 },
     ...statusRows.map((row) => {
@@ -3443,7 +3530,7 @@ function Stage() {
       },
         h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0 },
           h(StageBanner, { columns, t }),
-          ...completed.map((b) => h(MemoBubble, bubbleProps(displayBubble(b, view), null, 0))),
+          ...completed.map((b) => h(MemoBubble, bubbleProps(displayBubble(b, view), null, 0, expandedBubbles.has(b.id)))),
           ...streaming))),
     approval ? h(ApprovalCard, {
       approval,

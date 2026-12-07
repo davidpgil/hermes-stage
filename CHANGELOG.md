@@ -4,6 +4,27 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.76.0] - 2026-12-07
+
+### Added
+
+- Completed transcript bubbles default to collapsed rows showing a local timestamp,
+  speaker and preview. Clicking a row toggles the bubble open or closed; expanded
+  bubbles show the full frame and a collapse marker. The visible transcript is
+  ordered by bubble timestamp so scrolling follows message time. Collapsed rows are
+  budgeted at two rows; a peer-summary machine row is budgeted as ambient.
+- The active profile tab paints a background one shade brighter than the tab row.
+- The `STAGE` room row is clickable across its full row width.
+
+### Changed
+
+- Profile lenses now show only user messages aimed at that profile and that
+  profile's own replies. Messages between other profiles are excluded.
+- A member reply that relays to peers still pulls them into the next round, but its
+  own profile lens renders a dim `💭 messaged <peers>` thought summary instead of
+  the relay body. `STAGE` keeps the full relayed message.
+- Removed the obsolete `HERMES_STAGE_PEER_BODIES` body-hiding path.
+
 ## [0.75.0] - 2026-12-07
 
 ### Added

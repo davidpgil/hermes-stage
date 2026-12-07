@@ -3,9 +3,8 @@
 Hermes Stage is a terminal-based, multi-profile bot room for Hermes Agent. Running
 `hermes stage` opens one shared transcript in a **plugin-owned hosted room**: the
 `STAGE` view shows the full room, while each profile tab is a lens over the same
-conversation. A profile lens shows user messages aimed at that profile, that
-profile's replies, and peer messages that cite it; a bare `STAGE` message stays in
-`STAGE`.
+conversation. A profile lens shows only user messages aimed at that profile and
+that profile's own replies; a bare `STAGE` message stays in `STAGE`.
 
 The room is owned by the plugin. It does not use the gateway's `groups.*` room,
 so the gateway's six-member roster cap does not apply, and there is no sharding.
@@ -15,19 +14,23 @@ with `prompt.submit {profile}`, and reads replies with `session.resume {profile}
 The room log, rounds, budget, presence, and approvals live in the plugin.
 
 Messages are public room messages. Address one profile with `@name`; there is no
-broadcast address. A member reply that names another member is shown in a profile
-lens with a gray `<sender> → <recipient>` marker; the body stays visible by default,
-and `HERMES_STAGE_PEER_BODIES=0` hides it. `STAGE` always keeps the full body. The
-marker is left-aligned and renders without an empty speaker header when hidden. The
-room log still stores the reply body.
+broadcast address. When a member reply relays to peers, its profile lens shows a
+dim `💭 messaged <peers>` thought summary instead of the peer body. `STAGE` always
+keeps the full relayed message. Profile lenses do not show messages between other
+profiles.
 
 ## What it gives you
 
 - One plugin-owned room for any roster size instead of one session per profile.
-- Profile tabs that act as display lenses over the same transcript.
+- Profile tabs that act as display lenses over the same transcript; the selected
+  tab is highlighted one shade brighter than the tab-row background.
 - Member sessions created per profile on demand, titled `Group: <room>`, hidden
   from the session picker.
 - Local transcript persistence across Stage restarts.
+- Collapsible transcript rows: completed bubbles default to a one-line timestamp
+  and preview, click a row to expand or collapse it, and the visible transcript is
+  ordered by bubble timestamp. Collapsed rows are budgeted at two rows so the
+  viewport stays filled. The `STAGE` room row is clickable.
 - Approvals surfaced as in-room cards and answered with `approval.respond`; the
   card is vertically centered in the terminal.
 - Profile-scoped `/` skill menu: each profile tab lists that profile's skills and
@@ -106,13 +109,17 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **Tab / Shift+Tab** cycles profile lenses and activates them.
 - **Up/Down/Left/Right** move the tab cursor without changing the active lens or
   clearing unread. **Enter** on an empty composer opens the highlighted tab.
-- **Click** a profile tab, or the `STAGE` row, to activate it.
+- **Click** a profile tab, or the `STAGE` row, to activate it. Clicking a completed
+  transcript row expands or collapses that bubble; the row shows its timestamp,
+  speaker and a preview while collapsed.
 - **Esc** returns to the `STAGE` room.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
-- **PgUp / PgDn** and the mouse wheel scroll the transcript.
+- **PgUp / PgDn** and the mouse wheel scroll the transcript. The visible
+  transcript is ordered by each bubble's stored timestamp.
 - **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
-- **Mouse clicks** activate profile tabs, the `STAGE` row, and approval choices.
+- **Mouse clicks** activate profile tabs, the `STAGE` row, completed transcript rows,
+  and approval choices.
   Terminal mouse tracking is on so clicks work; native terminal drag selection is
   not available. App-level text selection and copy are a future feature, not yet
   implemented.
@@ -129,7 +136,8 @@ spacer below keeps the bottom chrome in place. A green `!` on a tab means that
 member has a pending approval.
 
 Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
-and peer markers also carry the stamp. The status board and active tab show a
+also carry the stamp. A collapsed row shows its timestamp next to the speaker and
+preview. The status board and active tab show a
 solid yellow orb while a member is busy. A queued profile uses the animated
 spinner in green; a connecting profile uses a blinking yellow orb.
 Streaming bubbles keep their animated dots.
@@ -191,7 +199,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.75.0**
+Current release: **0.76.0**
 
 ## License
 

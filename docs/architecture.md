@@ -22,21 +22,22 @@ not capped at six and no sharding is needed.
 - **Shared transcript** — the plugin notifies Stage on every appended event; the UI
   applies it immediately and keeps a slow 15 s poll as a backstop.
 - **Profile lenses** — tabs render a filtered view of the same plugin room log:
-  user messages aimed at the profile, that profile's replies, and peer messages that
-  cite it. A bare `STAGE` message remains in `STAGE`. The tab row is projected at
-  render time into last-speech order (the most recent speaker is leftmost) while the
-  frozen room roster order is unchanged.
+  user messages aimed at the profile and that profile's own replies. Messages
+  between other profiles are excluded. A bare `STAGE` message remains in `STAGE`.
+  The tab row is projected at render time into last-speech order (the most recent
+  speaker is leftmost) while the frozen room roster order is unchanged. The active
+  tab paints a background one shade brighter than the tab row.
 - **Discussion policy** — the plugin schedules responders (a named mention, or all
   members for a bare `STAGE` message), runs up to three rounds, and uses
   `max(10, members × 3)` messages per discussion.
 - **Status board** — fed by the driver's `member_activity`: running, waiting for
   approval, and the member's model.
 - **Peer sends** — `message.member` carries `peer_targets` / `peer_names` for a reply
-  that cites other members. The UI renders that reply with a gray indicator marker in
-  a profile lens and keeps the body by default; `HERMES_STAGE_PEER_BODIES=0` hides
-  the body, and `STAGE` always shows it. The name resolver trims trailing `:`/`.` so
-  a mid-sentence mention routes. The marker is a render-time projection
-  (`displayBubble`); the room log still stores the reply body.
+  that cites other members. That reply still pulls the peers into the next round, but
+  its own profile lens renders a dim `💭 messaged <peers>` thought summary instead of
+  the relay body; `STAGE` keeps the full relayed message. The name resolver trims
+  trailing `:`/`.` so a mid-sentence mention routes. The summary is a render-time
+  projection (`displayBubble`); the room log still stores the reply body.
 - **Approvals** — each member poll reads `session.resume`, whose `prompts` table
   carries `prompt_id` and `execution_generation`; the card answers with the
   canonical `approval.respond` key set (`session_id`, `execution_generation`,
@@ -89,15 +90,17 @@ non-default row must not inherit that icon (it would show as a stray leading
 glyph before the name).
 
 Bubbles are directional: the user's own bubbles and a peer-initiating bot bubble sit
-left; ordinary bot replies sit right; peer markers stay left; ambient machine
-notices render as a full-width centred row with no frame or speaker label. Bot
-and user headers carry a local `YYYY-MM-DD HH:MM` timestamp derived from the
-bubble's stored `at` epoch; ambient machine rows and peer markers also carry the stamp.
+left; ordinary bot replies sit right; ambient machine notices render as a full-width
+centred row with no frame or speaker label. Completed bubbles are collapsed by
+default into one timestamped row; clicking a row expands or collapses it. The
+visible transcript is ordered by bubble `at` epoch. Expanded headers carry the local
+`YYYY-MM-DD HH:MM` stamp; ambient machine rows carry it on their tag line. The
+`STAGE` room row is clickable.
 
-Terminal mouse tracking is always on so profile tabs, the `STAGE` row and
-approval choices are clickable. Native terminal drag selection is therefore not
-available. App-level text selection and copy are a future feature, not yet
-implemented; there is no runtime toggle.
+Terminal mouse tracking is always on so profile tabs, the `STAGE` row, completed
+transcript rows and approval choices are clickable. Native terminal drag selection
+is therefore not available. App-level text selection and copy are a future feature,
+not yet implemented; there is no runtime toggle.
 
 ## Performance
 
@@ -112,7 +115,9 @@ implemented; there is no runtime toggle.
 - The dead legacy `useRoom` implementation (about 1,500 lines) was removed; the
   hosted room is the only active path.
 - The transcript is windowed to the visible tail (viewport plus scroll offset,
-  capped at eight screens).
+  capped at eight screens). A collapsed bubble costs two rows in that budget, so
+  the collapse state does not leave a gap at the top of the viewport. A peer-summary
+  machine row is budgeted as an ambient row instead.
 - The animation tick runs on a 1 s interval. Streamed turn frames
   (`reasoning.delta`, `message.delta`, `tool.*`) are pushed event-driven as they
   arrive, not on the tick.

@@ -36,16 +36,13 @@ HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
 
 - The default profile is always included and placed first.
 - `HERMES_STAGE_PROFILES=all` selects the full roster.
-- `HERMES_STAGE_PEER_BODIES=0` hides a peer-addressed member reply's body in a
-  profile lens; the default keeps the body alongside the gray `<sender> → <recipient>`
-  marker.
-  `STAGE` always shows the body.
 - Without the variable, every profile in `profiles.list` is included.
 
 ## Terminal mouse mode
 
-Terminal mouse tracking is always on so profile tabs, the `STAGE` row and
-approval choices are clickable. Native terminal drag selection is therefore not
+Terminal mouse tracking is always on so profile tabs, the `STAGE` row, completed
+transcript rows and approval choices are clickable. Native terminal drag selection
+is therefore not
 available. App-level text selection and copy are planned but not implemented.
 
 ## Profile skins

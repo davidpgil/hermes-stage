@@ -7,26 +7,31 @@ are display lenses over the same transcript, not separate private chats.
 
 - `STAGE` shows the unfiltered room.
 - Each profile tab filters the same room log to that profile's lens: user messages
-  aimed at that profile, that profile's replies, and peer messages that cite it. A
-  bare `STAGE` message stays in `STAGE` and is not duplicated into profile tabs.
+  aimed at that profile and that profile's own replies. Messages between other
+  profiles are not shown. A bare `STAGE` message stays in `STAGE` and is not
+  duplicated into profile tabs.
 - Profile tabs reorder at render time: the member that spoke most recently is
   leftmost. Members that have not spoken keep their frozen roster order behind the
   spoken ones; the room roster itself is never reordered.
+- The selected profile tab is highlighted with a background one shade brighter than
+  the tab row. The `STAGE` row is clickable as well as selectable by keyboard.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.
 - A bot reply containing `@name` is public and can pull that member into the next
   discussion round.
-- **Peer-send indicator** — when a member reply addresses another member, a profile
-  lens shows a gray `<sender> → <recipient>` marker and keeps the reply body by
-  default; `HERMES_STAGE_PEER_BODIES=0` hides the body. `STAGE` always keeps the body.
-  A handle glued to punctuation (`@name:`, `@name.`) resolves normally.
+- **Peer relay display** — when a member reply addresses another member, its own
+  profile lens shows a dim `💭 messaged <peers>` thought summary instead of the
+  relay body. `STAGE` always keeps the full relayed message. A handle glued to
+  punctuation (`@name:`, `@name.`) resolves normally.
 - Member turns run through `session.create {profile}` / `prompt.submit {profile}`
   and are read with `session.resume {profile}`; the sessions are hidden from the
   session picker.
 - Relaunching Stage restores the locally persisted transcript.
 - Bubble headers show a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
-  with a tag append the same stamp to the tag.
+  with a tag append the same stamp to the tag. Completed bubbles default to a
+  collapsed row with the timestamp, speaker and a preview; click the row to expand
+  or collapse it. The visible transcript is ordered by bubble timestamp.
 
 The plugin owns the round and message budget: three rounds and
 `max(10, members × 3)` messages per discussion. The gateway's six-member roster cap
@@ -41,13 +46,15 @@ does not apply, and no sharding is used.
   unread state stay put until you press Enter.
 - **Click** a profile tab, or the `STAGE` row, to activate it. When the profile
   tab row overflows, click the `‹` / `›` arrows to scroll the row one profile at
-  a time without changing the active lens.
+  a time without changing the active lens. Clicking a completed transcript row
+  expands or collapses that bubble.
 - **Esc** returns to `STAGE`.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
-- **PgUp / PgDn** and the mouse wheel scroll the transcript.
+- **PgUp / PgDn** and the mouse wheel scroll the transcript in timestamp order.
 - **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
-- **Mouse clicks** activate profile tabs and approval choices.
+- **Mouse clicks** activate profile tabs, the `STAGE` row, completed transcript rows
+  and approval choices.
 - **Text selection:** native drag selection is not available while mouse tracking
   is on; app-level selection and copy are planned but not implemented.
 - **`/`** opens the active profile tab's skill library. Select a skill row to
@@ -73,10 +80,10 @@ Stage normalizes display-name mentions to profile handles before sending, so a t
 name such as `Scout · Navigator` can be addressed as `@Scout` and arrives at the room as
 `@scout`.
 
-Bot bubbles that initiate a peer exchange are left-aligned; ordinary bot replies are
-right-aligned; peer markers stay left-aligned and render without an empty speaker
-header. Ambient machine notices render as full-width centered rows with no speaker
-label.
+Bot bubbles that initiate a peer exchange are left-aligned in `STAGE`; ordinary bot
+replies are right-aligned. A peer relay's thought summary is a dim centred machine
+row; ambient machine notices also render as full-width centered rows with no
+speaker label.
 
 ## Member sessions and context
 
