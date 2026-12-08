@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.79.0] - 2026-12-08
+
+### Removed
+
+- Transcript bubble collapsing is gone. Completed bubbles always render their full
+  frame, with no `▾` / `▸` toggle marker and no clickable bubble hit area. Clicking
+  a completed row no longer collapses or re-expands it. The collapsed preview row,
+  the collapsed line budget, the `collapsedBubbles` state and the bubble click
+  registration were removed.
+
 ## [0.78.0] - 2026-12-07
 
 ### Changed

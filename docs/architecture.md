@@ -104,15 +104,14 @@ glyph before the name).
 
 Bubbles are directional: the user's own bubbles and a peer-initiating bot bubble sit
 left; ordinary bot replies sit right; ambient machine notices render as a full-width
-centred row with no frame or speaker label. Completed bubbles render expanded by
-default; clicking a row collapses it into one timestamped row and clicking again
-expands it. The
-visible transcript is ordered by bubble `at` epoch. Expanded headers carry the local
+centred row with no frame or speaker label. Completed bubbles always render their
+full frame; there is no collapse/expand toggle. The
+visible transcript is ordered by bubble `at` epoch. Bubble headers carry the local
 `YYYY-MM-DD HH:MM` stamp; ambient machine rows carry it on their tag line. The
 `STAGE` room row is clickable.
 
-Terminal mouse tracking is always on so profile tabs, the `STAGE` row, completed
-transcript rows and approval choices are clickable. Native terminal drag selection
+Terminal mouse tracking is always on so profile tabs, the `STAGE` row and approval
+choices are clickable. Native terminal drag selection
 is therefore not available. App-level text selection and copy are a future feature,
 not yet implemented; there is no runtime toggle.
 
@@ -129,9 +128,8 @@ not yet implemented; there is no runtime toggle.
 - The dead legacy `useRoom` implementation (about 1,500 lines) was removed; the
   hosted room is the only active path.
 - The transcript is windowed to the visible tail (viewport plus scroll offset,
-  capped at eight screens). A collapsed bubble costs two rows in that budget, so
-  the collapse state does not leave a gap at the top of the viewport. A peer-summary
-  machine row is budgeted as an ambient row instead.
+  capped at eight screens). A peer-summary machine row is budgeted as an ambient
+  row instead.
 - The animation tick runs on a 1 s interval. Streamed turn frames
   (`reasoning.delta`, `message.delta`, `tool.*`) are pushed event-driven as they
   arrive, not on the tick.

@@ -110,7 +110,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.78.0';
+const STAGE_VERSION = '0.79.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -878,8 +878,7 @@ export function machineRowLines(text, width) {
  * gap at the top of the transcript viewport. Used to window the transcript
  * instead of laying out every stored bubble on every frame.
  */
-export function bubbleLineBudget(b, bubbleWidth, displayText = null, collapsed = false) {
-  if (collapsed) return 2; // marginTop + one collapsed row
+export function bubbleLineBudget(b, bubbleWidth, displayText = null) {
   if (isAmbientMachine(b)) {
     const text = displayText == null ? (b.text || '') : displayText;
     return machineRowLines(text, Math.max(8, bubbleWidth)).length + 1;
@@ -907,13 +906,13 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null, collapsed =
 }
 
 /** Tail slice of bubbles that fits a line budget, oldest first. */
-export function tailWindow(items, lineBudget, bubbleWidth, getDisplay = () => null, isCollapsed = () => false) {
+export function tailWindow(items, lineBudget, bubbleWidth, getDisplay = () => null) {
   const out = [];
   let used = 0;
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i];
     out.push(item);
-    used += bubbleLineBudget(item, bubbleWidth, getDisplay(item), isCollapsed(item));
+    used += bubbleLineBudget(item, bubbleWidth, getDisplay(item));
     if (used >= lineBudget) break;
   }
   return out.reverse();
@@ -1476,22 +1475,7 @@ export function sortBubblesByAt(items) {
     .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
 }
 
-export const collapsedPreview = (text, width) => {
-  const clean = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
-  return fitText(clean || '(empty)', Math.max(4, width));
-};
-
-/**
- * A completed bubble is collapsed only when the user explicitly collapsed it.
- * Machine rows never collapse; they render as ambient rows.
- */
-export function isCollapsedBubble(b, view, collapsedBubbles) {
-  if (!b || !collapsedBubbles || !collapsedBubbles.has(b.id)) return false;
-  const shown = displayBubble(b, view);
-  return shown.machine !== true;
-}
-
-export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick, expanded = true, onToggle = null, registerClickArea = null }) {
+export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick }) {
   const user = b.speaker === 'You';
   const machine = b.machine === true;
   const parts = Array.isArray(b.parts) && b.parts.length
@@ -1503,25 +1487,6 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
   const bubbleText = displayText == null ? (b.text || '') : displayText;
   const ambient = isAmbientMachine(b);
   const stamp = formatBubbleStamp(b.at);
-
-  const clickRef = React.useRef(null);
-  const clickMetrics = useBoxMetrics(clickRef);
-  const clickable = !machine && b.done === true && typeof onToggle === 'function';
-  const clickKey = `bubble:${b.id}`;
-  React.useEffect(() => {
-    if (!clickable || !registerClickArea) return;
-    registerClickArea(clickKey, clickMetrics.hasMeasured ? {
-      kind: 'bubble',
-      left: clickMetrics.left,
-      top: clickMetrics.top,
-      width: clickMetrics.width,
-      height: Math.max(1, clickMetrics.height),
-      id: b.id,
-      onToggle: () => onToggle(b.id),
-    } : null);
-    return () => registerClickArea(clickKey, null);
-  }, [clickable, registerClickArea, clickKey, clickMetrics.left, clickMetrics.top,
-      clickMetrics.width, clickMetrics.height, clickMetrics.hasMeasured, b.id, onToggle]);
 
   // System chatter gets its own full-width centred row: no bubble frame, no
   // speaker label. Anything a profile actually says or does keeps a bubble.
@@ -1546,30 +1511,12 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
 
   const align = bubbleAlignment(b);
 
-  if (!expanded && clickable) {
-    const speaker = user ? 'You' : String(b.speaker || '');
-    const raw = bubbleText || partsText(parts);
-    const prefix = `▸ ${stamp || '--'}${speaker ? `  ${speaker}` : ''}`;
-    const preview = collapsedPreview(raw, bodyWidth - stringWidth(prefix) - 2);
-    return h(Box, {
-      ref: clickRef,
-      width: bodyWidth,
-      flexShrink: 0,
-      marginTop: 1,
-    },
-      h(Text, { wrap: 'truncate-end' },
-        h(Text, { color: t.muted, dimColor: true }, prefix),
-        h(Text, { color: t.muted, dimColor: true }, `  ${preview}`)));
-  }
-
   const borderColor = user ? t.accent : (b.borderColor || t.border);
   const edgeColor = machine ? 'gray' : borderColor;
   const topRule = `┏${'━'.repeat(Math.max(0, bubbleWidth - 2))}┓`;
   const bottomRule = `┗${'━'.repeat(Math.max(0, bubbleWidth - 2))}┛`;
-  const toggleMarker = clickable ? (expanded ? '▾ ' : '▸ ') : '';
 
   return h(Box, {
-    ref: clickRef,
     width: bodyWidth,
     flexShrink: 0,
     justifyContent: align,
@@ -1584,11 +1531,11 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
       h(Box, { flexDirection: 'column', paddingX: 1 },
         user
           ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
-            `${toggleMarker}You${stamp ? ` · ${stamp}` : ''}`)
+            `You${stamp ? ` · ${stamp}` : ''}`)
           : machine
             ? (stamp ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, stamp) : null)
             : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
-              `${toggleMarker}${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`),
+              `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`),
         b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
         parts.map((part, i) => {
           if (part.kind === 'reasoning') {
@@ -2875,18 +2822,6 @@ function Stage() {
   const [skillCatalog, setSkillCatalog] = React.useState([]);
   const [skillCatalogState, setSkillCatalogState] = React.useState('idle');
   const [skillCatalogError, setSkillCatalogError] = React.useState('');
-  // Completed bubbles render expanded by default. Only ids the user has
-  // explicitly collapsed are tracked; clicking a bubble toggles that state.
-  const [collapsedBubbles, setCollapsedBubbles] = React.useState(() => new Set());
-  const toggleBubble = React.useCallback((id) => {
-    if (!id) return;
-    setCollapsedBubbles((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
   const [scrollUp, setScrollUp] = React.useState(0);
   const contentRef = React.useRef(null);
   const viewportRef = React.useRef(null);
@@ -3209,10 +3144,6 @@ function Stage() {
       if (!area) continue;
       if (column < area.left || column >= area.left + area.width) continue;
       if (row < area.top || row >= area.top + area.height) continue;
-      if (area.kind === 'bubble') {
-        area.onToggle?.();
-        return;
-      }
       if (area.kind === 'tabs') {
         const local = column - area.left;
         const hit = (area.segments || []).find((seg) => local >= seg.start && local < seg.end);
@@ -3558,7 +3489,7 @@ function Stage() {
   const activePerBubble = active.length
     ? Math.max(1, Math.min(8, Math.floor(viewportHeight / active.length) - 4))
     : 0;
-  const bubbleProps = (b, displayText, tick, expanded = true) => ({
+  const bubbleProps = (b, displayText, tick) => ({
     key: b.id,
     b,
     displayText,
@@ -3568,12 +3499,9 @@ function Stage() {
     bots,
     cwd: (room.runtimes[b.speaker] && room.runtimes[b.speaker].cwd) || '',
     tick,
-    expanded,
-    onToggle: toggleBubble,
-    registerClickArea,
   });
   const streaming = active.map((b) =>
-    h(MemoBubble, bubbleProps(b, fitTail(bubbleTail(b), activePerBubble, bubbleWidth), room.tick, true)));
+    h(MemoBubble, bubbleProps(b, fitTail(bubbleTail(b), activePerBubble, bubbleWidth), room.tick)));
   const measuredContentHeight = contentMetrics.height || 0;
   const measuredViewportHeight = viewportMetrics.clientHeight || viewportHeight;
   const contentViewportHeight = viewportHeight;
@@ -3591,8 +3519,7 @@ function Stage() {
     completedAll,
     Math.min(transcriptBudget, viewportHeight * 8),
     bubbleWidth,
-    (b) => displayBubble(b, view),
-    (b) => isCollapsedBubble(b, view, collapsedBubbles));
+    (b) => displayBubble(b, view));
 
   const statusBar = h(Box, { marginTop: 0, height: maxStatusRows, flexDirection: 'column', width: Math.max(20, columns - 2), flexShrink: 0 },
     ...statusRows.map((row) => {
@@ -3641,7 +3568,7 @@ function Stage() {
       },
         h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0 },
           h(StageBanner, { columns, t }),
-          ...completed.map((b) => h(MemoBubble, bubbleProps(displayBubble(b, view), null, 0, !isCollapsedBubble(b, view, collapsedBubbles)))),
+          ...completed.map((b) => h(MemoBubble, bubbleProps(displayBubble(b, view), null, 0))),
           ...streaming))),
     approval ? h(ApprovalCard, {
       approval,
