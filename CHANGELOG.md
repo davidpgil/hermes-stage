@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.78.0] - 2026-12-07
+
+### Changed
+
+- Completed transcript bubbles render expanded by default. This reverses the
+  v0.76.0 default-collapsed behavior; clicking a completed bubble still collapses
+  it to its timestamped one-line preview, and clicking again expands the full
+  frame.
+
 ## [0.77.0] - 2026-12-07
 
 ### Added

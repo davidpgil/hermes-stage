@@ -104,8 +104,9 @@ glyph before the name).
 
 Bubbles are directional: the user's own bubbles and a peer-initiating bot bubble sit
 left; ordinary bot replies sit right; ambient machine notices render as a full-width
-centred row with no frame or speaker label. Completed bubbles are collapsed by
-default into one timestamped row; clicking a row expands or collapses it. The
+centred row with no frame or speaker label. Completed bubbles render expanded by
+default; clicking a row collapses it into one timestamped row and clicking again
+expands it. The
 visible transcript is ordered by bubble `at` epoch. Expanded headers carry the local
 `YYYY-MM-DD HH:MM` stamp; ambient machine rows carry it on their tag line. The
 `STAGE` room row is clickable.

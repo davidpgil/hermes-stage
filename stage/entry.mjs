@@ -110,7 +110,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.77.0';
+const STAGE_VERSION = '0.78.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -1480,6 +1480,16 @@ export const collapsedPreview = (text, width) => {
   const clean = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
   return fitText(clean || '(empty)', Math.max(4, width));
 };
+
+/**
+ * A completed bubble is collapsed only when the user explicitly collapsed it.
+ * Machine rows never collapse; they render as ambient rows.
+ */
+export function isCollapsedBubble(b, view, collapsedBubbles) {
+  if (!b || !collapsedBubbles || !collapsedBubbles.has(b.id)) return false;
+  const shown = displayBubble(b, view);
+  return shown.machine !== true;
+}
 
 export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick, expanded = true, onToggle = null, registerClickArea = null }) {
   const user = b.speaker === 'You';
@@ -2865,10 +2875,12 @@ function Stage() {
   const [skillCatalog, setSkillCatalog] = React.useState([]);
   const [skillCatalogState, setSkillCatalogState] = React.useState('idle');
   const [skillCatalogError, setSkillCatalogError] = React.useState('');
-  const [expandedBubbles, setExpandedBubbles] = React.useState(() => new Set());
+  // Completed bubbles render expanded by default. Only ids the user has
+  // explicitly collapsed are tracked; clicking a bubble toggles that state.
+  const [collapsedBubbles, setCollapsedBubbles] = React.useState(() => new Set());
   const toggleBubble = React.useCallback((id) => {
     if (!id) return;
-    setExpandedBubbles((prev) => {
+    setCollapsedBubbles((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -3580,10 +3592,7 @@ function Stage() {
     Math.min(transcriptBudget, viewportHeight * 8),
     bubbleWidth,
     (b) => displayBubble(b, view),
-    (b) => {
-      const shown = displayBubble(b, view);
-      return !shown.machine && !expandedBubbles.has(b.id);
-    });
+    (b) => isCollapsedBubble(b, view, collapsedBubbles));
 
   const statusBar = h(Box, { marginTop: 0, height: maxStatusRows, flexDirection: 'column', width: Math.max(20, columns - 2), flexShrink: 0 },
     ...statusRows.map((row) => {
@@ -3632,7 +3641,7 @@ function Stage() {
       },
         h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0 },
           h(StageBanner, { columns, t }),
-          ...completed.map((b) => h(MemoBubble, bubbleProps(displayBubble(b, view), null, 0, expandedBubbles.has(b.id)))),
+          ...completed.map((b) => h(MemoBubble, bubbleProps(displayBubble(b, view), null, 0, !isCollapsedBubble(b, view, collapsedBubbles)))),
           ...streaming))),
     approval ? h(ApprovalCard, {
       approval,

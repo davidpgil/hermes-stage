@@ -27,10 +27,11 @@ profiles.
 - Member sessions created per profile on demand, titled `Group: <room>`, hidden
   from the session picker.
 - Local transcript persistence across Stage restarts.
-- Collapsible transcript rows: completed bubbles default to a one-line timestamp
-  and preview, click a row to expand or collapse it, and the visible transcript is
-  ordered by bubble timestamp. Collapsed rows are budgeted at two rows so the
-  viewport stays filled. The `STAGE` room row is clickable.
+- Expanded transcript by default: completed bubbles show their full frame;
+  clicking a row collapses it to a one-line timestamp and preview, and clicking
+  again expands it. The visible transcript is ordered by bubble timestamp.
+  Collapsed rows are budgeted at two rows so the viewport stays filled. The
+  `STAGE` room row is clickable.
 - Approvals surfaced as in-room cards and answered with `approval.respond`; the
   card is vertically centered in the terminal.
 - Profile-scoped `/` skill menu: each profile tab lists that profile's skills and
@@ -116,8 +117,8 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **Up/Down/Left/Right** move the tab cursor without changing the active lens or
   clearing unread. **Enter** on an empty composer opens the highlighted tab.
 - **Click** a profile tab, or the `STAGE` row, to activate it. Clicking a completed
-  transcript row expands or collapses that bubble; the row shows its timestamp,
-  speaker and a preview while collapsed.
+  transcript row collapses it to a timestamped preview row; clicking it again
+  expands the bubble.
 - **Esc** returns to the `STAGE` room.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
@@ -210,7 +211,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.77.0**
+Current release: **0.78.0**
 
 ## License
 

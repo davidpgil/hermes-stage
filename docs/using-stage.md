@@ -29,9 +29,9 @@ are display lenses over the same transcript, not separate private chats.
   session picker.
 - Relaunching Stage restores the locally persisted transcript.
 - Bubble headers show a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
-  with a tag append the same stamp to the tag. Completed bubbles default to a
-  collapsed row with the timestamp, speaker and a preview; click the row to expand
-  or collapse it. The visible transcript is ordered by bubble timestamp.
+  with a tag append the same stamp to the tag. Completed bubbles render expanded by
+  default; click a row to collapse it to a timestamped preview, and click again to
+  expand it. The visible transcript is ordered by bubble timestamp.
 - A self-improvement review summary arrives from the gateway as a `review.summary`
   frame. Stage renders it as a dim room row; the profile lens carries it when the
   summary belongs to that profile. A `skills.changed` signal refreshes an open
@@ -51,7 +51,7 @@ does not apply, and no sharding is used.
 - **Click** a profile tab, or the `STAGE` row, to activate it. When the profile
   tab row overflows, click the `‹` / `›` arrows to scroll the row one profile at
   a time without changing the active lens. Clicking a completed transcript row
-  expands or collapses that bubble.
+  collapses it to a timestamped preview row; clicking it again expands it.
 - **Esc** returns to `STAGE`.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
