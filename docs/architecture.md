@@ -51,6 +51,11 @@ not capped at six and no sharding is needed.
   the relay body; `STAGE` keeps the full relayed message. The name resolver trims
   trailing `:`/`.` so a mid-sentence mention routes. The summary is a render-time
   projection (`displayBubble`); the room log still stores the reply body.
+- **Bot-to-bot DM feed** — a local `message_agent` delivery records a
+  `process_complete` row in the sender's Bot Chat. The profile feed recognizes the
+  `bots/dm_delivery.py --run-delivery` command, resolves the recipient, and emits a
+  dim ambient `<sender> messages <recipient>` row. The command and private reply
+  are withheld; ordinary background-process notices keep their existing rendering.
 - **Approvals** — each member poll reads `session.resume`, whose `prompts` table
   carries `prompt_id` and `execution_generation`; the card answers with the
   canonical `approval.respond` key set (`session_id`, `execution_generation`,

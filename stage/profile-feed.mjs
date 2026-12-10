@@ -49,6 +49,44 @@ const PUBLIC_FEED_FILTER = `
 
 export const AUTOMATION_KINDS = new Set(['process_complete', 'async_delegation_complete']);
 
+// A local bot-to-bot DM is delivered by Hermes' message_agent runner. The runner
+// records its completion in the sender's Bot Chat as a process_complete row, so
+// Stage otherwise paints the raw "Background Process Finished: …" line. The
+// command is stable enough to recover the recipient without importing core code.
+const DM_DELIVERY_RE = /bots\/dm_delivery\.py\b[^\n]*--run-delivery/;
+
+/** Short Profile Name from a Stage display name ("Profile Name · epithet" -> "Profile Name"). */
+export function shortProfileName(name) {
+  return String(name || '').split(' · ')[0].trim();
+}
+
+/** Recipient profile id for a bot-to-bot DM completion row, or null. */
+export function dmPeerTarget(text) {
+  const raw = String(text || '');
+  if (!DM_DELIVERY_RE.test(raw)) return null;
+  const home = /--profile-home\s+["']?([^"'\s]+)["']?/.exec(raw);
+  if (home) {
+    const parts = home[1].split('/').filter(Boolean);
+    if (parts.length >= 2 && parts[parts.length - 2] === 'profiles') {
+      return parts[parts.length - 1];
+    }
+  }
+  const peer = /\bpeer\s+dm\s+([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)/.exec(raw);
+  if (peer) return peer[2];
+  const outcome = /"outcome"\s*:\s*"@?([A-Za-z0-9][A-Za-z0-9._:-]*)\s+(?:answered|finished)/.exec(raw);
+  if (outcome) return outcome[1];
+  return null;
+}
+
+/** A dim "<sender> messages <recipient>" line for a DM row, or null when the target is unknown. */
+export function peerDmLine(senderName, targetProfile, roster = []) {
+  const sender = shortProfileName(senderName);
+  const targetRow = roster.find((r) => r && r.profile === targetProfile);
+  const target = shortProfileName(targetRow ? targetRow.name : targetProfile);
+  if (!sender || !target || sender === target) return null;
+  return `${sender} messages ${target}`;
+}
+
 /** Classify one feed row: 'speech' | 'cron' | 'automation' | null. */
 export function feedKind(row) {
   if (!row) return null;
@@ -248,7 +286,11 @@ export function startProfileFeed({
             tag = `⚙ cron · ${cronJobNameFromText(rawText) || message.title || 'scheduled'}`;
           } else if (kind === 'automation') {
             // Background-process / delegation completion: ambient machine chatter.
-            text = automationDisplayText(message);
+            // A local bot-to-bot DM is a delivery, not process chatter: show the
+            // peer line and hide the command and the private reply body.
+            const peerTarget = dmPeerTarget(rawText);
+            const peerLine = peerTarget ? peerDmLine(row.name, peerTarget, roster) : null;
+            text = peerLine || automationDisplayText(message);
             machine = true;
           } else {
             if (rawText === '(pass)') text = '';

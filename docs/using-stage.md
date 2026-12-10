@@ -24,6 +24,9 @@ are display lenses over the same transcript, not separate private chats.
   profile lens shows a dim `💭 messaged <peers>` thought summary instead of the
   relay body. `STAGE` always keeps the full relayed message. A handle glued to
   punctuation (`@name:`, `@name.`) resolves normally.
+- **Bot-to-bot DM display** — a local DM delivery is shown as a dim, centred
+  `<sender> messages <recipient>` row, not the raw `Background Process Finished`
+  command. The command and the private reply body are hidden.
 - Member turns run through `session.create {profile}` / `prompt.submit {profile}`
   and are read with `session.resume {profile}`; the sessions are hidden from the
   session picker.

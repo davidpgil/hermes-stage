@@ -19,6 +19,10 @@ dim `💭 messaged <peers>` thought summary instead of the peer body. `STAGE` al
 keeps the full relayed message. Profile lenses do not show messages between other
 profiles.
 
+A local bot-to-bot DM delivery (`message_agent` / `bots/dm_delivery.py`) is shown as
+a dim, centred `<sender> messages <recipient>` row instead of the raw background
+command, and the private reply body is not mirrored into Stage.
+
 ## What it gives you
 
 - One plugin-owned room for any roster size instead of one session per profile.
@@ -44,7 +48,9 @@ profiles.
   wake on focus, mention, a member turn, or a due cron job, then sleep again after
   the cron hold when idle.
 - The profile feed: public Bot Chat speech, cron reports, and background-process /
-  delegation notifications mirrored from each profile's `state.db`.
+  delegation notifications mirrored from each profile's `state.db`. A local
+  bot-to-bot DM is reduced to a dim `<sender> messages <recipient>` line instead
+  of its raw background command.
 - A focused status board for each profile, fed by the plugin driver's member
   activity, with the model and the brain's `cap n/n serial` label from a
   profile-scoped broker using the profile's own scoped credential (no credential enters Stage). Only the primary/default row
@@ -206,7 +212,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.79.0**
+Current release: **0.80.0**
 
 ## License
 

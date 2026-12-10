@@ -4,6 +4,18 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.80.0] - 2026-12-10
+
+### Changed
+
+- Local bot-to-bot DM deliveries are no longer painted as the raw
+  `Background Process Finished: …` row. A `process_complete` row whose command
+  runs `bots/dm_delivery.py --run-delivery` now resolves the recipient from
+  `--profile-home`, `peer dm`, or the delivery outcome, and renders a dim,
+  centred `<sender> messages <recipient>` line. The command and the private DM
+  reply body are hidden; other background-process and delegation notices keep
+  their existing ambient rendering.
+
 ## [0.79.0] - 2026-12-08
 
 ### Removed
