@@ -110,8 +110,9 @@ glyph before the name).
 Bubbles are directional: the user's own bubbles and a peer-initiating bot bubble sit
 left; ordinary bot replies sit right; ambient machine notices render as a full-width
 centred row with no frame or speaker label. Completed bubbles always render their
-full frame; there is no collapse/expand toggle. The
-visible transcript is ordered by bubble `at` epoch. Bubble headers carry the local
+full frame; there is no collapse/expand toggle. Completed and in-progress dialogue
+bubbles share one `at`-epoch order; a streaming reply keeps its turn timestamp
+instead of being pinned below newer completed bubbles. Bubble headers carry the local
 `YYYY-MM-DD HH:MM` stamp; ambient machine rows carry it on their tag line. The
 `STAGE` room row is clickable.
 

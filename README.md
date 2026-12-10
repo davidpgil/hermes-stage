@@ -33,7 +33,9 @@ command, and the private reply body is not mirrored into Stage.
 - Local transcript persistence across Stage restarts.
 - Completed transcript bubbles always show their full frame. There is no
   collapse/expand toggle and no clickable bubble hit area. The visible transcript
-  is ordered by bubble timestamp. The `STAGE` room row is clickable.
+  is ordered by bubble timestamp, and in-progress replies share that same
+  chronological order instead of being pinned below it. The `STAGE` room row is
+  clickable.
 - Approvals surfaced as in-room cards and answered with `approval.respond`; the
   card is vertically centered in the terminal.
 - Profile-scoped `/` skill menu: each profile tab lists that profile's skills and
@@ -126,7 +128,8 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript. The visible
-  transcript is ordered by each bubble's stored timestamp.
+  transcript is ordered by each bubble's stored timestamp; streaming replies are
+  ordered by their turn timestamp, not pinned to the bottom.
 - **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
 - **Mouse clicks** activate profile tabs, the `STAGE` row, and approval choices.
   Terminal mouse tracking is on so clicks work; native terminal drag selection is
@@ -212,7 +215,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.80.0**
+Current release: **0.81.0**
 
 ## License
 

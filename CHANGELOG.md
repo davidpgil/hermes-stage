@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.81.0] - 2026-12-10
+
+### Changed
+
+- The transcript now sorts completed and in-progress dialogue bubbles together by
+  their stored timestamp. A streaming reply is no longer pinned below every
+  completed bubble, so a later user message cannot appear above an earlier
+  in-progress reply. The windowed tail budget uses the same display text that is
+  rendered for both completed and streaming bubbles.
+
 ## [0.80.0] - 2026-12-10
 
 ### Changed

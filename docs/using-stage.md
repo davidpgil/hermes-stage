@@ -33,8 +33,9 @@ are display lenses over the same transcript, not separate private chats.
 - Relaunching Stage restores the locally persisted transcript.
 - Bubble headers show a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
   with a tag append the same stamp to the tag. Completed bubbles always render
-  their full frame; there is no collapse/expand toggle. The visible transcript is
-  ordered by bubble timestamp.
+  their full frame; there is no collapse/expand toggle. Completed and in-progress
+  dialogue bubbles share one timestamp order, so a streaming reply sits at its
+  turn's timestamp rather than below newer completed messages.
 - A self-improvement review summary arrives from the gateway as a `review.summary`
   frame. Stage renders it as a dim room row; the profile lens carries it when the
   summary belongs to that profile. A `skills.changed` signal refreshes an open

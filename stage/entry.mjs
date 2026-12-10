@@ -110,7 +110,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.80.0';
+const STAGE_VERSION = '0.81.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -1473,6 +1473,21 @@ export function formatBubbleStamp(at) {
 export function sortBubblesByAt(items) {
   return (Array.isArray(items) ? items.slice() : [])
     .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+}
+
+/**
+ * Completed dialogue bubbles plus in-progress turns, in one timestamp order.
+ * A streaming reply keeps its turn's timestamp instead of being pinned below
+ * every completed bubble, so a later user message does not appear above an
+ * earlier in-progress reply.
+ */
+export function transcriptOrder(items) {
+  const list = Array.isArray(items) ? items : [];
+  return sortBubblesByAt(list.filter((b) => {
+    if (!b) return false;
+    if (b.done) return Boolean(b.text || hasToolPart(b) || hasDiffPart(b));
+    return true;
+  }));
 }
 
 export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick }) {
@@ -3464,8 +3479,6 @@ function Stage() {
     return texts.length ? texts[texts.length - 1].text : b.text;
   };
 
-  const completedAll = sortBubblesByAt(
-    lens.filter((b) => b.done && (b.text || hasToolPart(b) || hasDiffPart(b))));
   const active = lens.filter((b) => !b.done);
 
   // Fixed chrome: one version row, one scroll-hint row, the status board,
@@ -3489,6 +3502,8 @@ function Stage() {
   const activePerBubble = active.length
     ? Math.max(1, Math.min(8, Math.floor(viewportHeight / active.length) - 4))
     : 0;
+  const streamDisplay = (b) => fitTail(bubbleTail(b), activePerBubble, bubbleWidth);
+  const displayTextFor = (b) => (b.done ? displayBubble(b, view).text : streamDisplay(b));
   const bubbleProps = (b, displayText, tick) => ({
     key: b.id,
     b,
@@ -3500,8 +3515,6 @@ function Stage() {
     cwd: (room.runtimes[b.speaker] && room.runtimes[b.speaker].cwd) || '',
     tick,
   });
-  const streaming = active.map((b) =>
-    h(MemoBubble, bubbleProps(b, fitTail(bubbleTail(b), activePerBubble, bubbleWidth), room.tick)));
   const measuredContentHeight = contentMetrics.height || 0;
   const measuredViewportHeight = viewportMetrics.clientHeight || viewportHeight;
   const contentViewportHeight = viewportHeight;
@@ -3514,12 +3527,20 @@ function Stage() {
   // Render only the tail that can actually be seen. Ink rebuilds and lays out
   // the whole rendered tree on every frame, so an unwindowed 265-bubble room
   // was re-laid out on each animated tick no matter where the viewport sat.
+  // Completed and in-progress bubbles share one timestamp order; a streaming
+  // reply is not pinned below newer completed messages.
   const transcriptBudget = viewportHeight + Math.max(40, scrollLine) + 12;
-  const completed = tailWindow(
-    completedAll,
+  const visible = tailWindow(
+    transcriptOrder(lens),
     Math.min(transcriptBudget, viewportHeight * 8),
     bubbleWidth,
-    (b) => displayBubble(b, view));
+    displayTextFor);
+
+  const transcriptBubbles = visible.map((b) => (
+    b.done
+      ? h(MemoBubble, bubbleProps(displayBubble(b, view), null, 0))
+      : h(MemoBubble, bubbleProps(b, displayTextFor(b), room.tick))
+  ));
 
   const statusBar = h(Box, { marginTop: 0, height: maxStatusRows, flexDirection: 'column', width: Math.max(20, columns - 2), flexShrink: 0 },
     ...statusRows.map((row) => {
@@ -3568,8 +3589,7 @@ function Stage() {
       },
         h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0 },
           h(StageBanner, { columns, t }),
-          ...completed.map((b) => h(MemoBubble, bubbleProps(displayBubble(b, view), null, 0))),
-          ...streaming))),
+          ...transcriptBubbles))),
     approval ? h(ApprovalCard, {
       approval,
       selected: approvalSel,
