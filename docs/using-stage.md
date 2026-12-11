@@ -14,9 +14,10 @@ are display lenses over the same transcript, not separate private chats.
   recently is topmost. Members that have not spoken keep their frozen roster
   order behind the spoken ones; the room roster itself is never reordered.
 - The active profile is a framed button: three rows tall (top border, label,
-  bottom border) with a deterministic `██` avatar block and a status, unread, or
-  approval glyph. The whole button paints `#262626` with a gold border when
-  active. Buttons touch, so the pitch is three rows.
+  bottom border) with a status, unread, or approval glyph at the far left, then a
+  deterministic `██` avatar block, then the profile label. The whole button paints
+  `#262626` with a gold border when active. Buttons touch, so the pitch is three
+  rows; the rail is roughly half its former width.
 - Clicking a rail button activates that profile. The rail scrolls in whole
   buttons with `▲` / `▼` markers when the roster is taller than the frame.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.

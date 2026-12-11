@@ -40,7 +40,9 @@ not capped at six and no sharding is needed.
   `STAGE`. The left rail is projected at render time into last-speech order (the
   most recent speaker is topmost) while the frozen room roster order is unchanged.
   The active button paints its whole three-row frame with `#262626` and a gold
-  border; buttons touch, so the pitch is three rows.
+  border; buttons touch, so the pitch is three rows. The rail is roughly half its
+  former width, the status glyph is at the far left of each button, and the
+  colored avatar follows it.
 - **Discussion policy** — the plugin schedules responders (a named mention, or all
   members for a bare `STAGE` message), runs up to three rounds, and uses
   `max(10, members × 3)` messages per discussion.

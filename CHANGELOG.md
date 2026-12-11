@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.85.0] - 2026-12-11
+
+### Changed
+
+- The profile rail status glyph now sits at the far left of each button, before
+  the colored avatar block. The rail width is reduced to roughly half its previous
+  width: 14 columns at 100 columns, scaling to 18 columns on wider terminals.
+  Each button is about half as wide as before, and the five-cell label slot keeps
+  `STAGE` legible.
+
 ## [0.84.1] - 2026-12-11
 
 ### Fixed
