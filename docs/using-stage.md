@@ -16,7 +16,9 @@ are display lenses over the same transcript, not separate private chats.
 - The active profile is a framed button: three rows tall (top border, label,
   bottom border) with a status, unread, or approval glyph at the far left, then a
   deterministic `██` avatar block, then the profile label. The whole button paints
-  `#262626` with a gold border when active. `STAGE` is a room button at full
+  `#262626` with a gold border when active. Inactive buttons, scroll markers, and
+  the rail column leave the background unset, so they use the same terminal
+  surface as the transcript. `STAGE` is a room button at full
   width; profile buttons are indented two columns and narrower, with the right
   edges aligned. Three columns of padding separate the rail from the transcript
   on a normal terminal. Buttons touch, so the pitch is three
@@ -189,8 +191,8 @@ around it remain plugin-side:
 
 - **Presence** — the default profile is awake; other members start asleep and wake
   on focus, mention, a member turn, or a due cron job. Awake profiles show a grey
-  filled orb (`●`); a sleeping profile shows an empty `○` and dim grey text on a
-  black rail background, so the labels stay legible on light terminal skins. A
+  filled orb (`●`); a sleeping profile shows an empty `○` and dim grey text on the
+  same terminal background as the rest of the UI. A
   cron-woken member sleeps again after the hold window when idle.
 - **Profile feed** — public Bot Chat speech, cron reports, and background-process /
   delegation notifications are read from each profile's `state.db`. Feed polls run

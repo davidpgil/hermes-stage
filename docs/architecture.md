@@ -40,7 +40,8 @@ not capped at six and no sharding is needed.
   `STAGE`. The left rail is projected at render time into last-speech order (the
   most recent speaker is topmost) while the frozen room roster order is unchanged.
   The active button paints its whole three-row frame with `#262626` and a gold
-  border; buttons touch, so the pitch is three rows. `STAGE` is a room button at
+  border; inactive buttons and the rail column leave the background unset so they
+  match the transcript surface. Buttons touch, so the pitch is three rows. `STAGE` is a room button at
   full width. Profile buttons are indented and narrower, with the right edges
   aligned, so a later room kind can use the same full-width treatment. Three
   columns of padding separate the rail from the transcript on a normal terminal.

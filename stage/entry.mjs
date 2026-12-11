@@ -135,7 +135,8 @@ const MAX_STATE_MESSAGES = 400;
 const TOOL_CALL_COLOR = '#8A8F98';
 const MENTION_COLOR = '#4DA6FF';
 const SIDEBAR_SELECTED_BG = '#262626';
-const SIDEBAR_BG = '#000000';
+// Inactive rail cells leave background unset so they inherit the terminal
+// surface used by the transcript, composer, and panel bar.
 const PROFILE_COLORS = [
   '#e06c75', '#e5c07b', '#98c379', '#56b6c2', '#61afef', '#c678dd',
   '#d19a66', '#7f9cf5', '#f472b6', '#34d399', '#fbbf24', '#a78bfa',
@@ -173,7 +174,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.86.0';
+const STAGE_VERSION = '0.87.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -1262,7 +1263,6 @@ export function ProfileSidebar({
     width: metrics.roomWidth,
     color: t.muted,
     dimColor: true,
-    backgroundColor: SIDEBAR_BG,
     wrap: 'truncate-end',
   }, `${glyph} ${count} more`);
 
@@ -1273,7 +1273,6 @@ export function ProfileSidebar({
     width,
     flexShrink: 0,
     paddingRight: metrics.gap,
-    backgroundColor: SIDEBAR_BG,
   },
   hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
   ...windowItems.map((item, i) => {
@@ -1283,7 +1282,7 @@ export function ProfileSidebar({
     const labelWidth = Math.max(3, buttonWidth - 8); // borders 2 + avatar 2 + space 1 + glyph 3
     const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
     const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
-    const activeBg = item.active ? SIDEBAR_SELECTED_BG : SIDEBAR_BG;
+    const activeBg = item.active ? SIDEBAR_SELECTED_BG : undefined;
     const borderColor = item.active
       ? (t.primary || '#FFD700')
       : item.pending

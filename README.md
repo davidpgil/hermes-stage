@@ -31,7 +31,9 @@ command, and the private reply body is not mirrored into Stage.
   status glyph sits before the colored avatar block. `STAGE` is a full-width room
   button; each profile button is indented and narrower, with the right edges
   aligned. Three columns of padding separate the rail from the transcript on a
-  normal terminal. The buttons touch, so the pitch is three rows. The mouse wheel
+  normal terminal. Inactive rail cells use that same terminal background; only
+  the active button paints `#262626`. The buttons touch, so the pitch is three
+  rows. The mouse wheel
   scrolls the rail when the pointer is over it.
 - Member sessions created per profile on demand, titled `Group: <room>`, hidden
   from the session picker.
@@ -244,7 +246,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.86.0**
+Current release: **0.87.0**
 
 ## License
 

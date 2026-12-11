@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.87.0] - 2026-12-11
+
+### Changed
+
+- The profile rail no longer paints a forced black fill. Inactive buttons, scroll
+  markers, and the rail column leave the background unset, so they use the same
+  terminal surface as the transcript, composer, and panel bar. The active button
+  still paints its whole three-row frame `#262626`.
+
 ## [0.86.0] - 2026-12-11
 
 ### Changed
