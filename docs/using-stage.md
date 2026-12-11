@@ -6,15 +6,19 @@ are display lenses over the same transcript, not separate private chats.
 ## Room model
 
 - `STAGE` shows the unfiltered room.
-- Each profile tab filters the same room log to that profile's lens: user messages
-  aimed at that profile and that profile's own replies. Messages between other
+- Each profile lens filters the same room log: user messages aimed at that
+  profile and that profile's own replies. Messages between other
   profiles are not shown. A bare `STAGE` message stays in `STAGE` and is not
-  duplicated into profile tabs.
-- Profile tabs reorder at render time: the member that spoke most recently is
-  leftmost. Members that have not spoken keep their frozen roster order behind the
-  spoken ones; the room roster itself is never reordered.
-- The selected profile tab is highlighted with a background one shade brighter than
-  the tab row. The `STAGE` row is clickable as well as selectable by keyboard.
+  duplicated into profile lenses.
+- The left profile rail reorders at render time: the member that spoke most
+  recently is topmost. Members that have not spoken keep their frozen roster
+  order behind the spoken ones; the room roster itself is never reordered.
+- The active profile is a framed button: three rows tall (top border, label,
+  bottom border) with a deterministic `██` avatar block and a status, unread, or
+  approval glyph. The whole button paints `#262626` with a gold border when
+  active. A one-row gap separates buttons; gap rows are not clickable.
+- Clicking a rail button activates that profile. The rail scrolls in whole
+  buttons with `▲` / `▼` markers when the roster is taller than the frame.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.
@@ -47,26 +51,31 @@ does not apply, and no sharding is used.
 
 ## Controls
 
-- **Enter** sends a message. On an empty composer it opens the highlighted tab
-  when the tab cursor is not on the active lens.
+- **Enter** sends a message. On an empty composer it activates the highlighted
+  rail button when the rail cursor is not on the active lens.
 - **Tab / Shift+Tab** cycles profile lenses and activates them.
-- **Up/Down/Left/Right** move the tab cursor only; the active lens, transcript and
-  unread state stay put until you press Enter.
-- **Click** a profile tab, or the `STAGE` row, to activate it. When the profile
-  tab row overflows, click the `‹` / `›` arrows to scroll the row one profile at
-  a time without changing the active lens.
+- **Up/Down/Left/Right** move the rail cursor only; the active lens, transcript
+  and unread state stay put until you press Enter.
+- **Click** a rail button to activate it. Gap rows between buttons and the
+  `▲` / `▼` scroll markers are not clickable, so a near miss cannot select a
+  different profile.
 - **Esc** returns to `STAGE`.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript in timestamp order.
 - **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
-- **Mouse clicks** activate profile tabs, the `STAGE` row and approval choices.
+- **Mouse clicks** activate rail buttons and approval choices.
 - **Text selection:** native drag selection is not available while mouse tracking
   is on; app-level selection and copy are planned but not implemented.
-- **`/`** opens the active profile tab's skill library. Select a skill row to
-  insert its command into the composer; add an instruction and press Enter.
-  Stage resolves the skill through the gateway and submits the expanded skill
-  payload as that profile's turn. The `STAGE` room tab does not load skills.
+- **`/`** opens the active profile's command menu. It lists executable gateway
+  commands, plugin quick rows (`/statusbar`, `/quit`, `/stop`), and that profile's
+  skills. Selecting a skill row inserts its command into the composer; add an
+  instruction and press Enter. Stage resolves the skill through the gateway and
+  submits the expanded skill payload as that profile's turn. A registry command
+  renders its output as a command-tagged machine row. The `STAGE` room tab does
+  not load the profile menu.
+- **`/statusbar [on|off|top|bottom]`** toggles or moves the focused profile's data
+  row. **`/quit`** exits.
 - **`/stop`** asks the gateway to stop the room's live work. In a profile lens it
   interrupts only that profile.
 - **`/continue`** grants one more budget after a bounded discussion.
@@ -74,6 +83,12 @@ does not apply, and no sharding is used.
   busy profile in the current lens, or exits when no profile turn is live. Sending
   text in a profile lens while that profile responds redirects the live turn with
   the typed correction.
+- **Composer editing:** Ctrl+A/E (line start/end), Ctrl+U/K (kill line), Ctrl+W
+  (delete word back), Alt+D (delete word forward), Alt+B/F (word navigation),
+  Ctrl+Z/Y (undo/redo), Ctrl+P/N (history), Home/End, Ctrl+Backspace/Delete,
+  Ctrl+D (exit when empty), and Tab to accept an open completion row.
+- **`@` context references:** `@diff`, `@staged`, `@file:`, `@folder:`, `@git:`,
+  `@url:`, and `@session:` are passed unchanged to the profile turn.
 
 ## Selecting text
 
@@ -117,9 +132,9 @@ about three seconds. The card is shown only in the lens of the member that owns
 the approval; its command wraps inside the card, and its choices are clickable
 while the card is open. The card's visible box is vertically centered in the
 terminal: the transcript viewport above it gives up rows, and a spacer below it
-keeps the composer and tab row at the bottom edge. On a terminal too short for
+keeps the composer and rail at the bottom edge. On a terminal too short for
 that split, the card falls back to the bottom-of-transcript placement. A green
-`!` on a tab indicates a pending approval. Failed
+`!` on a rail button indicates a pending approval. Failed
 and cancelled turns surface as machine notices. Use
 `/stop` to interrupt the room's active member sessions.
 
@@ -145,18 +160,21 @@ and appears to stall *before* the frame, that is Hermes' package system syncing
 dependencies in front of the command, not Stage. It runs once after a plugin
 change and `hermes pm install` commits that generation.
 
-## Status board
+## Data row
 
-The status row shows the focused member: model, tool, activity and elapsed time from
-the plugin driver, including the current tool and queued state. The status board
-and active tab use a solid yellow orb while a member is busy; a queued profile
-uses a green spinner and a connecting profile uses a blinking yellow orb. Awake tabs
-use a grey filled orb and sleeping tabs use an empty `○`; streaming bubbles keep
-their animated dots. The turn itself streams into its bubble as the
-gateway emits frames — a dim reasoning line, the tool card, then the reply — and
-the settled turn is read back with `session.resume`. The launch-skin icon is shown
-only on the primary/default row; non-default rows start with the bare profile
-name.
+The data row shows the focused member from the gateway's `session.info` and
+`session.usage` frames: model and reasoning effort, context usage, token rate,
+latency, cache hit, compressions, active subagents, totals, capacity, credit
+spend, thinking, active tool, queued state and elapsed time. The row paints the
+essentials first (state, model, context) and drops optional tails and the
+right-hand title/cwd when the width cannot fit them. `/statusbar
+[on|off|top|bottom]` toggles or moves it. The data row and active rail button use
+a solid yellow orb while a member is busy; a queued profile uses a green spinner
+and a connecting profile uses a blinking yellow orb. Awake profiles use a grey
+filled orb and sleeping profiles use an empty `○`; streaming bubbles keep their
+animated dots. The turn itself streams into its bubble as the gateway emits
+frames — a dim reasoning line, the tool card, then the reply — and the settled
+turn is read back with `session.resume`.
 
 ## Plugin-side layers
 
@@ -164,22 +182,22 @@ The plugin owns the room log, rounds, approvals and member activity. The layers
 around it remain plugin-side:
 
 - **Presence** — the default profile is awake; other members start asleep and wake
-  on focus, mention, a member turn, or a due cron job. Awake tabs show a grey
-  filled orb (`●`); a sleeping tab shows an empty `○` and dim grey text on a
-  black tab row, so the labels stay legible on light terminal skins. A cron-woken
-  member sleeps again after the hold window when idle.
+  on focus, mention, a member turn, or a due cron job. Awake profiles show a grey
+  filled orb (`●`); a sleeping profile shows an empty `○` and dim grey text on a
+  black rail background, so the labels stay legible on light terminal skins. A
+  cron-woken member sleeps again after the hold window when idle.
 - **Profile feed** — public Bot Chat speech, cron reports, and background-process /
   delegation notifications are read from each profile's `state.db`. Member room
   replies are excluded because the plugin room log already carries them.
 - **Cron** — due jobs wake their profile; reports appear through the feed.
-- **Capacity** — the status board probes each profile's configured endpoint for
+- **Capacity** — the data row probes the focused profile's configured endpoint for
   the `cap n/n serial` label.
 - **Persistence** — the local transcript is restored on restart, filtered to the
   profiles in the current roster.
 
-The status board does not currently show context usage, latency or token rate: the
-driver exposes activity, not per-member session usage. Tool calls and diffs are
-rendered from the streamed activity frames and the settled reply.
+The data row shows context usage, latency and token rate from the gateway's
+session usage frames. Tool calls and diffs are rendered from the streamed
+activity frames and the settled reply.
 
 ## Tool calls and diffs
 

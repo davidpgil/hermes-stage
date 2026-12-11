@@ -4,6 +4,35 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.82.0] - 2026-12-11
+
+### Added
+
+- A left profile rail replaces the bottom tab row. `STAGE` is the first item;
+  every profile is a framed three-row button with a deterministic `██` avatar
+  block, a status/unread/approval glyph, and a one-row dead gap. Clicking a
+  button activates that profile and paints the whole button (`#262626`); gap and
+  scroll-marker rows are not clickable. The rail scrolls in whole buttons when
+  the roster is taller than the frame, and click hit-testing uses absolute
+  `measureElement` coordinates.
+- The focused profile data row now reads the gateway's `session.info` and
+  `session.usage` frames. It shows model and reasoning effort, context usage,
+  latency, token rate, cache hit, compressions, active subagents, totals,
+  capacity, credit spend, thinking, active tool, queued count, and focus. The row
+  is width-budgeted; `/statusbar [on|off|top|bottom]` controls its placement.
+- The profile `/` menu lists executable gateway commands and plugin quick rows
+  in addition to profile skills. Stage-only `/statusbar`, `/quit`, and `/stop`
+  are prepended; registry command output is rendered as a machine row tagged
+  with the command.
+- The `@` menu includes the stock context references `@diff`, `@staged`,
+  `@file:`, `@folder:`, `@git:`, `@url:`, and `@session:`.
+- The composer restores the stock readline keymap: Ctrl+A/E, Ctrl+U/K, Ctrl+W,
+  Alt+D, Alt+B/F, Ctrl+Z/Y, Ctrl+P/N, Home/End, Ctrl+Backspace/Delete, Ctrl+D,
+  and Tab-to-accept. Undo/redo and prompt history are ref-backed; bracketed paste
+  and CRLF are normalised.
+- `PluginRoom` caches `session.info` / `session.usage` fields per profile and
+  refreshes the focused profile's runtime on the status interval.
+
 ## [0.81.0] - 2026-12-10
 
 ### Changed

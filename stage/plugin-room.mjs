@@ -35,6 +35,43 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const norm = (s) => String(s || '').trim();
 const isPass = (s) => !norm(s) || /^\(?\s*pass\s*\)?\.?$/i.test(norm(s));
 
+/** Fields Stage's data row needs from session.info / session.usage; never store prompts or secrets. */
+const RUNTIME_INFO_FIELDS = [
+  'model', 'provider', 'reasoning_effort', 'reasoning_effort_wire', 'fast',
+  'cwd', 'branch', 'title', 'started_at', 'last_active_at', 'running',
+  'turn_started_at', 'execution_generation',
+];
+const RUNTIME_USAGE_FIELDS = [
+  'model', 'input', 'output', 'prompt', 'completion', 'reasoning', 'total',
+  'calls', 'compressions', 'context_used', 'context_max', 'context_percent',
+  'context_source', 'context_estimated', 'cache_hit_pct', 'cache_read',
+  'cache_write', 'avg_latency_s', 'avg_tps', 'active_subagents',
+  'dev_credits_spent_micros', 'cache_warm_until', 'plan_gauge',
+];
+
+export function pickRuntimeFields(info) {
+  const out = {};
+  for (const key of RUNTIME_INFO_FIELDS) {
+    if (info && info[key] !== undefined) out[key] = info[key];
+  }
+  if (info && info.usage && typeof info.usage === 'object') {
+    const usage = {};
+    for (const key of RUNTIME_USAGE_FIELDS) {
+      if (info.usage[key] !== undefined) usage[key] = info.usage[key];
+    }
+    out.usage = usage;
+  }
+  return out;
+}
+
+export function pickUsageFields(usage) {
+  const out = {};
+  for (const key of RUNTIME_USAGE_FIELDS) {
+    if (usage && usage[key] !== undefined) out[key] = usage[key];
+  }
+  return out;
+}
+
 /** Numeric strings are accepted; missing, empty or non-numeric stays invalid. */
 const generationOf = (value) => {
   if (value === null || value === undefined || String(value).trim() === '') return null;
@@ -105,6 +142,7 @@ export class PluginRoom {
     this.pendingFrames = [];
     this.approvals = new Map();
     this.discussions = new Map();
+    this.runtimes = new Map();
     this.stoppedThrough = 0;
     this.listeners = new Set();
   }
@@ -120,6 +158,31 @@ export class PluginRoom {
     for (const listener of this.listeners) {
       try { listener(); } catch { /* a listener must not break the room */ }
     }
+  }
+
+  _mergeRuntime(profile, patch) {
+    if (!profile || !patch || !Object.keys(patch).length) return;
+    const prev = this.runtimes.get(profile) || {};
+    const next = { ...prev, ...patch };
+    if (patch.usage && typeof patch.usage === 'object') {
+      next.usage = { ...(prev.usage || {}), ...patch.usage };
+    }
+    this.runtimes.set(profile, next);
+    this._notify();
+  }
+
+  /** Re-read the profile's live session info (model, usage, cwd, title) for the data row. */
+  async refreshRuntime(profile) {
+    const sessionId = this.sessions.get(profile);
+    if (!sessionId) return null;
+    let info;
+    try {
+      info = await this.rpc('session.info', { session_id: sessionId });
+    } catch {
+      return null;
+    }
+    if (info) this._mergeRuntime(profile, pickRuntimeFields(info));
+    return this.runtimes.get(profile) || null;
   }
 
   ensureRoom(members) {
@@ -182,6 +245,7 @@ export class PluginRoom {
     return {
       room: { room_id: this.roomId, name: this.name, members: this.members, next_seq: this.seq + 1 },
       driver_status: { member_activity: activity, pending_actions: pending },
+      runtime_by_profile: Object.fromEntries(this.runtimes),
     };
   }
 
@@ -202,6 +266,7 @@ export class PluginRoom {
     const sessionId = snap.session_id;
     this.sessions.set(member.profile, sessionId);
     this.sessionMembers.set(sessionId, member);
+    void this.refreshRuntime(member.profile);
     // The gateway only streams reasoning.delta for a session whose show_reasoning
     // flag is on. This is a session-scoped display control, not a config write.
     if (!this.reasoningSessions.has(sessionId)) {
@@ -346,7 +411,12 @@ export class PluginRoom {
    * same path stock Hermes uses), and the payload is submitted as that
    * profile's next user turn.
    */
-  async submitSkill(profile, command, display) {
+  /**
+   * Run a slash command for one profile. Skills come back as an expanded user
+   * payload (submitted as that profile's next turn); registry/plugin commands
+   * come back as gateway-rendered text and are logged as a machine row.
+   */
+  async runSlash(profile, command, display) {
     const member = this.members.find((m) => m.profile === profile);
     if (!member) throw new Error(`unknown profile: ${profile}`);
     const sessionId = await this.ensureSession(member);
@@ -355,34 +425,45 @@ export class PluginRoom {
       session_id: sessionId,
       profile: member.profile,
     });
-    if (!directive || directive.type !== 'skill' || !String(directive.message || '').trim()) {
-      const output = directive && (directive.output || directive.message || directive.display);
-      if (output) return { output: String(output), skill: null };
-      throw new Error(`/${command}: skill payload unavailable`);
-    }
-    const threadId = `skill-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const userEvent = this._append('message.user', {
-      text: display,
-      thread_id: threadId,
-      targets: [member.display_name || member.profile],
-    }, { kind: 'user', id: 'desktop' });
-    const disc = {
-      eventId: userEvent.event_id,
-      threadId,
-      responders: [member.profile],
-      cited: new Set(),
-      heard: new Set(),
-      messages: 0,
-      recent: [{ speaker: 'You', text: display }],
-    };
-    this.discussions.set(threadId, disc);
-    this.runMember(disc, member, 0, { promptOverride: directive.message, noPeers: true }).catch((err) => {
-      this._append('member.unavailable', {
-        error: `Skill turn failed: ${err.message}`,
-        reason_code: 'skill_turn_failed',
+    if (!directive) throw new Error(`/${command}: no reply from the gateway`);
+    if (directive.type === 'skill' && String(directive.message || '').trim()) {
+      const threadId = `skill-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const userEvent = this._append('message.user', {
+        text: display,
+        thread_id: threadId,
+        targets: [member.display_name || member.profile],
+      }, { kind: 'user', id: 'desktop' });
+      const disc = {
+        eventId: userEvent.event_id,
+        threadId,
+        responders: [member.profile],
+        cited: new Set(),
+        heard: new Set(),
+        messages: 0,
+        recent: [{ speaker: 'You', text: display }],
+      };
+      this.discussions.set(threadId, disc);
+      this.runMember(disc, member, 0, { promptOverride: directive.message, noPeers: true }).catch((err) => {
+        this._append('member.unavailable', {
+          error: `Skill turn failed: ${err.message}`,
+          reason_code: 'skill_turn_failed',
+        });
       });
-    });
-    return { event: userEvent, skill: directive };
+      return { event: userEvent, skill: directive };
+    }
+    const output = String(directive.output || directive.display || directive.message || '').trim();
+    this._append('command.output', {
+      member_id: member.member_id,
+      profile: member.profile,
+      command: String(command || '').trim(),
+      display: String(display || '').trim(),
+      output: output || `✓ /${String(command || '').trim()} done`,
+    }, { kind: 'stage', id: 'command' });
+    return { output: output || '', directive };
+  }
+
+  async submitSkill(profile, command, display) {
+    return this.runSlash(profile, command, display);
   }
 
   async slashCatalog(profile) {
@@ -490,6 +571,20 @@ export class PluginRoom {
    */
   handleEvent(params) {
     if (!params || typeof params !== 'object') return;
+    if (params.type === 'session.info') {
+      const member = this.sessionMembers.get(params.session_id);
+      if (member) this._mergeRuntime(member.profile, pickRuntimeFields(params.payload || {}));
+      return;
+    }
+    if (params.type === 'session.usage') {
+      const member = this.sessionMembers.get(params.session_id);
+      if (member) {
+        const payload = params.payload || {};
+        const usage = payload.usage && typeof payload.usage === 'object' ? payload.usage : payload;
+        this._mergeRuntime(member.profile, { usage: pickUsageFields(usage) });
+      }
+      return;
+    }
     if (params.type === 'review.summary') {
       const text = String((params.payload && params.payload.text) || '').trim();
       if (!text) return;

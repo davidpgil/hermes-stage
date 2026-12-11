@@ -19,7 +19,7 @@ import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import React from 'react';
-import { render, Box, Text, useApp, useInput, useBoxMetrics, useWindowSize } from 'ink';
+import { render, Box, Text, useApp, useInput, useBoxMetrics, measureElement, useWindowSize } from 'ink';
 import stringWidth from 'string-width';
 import {
   normalizeEndpoint, makeGate, admit, release as releaseGate,
@@ -27,10 +27,10 @@ import {
   probeOccupancy, foreignOccupancyLeavesRoom,
 } from './capacity.mjs';
 import { backoffDelay, isTerminalError, attemptAllowed, DEFAULT_MAX_ATTEMPTS } from './reconnect.mjs';
-import { resolveStatusSource, modelForDisplay } from './status.mjs';
+import { resolveStatusSource } from './status.mjs';
 import { retryRpc } from './rpc-retry.mjs';
 import { serializeRoomBubbles, restoreRoomBubbles } from './persistence.mjs';
-import { resolveStatusRefreshMs, shouldRefreshRuntime } from './status-refresh.mjs';
+import { resolveStatusRefreshMs } from './status-refresh.mjs';
 import { CronWatcher, DEFAULT_WATCH_HOLD_MS } from './cron-watch.mjs';
 import { automationText, isAutomationTurn, isCronReport, cronReportText, makeAutomationBubble, makeReportBubble } from './automation.mjs';
 import { buildRoomMembers } from './hosted-client.mjs';
@@ -56,12 +56,30 @@ const PROFILE_ORDER = ENV_PROFILES
 const PROFILE_FILTER = PROFILE_ORDER ? new Set(PROFILE_ORDER) : null;
 const PROFILE_RANK = PROFILE_ORDER ? new Map(PROFILE_ORDER.map((n, i) => [n, i])) : null;
 const AT_COMMANDS = [
-  { display: '@mention', text: '@mention', meta: 'One-time message to a profile' },
-  { display: '@focus', text: '@focus', meta: 'Switch the focused profile' },
+  { display: '@mention', text: '@mention', meta: 'One-time message to a profile', stage: true },
+  { display: '@focus', text: '@focus', meta: 'Switch the focused profile', stage: true },
+  { display: '@diff', text: '@diff', meta: 'Git working tree diff' },
+  { display: '@staged', text: '@staged', meta: 'Git staged diff' },
+  { display: '@file:', text: '@file:', meta: 'Attach a file' },
+  { display: '@folder:', text: '@folder:', meta: 'Attach a folder' },
+  { display: '@git:', text: '@git:', meta: 'Git log with diffs (e.g. @git:5)' },
+  { display: '@url:', text: '@url:', meta: 'Fetch web content' },
+  { display: '@session:', text: '@session:', meta: 'Reference a session' },
 ];
 const AT_BACK = { display: '‹ Back', text: 'back', meta: 'Close menu', isBack: true };
 
-/** Skill rows from a profile's `commands.catalog` reply, ranked like stock Hermes browsing. */
+/** Stage-only slash commands the gateway registry does not own. */
+const STAGE_SLASH_COMMANDS = [
+  { text: '/statusbar', meta: 'Toggle the data row [on|off|top|bottom]', kind: 'local' },
+  { text: '/quit', meta: 'Exit Stage', kind: 'local' },
+  { text: '/stop', meta: 'Interrupt the focused profile', kind: 'local' },
+];
+
+/**
+ * Skill rows from a profile's `commands.catalog` reply, ranked like stock
+ * Hermes browsing. Kept as the skill-only projection for callers that still
+ * need it; the composer menu uses slashCatalogItems().
+ */
 export function skillCatalogItems(catalog) {
   const pairs = Array.isArray(catalog && catalog.pairs) ? catalog.pairs : [];
   const skills = catalog && catalog.skills && typeof catalog.skills === 'object' ? catalog.skills : {};
@@ -75,6 +93,39 @@ export function skillCatalogItems(catalog) {
     .sort((a, b) => (b.usage - a.usage) || a.text.localeCompare(b.text));
 }
 
+/**
+ * Full composer `/` menu: every registry command the local gateway can execute
+ * through `slash.exec`, plus quick/plugin rows and skills. The catalog's
+ * `commands[key].slash_exec === false` entries are dropped because Stage has no
+ * local handler for them; the stage-only rows are prepended separately.
+ */
+export function slashCatalogItems(catalog) {
+  const pairs = Array.isArray(catalog && catalog.pairs) ? catalog.pairs : [];
+  const skills = catalog && catalog.skills && typeof catalog.skills === 'object' ? catalog.skills : {};
+  const meta = catalog && catalog.commands && typeof catalog.commands === 'object' ? catalog.commands : {};
+  const seen = new Set();
+  const out = [];
+  const local = new Set(STAGE_SLASH_COMMANDS.map((row) => row.text));
+  for (const pair of pairs) {
+    if (!Array.isArray(pair) || !pair[0]) continue;
+    const text = String(pair[0]);
+    const normalized = text.startsWith('/') ? text : `/${text}`;
+    if (seen.has(normalized) || local.has(normalized)) continue;
+    seen.add(normalized);
+    const skill = skills[normalized] || skills[text];
+    const commandMeta = meta[normalized] || meta[text];
+    if (!skill && commandMeta && commandMeta.slash_exec === false) continue;
+    out.push({
+      text: normalized,
+      meta: pair[1] || (skill ? 'Skill' : 'Command'),
+      kind: skill ? 'skill' : 'command',
+      usage: skill ? Number(skill.usage) || 0 : 0,
+    });
+  }
+  return [...STAGE_SLASH_COMMANDS, ...out];
+}
+
+
 const MAX_ROUNDS = 3;
 const MAX_MESSAGES = 10;
 const MAX_DELTA_MESSAGES = 200;
@@ -83,8 +134,20 @@ const OVERSIZED_MESSAGE_CHARS = 8000;
 const MAX_STATE_MESSAGES = 400;
 const TOOL_CALL_COLOR = '#8A8F98';
 const MENTION_COLOR = '#4DA6FF';
-const TAB_ROW_BG = '#000000';
-const TAB_SELECTED_BG = '#262626';
+const SIDEBAR_SELECTED_BG = '#262626';
+const SIDEBAR_BG = '#000000';
+const PROFILE_COLORS = [
+  '#e06c75', '#e5c07b', '#98c379', '#56b6c2', '#61afef', '#c678dd',
+  '#d19a66', '#7f9cf5', '#f472b6', '#34d399', '#fbbf24', '#a78bfa',
+];
+
+/** Deterministic placeholder color for a profile's avatar box. */
+export function profileAvatarColor(name) {
+  const key = String(name || '');
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  return PROFILE_COLORS[hash % PROFILE_COLORS.length];
+}
 
 export function acknowledgementFor(bot) {
   const branding = (bot && bot.skin && bot.skin.branding) || {};
@@ -110,7 +173,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.81.0';
+const STAGE_VERSION = '0.82.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -953,10 +1016,6 @@ function StagePanelBar({ focusedName, total, view, t, columns }) {
       h(Text, { color: 'yellow', bold: true }, focusedName)));
 }
 
-function tabLabel(item) {
-  return `${item.name}${item.glyph ? ` ${item.glyph}` : ''}`;
-}
-
 /**
  * Cursor movement over the tab row. The cursor is separate from the active
  * view: arrows only move the cursor, and Enter activates it.
@@ -1037,15 +1096,54 @@ export function tabIndicator({ status = 'ready', count = 0, needsApproval = fals
   return { glyph: '●', color: 'gray', dim: false };
 }
 
-function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, registerClickArea, approvalNames = new Set() }) {
-  const width = Math.max(20, Math.min(columns - 2, 120));
-  const [scroll, setScroll] = React.useState(0);
-  const manualScrollRef = React.useRef(false);
-  const followKeyRef = React.useRef('');
-  const items = [];
+/**
+ * Left-hand profile rail. Every seated profile gets its own framed button box,
+ * a deterministic color placeholder (the slot a pixel avatar can later replace)
+ * and a live status indicator. STAGE sits at the top of the same rail. A button
+ * is three rows tall (top border, label, bottom border); a one-row dead gap
+ * separates it from the next button. Clicking anywhere on a button row selects
+ * that profile; the gap rows and the scroll markers are not clickable, so a
+ * near miss cannot land on a neighbouring profile. The rail scrolls with the
+ * keyboard cursor when the roster is taller than the terminal.
+ */
+export function sidebarWidthFor(columns) {
+  return Math.max(14, Math.min(26, Math.floor(Number(columns || 0) * 0.27)));
+}
 
-  const addTab = (item, key, active, pending = false, target = items) => {
-    const short = `${item.primary ? '*' : ''}${fitText(String(item.name).split(' · ')[0], 11)}`;
+const RAIL_BUTTON_ROWS = 3; // top border, label row, bottom border
+const RAIL_BUTTON_GAP = 1; // dead spacer row between buttons
+export const SIDEBAR_ROW_STRIDE = RAIL_BUTTON_ROWS + RAIL_BUTTON_GAP;
+
+/** Map a zero-based terminal row inside a registered rail area to a profile key. */
+export function sidebarItemAt(area, row) {
+  if (!area || !Array.isArray(area.items)) return null;
+  const offset = Math.floor(row - Number(area.top || 0) - Number(area.topOffset || 0));
+  if (offset < 0) return null;
+  const stride = Math.max(1, Number(area.stride) || 1);
+  const boxRows = Math.max(1, Number(area.boxRows) || stride);
+  if (offset % stride >= boxRows) return null; // dead gap row: no profile
+  const index = Math.floor(offset / stride);
+  return index >= 0 && index < area.items.length ? (area.items[index] || null) : null;
+}
+
+export function ProfileSidebar({
+  tabs, view, cursor, unread, statuses, t, columns, tick,
+  registerClickArea, approvalNames = new Set(), height = 20,
+}) {
+  const width = sidebarWidthFor(columns);
+  const boxWidth = Math.max(10, width - 1); // parent reserves one column as the content gap
+  const labelWidth = Math.max(3, boxWidth - 8); // borders 2 + avatar 2 + space 1 + glyph 3
+  const [scroll, setScroll] = React.useState(0);
+  const items = [{
+    key: 'stage',
+    label: 'STAGE',
+    color: profileAvatarColor('stage'),
+    active: view === 'stage',
+    pending: view !== 'stage' && cursor === 'stage',
+    asleep: false,
+    indicator: { glyph: view === 'stage' ? '▣' : '', color: t.muted, dim: true },
+  }];
+  for (const item of tabs) {
     const st = statuses[item.name] || (item.connected ? 'ready' : 'connecting');
     const count = unread[item.name] || 0;
     const indicator = tabIndicator({
@@ -1055,157 +1153,117 @@ function StageTabs({ tabs, view, cursor, unread, statuses, t, columns, tick, reg
       tick,
       t,
     });
-    target.push({
-      key,
-      name: short,
-      icon: item.icon || '',
-      glyph: indicator.glyph,
-      active,
-      pending,
-      color: indicator.color,
-      dim: indicator.dim,
+    items.push({
+      key: item.name,
+      label: item.name.split(' · ')[0],
+      color: profileAvatarColor(item.profile || item.name),
+      active: view === item.name,
+      pending: view !== item.name && cursor === item.name,
       asleep: st === 'not-ready',
+      indicator,
     });
-  };
+  }
 
-  // Profile lenses: one left-aligned row. STAGE is a separate right-aligned
-  // room line rendered above the composer; there is no separator pipe.
-  for (const item of tabs) addTab(item, item.name, view === item.name, cursor === item.name && view !== item.name);
-
-  const itemWidth = (item) => stringWidth(`[${tabLabel(item)}]`);
-  const totalProfileWidth = items.reduce((sum, item, i) => sum + itemWidth(item) + (i ? 1 : 0), 0);
-  const scrollMode = totalProfileWidth > width;
-  const windowLimit = Math.max(12, width - (scrollMode ? 4 : 0));
-  const stepScroll = React.useCallback((delta) => {
-    if (!scrollMode) return;
-    manualScrollRef.current = true;
-    setScroll((current) => nextTabScroll(current, delta, items.length));
-  }, [scrollMode, items.length]);
-  const takeWindow = (start) => {
-    const out = [];
-    let used = 0;
-    for (let i = start; i < items.length; i += 1) {
-      const w = itemWidth(items[i]);
-      const add = out.length ? 1 + w : w;
-      if (out.length && used + add > windowLimit) break;
-      out.push({ item: items[i], index: i });
-      used += add;
-    }
-    return { out, used };
-  };
-
+  const scrollMode = items.length * SIDEBAR_ROW_STRIDE > height;
+  const windowHeight = scrollMode
+    ? Math.min(items.length, Math.max(1, Math.floor((height - 2) / SIDEBAR_ROW_STRIDE)))
+    : items.length;
+  const maxScroll = Math.max(0, items.length - windowHeight);
+  const selectedIndex = items.findIndex((item) => item.key === cursor);
   React.useEffect(() => {
-    const followKey = `${view}:${cursor}:${windowLimit}:${items.length}`;
-    if (manualScrollRef.current && followKey === followKeyRef.current) return;
-    followKeyRef.current = followKey;
-    manualScrollRef.current = false;
     if (!scrollMode) {
       if (scroll !== 0) setScroll(0);
       return;
     }
-    const targetName = tabs.some((item) => item.name === cursor) ? cursor : view;
-    const selected = tabs.findIndex((item) => item.name === targetName);
-    if (selected < 0) return;
-    const { out } = takeWindow(scroll);
-    const first = scroll;
-    const last = scroll + out.length - 1;
-    if (selected < first) {
-      setScroll(selected);
-    } else if (selected > last) {
-      setScroll(Math.max(0, selected - out.length + 1));
-    }
-  }, [view, cursor, scrollMode, windowLimit, scroll, tick, items.length]);
+    const idx = selectedIndex < 0 ? 0 : selectedIndex;
+    if (idx < scroll) setScroll(idx);
+    else if (idx >= scroll + windowHeight) setScroll(Math.min(maxScroll, idx - windowHeight + 1));
+  }, [scrollMode, windowHeight, selectedIndex, scroll, maxScroll]);
 
-  const window = scrollMode ? takeWindow(scroll).out : items.map((item, index) => ({ item, index }));
-  const hasLeft = scrollMode && scroll > 0;
-  const lastIndex = window.length ? window[window.length - 1].index : -1;
-  const hasRight = scrollMode && lastIndex < items.length - 1;
-
+  const windowItems = items.slice(scroll, scroll + windowHeight);
+  const windowKeyList = windowItems.map((item) => item.key);
+  const windowKeySignature = windowKeyList.join('\u001f');
+  const hasAbove = scrollMode && scroll > 0;
+  const hasBelow = scrollMode && scroll + windowHeight < items.length;
   const rowRef = React.useRef(null);
   const rowMetrics = useBoxMetrics(rowRef);
-  const segments = [];
-  if (hasLeft) segments.push({ action: 'left', start: 0, end: 1 });
-  let segmentOffset = hasLeft ? stringWidth('‹ ') : 0;
-  window.forEach(({ item }, i) => {
-    if (i > 0) segmentOffset += 1;
-    const label = `[${tabLabel(item)}]`;
-    const labelWidth = stringWidth(label);
-    segments.push({ name: item.key, start: segmentOffset, end: segmentOffset + labelWidth });
-    segmentOffset += labelWidth;
-  });
-  if (hasRight) segments.push({ action: 'right', start: segmentOffset + 1, end: segmentOffset + 2 });
-  const segmentKey = segments.map((s) => `${s.action || s.name}:${s.start}:${s.end}`).join('|');
 
   React.useEffect(() => {
     if (!registerClickArea) return;
-    registerClickArea('tabs', rowMetrics.hasMeasured ? {
-      kind: 'tabs',
-      left: rowMetrics.left,
-      top: rowMetrics.top,
-      width: rowMetrics.width,
-      height: Math.max(1, rowMetrics.height),
-      segments,
-      onScroll: stepScroll,
-    } : null);
-  }, [registerClickArea, rowMetrics.left, rowMetrics.top, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured, segmentKey, stepScroll]);
+    const node = rowRef.current;
+    if (!node) {
+      registerClickArea('sidebar', null);
+      return;
+    }
+    // useBoxMetrics reports parent-relative left/top; measureElement walks the
+    // layout tree and yields absolute frame cells, so the rail's own offset is
+    // the same coordinate space as the SGR mouse event after the 1-based to
+    // 0-based conversion.
+    const box = measureElement(node);
+    if (!box.width || !box.height) {
+      registerClickArea('sidebar', null);
+      return;
+    }
+    registerClickArea('sidebar', {
+      kind: 'sidebar',
+      left: box.x,
+      top: box.y,
+      width: box.width,
+      height: box.height,
+      items: windowKeyList,
+      topOffset: hasAbove ? 1 : 0,
+      stride: SIDEBAR_ROW_STRIDE,
+      boxRows: RAIL_BUTTON_ROWS,
+    });
+  }, [registerClickArea, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured, scroll, scrollMode, windowHeight, items.length, hasAbove, windowKeySignature]);
+
+  const markerRow = (glyph, count, key) => h(Text, {
+    key,
+    width: boxWidth,
+    color: t.muted,
+    dimColor: true,
+    backgroundColor: SIDEBAR_BG,
+    wrap: 'truncate-end',
+  }, `${glyph} ${count} more`);
 
   return h(Box, {
     ref: rowRef,
     flexDirection: 'column',
     width,
     flexShrink: 0,
-    alignItems: 'flex-start',
+    paddingRight: 1,
+    backgroundColor: SIDEBAR_BG,
   },
-  h(Text, { key: 'profile-row', wrap: 'truncate-end', backgroundColor: TAB_ROW_BG },
-    hasLeft ? h(Text, { key: 'scroll-left', color: t.border }, '‹ ') : null,
-    ...window.flatMap(({ item }, i) => {
-      const tabBg = item.active ? TAB_SELECTED_BG : undefined;
-      return [
-        i > 0 ? h(Text, { key: `gap-${i}`, color: t.border }, ' ') : null,
-        h(Text, {
-          key: `tab-${i}`,
-          backgroundColor: tabBg,
-          color: item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text,
-          bold: item.active || item.pending,
-          underline: item.pending,
-          dimColor: item.asleep,
-          wrap: 'truncate-end',
-        },
-        `[${item.name}`,
-        item.glyph ? h(Text, { color: item.color, backgroundColor: tabBg }, ` ${item.glyph}`) : null,
-        ']')
-      ];
-    }),
-    hasRight ? h(Text, { key: 'scroll-right', color: t.border }, ' ›') : null));
-}
-
-function StageRoomRow({ view, cursor, t, columns, registerClickArea }) {
-  const active = view === 'stage';
-  const pending = !active && cursor === 'stage';
-  const width = Math.max(20, Math.min(columns - 2, 120));
-  const rowRef = React.useRef(null);
-  const rowMetrics = useBoxMetrics(rowRef);
-
-  React.useEffect(() => {
-    if (!registerClickArea) return;
-    registerClickArea('stage', rowMetrics.hasMeasured ? {
-      kind: 'stage',
-      left: rowMetrics.left,
-      top: rowMetrics.top,
-      width: rowMetrics.width,
-      height: Math.max(1, rowMetrics.height),
-    } : null);
-  }, [registerClickArea, rowMetrics.left, rowMetrics.top, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured]);
-
-  return h(Box, { ref: rowRef, width, flexShrink: 0, flexDirection: 'column', alignItems: 'flex-end' },
-    h(Box, { key: 'stage-row', alignSelf: 'flex-end' },
-      h(Text, {
-        color: active ? t.text : pending ? (t.primary || '#FFD700') : t.muted,
-        bold: active || pending,
-        underline: pending,
-        backgroundColor: active ? t.completionCurrentBg : t.completionBg,
-        wrap: 'truncate-end',
-      }, '[STAGE]')));
+  hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
+  ...windowItems.map((item, i) => {
+    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
+    const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
+    const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
+    const activeBg = item.active ? SIDEBAR_SELECTED_BG : SIDEBAR_BG;
+    const borderColor = item.active
+      ? (t.primary || '#FFD700')
+      : item.pending
+        ? (t.accent || '#f22c3b')
+        : item.asleep ? '#2f2f2f' : '#3f3f3f';
+    const fg = item.active
+      ? t.text
+      : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text;
+    return h(Box, {
+      key: `sidebar-${scroll + i}`,
+      width: boxWidth,
+      height: RAIL_BUTTON_ROWS,
+      flexDirection: 'row',
+      borderStyle: 'round',
+      borderColor,
+      backgroundColor: activeBg,
+      borderBackgroundColor: activeBg,
+      marginBottom: RAIL_BUTTON_GAP,
+    },
+    h(Text, { color: item.color }, '██'),
+    h(Text, { color: fg, bold: item.active || item.pending, underline: item.pending, dimColor: item.asleep }, ` ${label}`),
+    h(Text, { color: indicator.color, dimColor: indicator.dim }, glyph));
+  }),
+  hasBelow ? markerRow('▼', items.length - scroll - windowHeight, 'sidebar-below') : null);
 }
 
 function centeredRule(label, rule, width, leftShift = 0) {
@@ -1214,6 +1272,67 @@ function centeredRule(label, rule, width, leftShift = 0) {
   const center = (width - text.length) / 2;
   const left = Math.max(1, Math.round(center - (width / 2) * leftShift));
   return rule.repeat(left) + text + rule.repeat(Math.max(0, width - left - text.length));
+}
+
+/** Cursor/word editing helpers shared with the stock Hermes composer keymap. */
+export function wordLeft(text, cursor) {
+  const s = String(text || '');
+  let i = Math.max(0, Math.min(cursor, s.length)) - 1;
+  while (i > 0 && /\s/.test(s[i])) i -= 1;
+  while (i > 0 && !/\s/.test(s[i - 1])) i -= 1;
+  return i;
+}
+
+export function wordRight(text, cursor) {
+  const s = String(text || '');
+  let i = Math.max(0, Math.min(cursor, s.length));
+  while (i < s.length && !/\s/.test(s[i])) i += 1;
+  while (i < s.length && /\s/.test(s[i])) i += 1;
+  return i;
+}
+
+export function lineNav(text, cursor, dir) {
+  const s = String(text || '');
+  const pos = Math.max(0, Math.min(cursor, s.length));
+  const start = s.lastIndexOf('\n', pos - 1) + 1;
+  const col = pos - start;
+  if (dir < 0) {
+    if (start === 0) return null;
+    const prevStart = s.lastIndexOf('\n', start - 2) + 1;
+    return Math.min(prevStart + col, start - 1);
+  }
+  const nextBreak = s.indexOf('\n', pos);
+  if (nextBreak < 0) return null;
+  const nextEnd = s.indexOf('\n', nextBreak + 1);
+  const lineEnd = nextEnd < 0 ? s.length : nextEnd;
+  return Math.min(nextBreak + 1 + col, lineEnd);
+}
+
+export function killToLineStart(value, cursor) {
+  const s = String(value || '');
+  const start = s.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1;
+  const from = start === cursor && cursor > 0 ? start - 1 : start;
+  return { value: s.slice(0, from) + s.slice(cursor), cursor: from };
+}
+
+export function killToLineEnd(value, cursor) {
+  const s = String(value || '');
+  const nl = s.indexOf('\n', cursor);
+  const to = nl < 0 ? s.length : nl === cursor ? nl + 1 : nl;
+  return { value: s.slice(0, cursor) + s.slice(to), cursor };
+}
+
+export function deleteWordForward(value, cursor) {
+  const s = String(value || '');
+  return { value: s.slice(0, cursor) + s.slice(wordRight(s, cursor)), cursor };
+}
+
+/** Strip bracketed-paste markers and normalise CRLF to LF. */
+export function sanitizeComposerInput(input) {
+  return String(input || '')
+    .replace(/\u001b\[(?:200|201)~/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
 }
 
 function toolTrailLabel(name) {
@@ -1787,10 +1906,87 @@ function ctxBarColor(pct, t) {
   return t.ok;
 }
 
-function statusParts(name, runtime, status, t, live, tick, columns, tool, unreadCount = 0, thinking = false, queuedCount = 0, capacityInfo = null, modelHint = '', hasApproval = false) {
+export function shortModelLabel(model) {
+  return String(model || '')
+    .split('/')
+    .pop()
+    .replace(/^claude[-_]/i, '')
+    .replace(/^anthropic[-_]/i, '')
+    .replace(/[-_]/g, ' ')
+    .replace(/\b(\d+)\s+(\d+)\b/g, '$1.$2')
+    .trim();
+}
+
+export function effortLabel(effort, wire) {
+  const value = String(effort || '').trim().toLowerCase();
+  const sent = String(wire || '').trim().toLowerCase();
+  if (!value || value === 'medium' || value === 'normal' || value === 'default') return '';
+  return sent && sent !== value ? `${value}→${sent}` : value;
+}
+
+export function statusModelLabel(runtime, modelHint = '') {
+  const model = shortModelLabel((runtime && runtime.model) || modelHint || '');
+  const effort = effortLabel(runtime && runtime.reasoning_effort, runtime && runtime.reasoning_effort_wire);
+  const fast = runtime && runtime.fast ? 'fast' : '';
+  return [model || '—', effort, fast].filter(Boolean).join(' ');
+}
+
+export function statusActivity(status, { hasApproval = false, unreadCount = 0, tick = 0, t = {} } = {}) {
+  const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
+  const raw = String(status || '');
+  if (hasApproval) return { glyph: '!', label: 'approval', color: '#2ecc71' };
+  if (raw === 'error') return { glyph: '●', label: 'error', color: t.error || '#ff5555' };
+  if (unreadCount > 0) return { glyph: '●', label: 'unread', color: '#5aa9ff' };
+  if (raw.startsWith('queued')) return { glyph: spinner, label: 'queued', color: '#2ecc71' };
+  if (raw === 'not-ready' || raw === 'offline') {
+    return { glyph: '○', label: raw === 'offline' ? 'offline' : 'asleep', color: 'gray' };
+  }
+  if (raw === 'connecting') return { glyph: connectingOrbGlyph(tick), label: 'connecting', color: t.primary || '#FFD700' };
+  if (raw !== 'ready') {
+    return { glyph: '●', label: raw.replace(/…$/, ''), color: t.primary || '#FFD700' };
+  }
+  return { glyph: '●', label: 'ready', color: t.muted };
+}
+
+function formatElapsed(ms) {
+  const sec = Math.max(0, Math.floor(Number(ms) / 1000));
+  if (sec < 60) return `${sec}s`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ${sec % 60}s`;
+  const hr = Math.floor(min / 60);
+  return `${hr}h ${min % 60}m`;
+}
+
+function shortPath(path) {
+  const value = String(path || '').trim();
+  if (!value) return '';
+  const parts = value.split('/').filter(Boolean);
+  return parts.length > 1 ? `…/${parts[parts.length - 1]}` : value;
+}
+
+/**
+ * Stock-Hermes data row: the focused profile's live model, context occupancy,
+ * token totals, latency/throughput, cache hit, compressions, subagents and
+ * session title, with the same progressive tail-drop rule the Ink status bar
+ * uses. Absent gateway figures are omitted, never shown as fabricated zeros.
+ */
+export function StatusDataRow({
+  runtime,
+  status,
+  live,
+  t,
+  columns,
+  tool,
+  unreadCount,
+  thinking,
+  queuedCount,
+  capacityInfo,
+  modelHint,
+  hasApproval,
+  focused,
+  tick,
+}) {
   const u = (runtime && runtime.usage) || {};
-  const profile = fitText(name.split(' · ')[0], 18);
-  const model = fitText(modelForDisplay(runtime, { modelHint }), 24);
   const max = Number(u.context_max) || 0;
   const used = Number(u.context_used) || 0;
   const total = Number(u.total) || 0;
@@ -1802,81 +1998,88 @@ function statusParts(name, runtime, status, t, live, tick, columns, tool, unread
     ? `${estimated}${compactNumber(used)}/${compactNumber(max)}`
     : total
       ? `${compactNumber(total)} tok`
-      : '--';
+      : '';
   const bar = max && pct !== null ? ctxBar(pct) : '';
   const pctText = pct !== null ? `${estimated}${pct}%` : '';
   const barColor = ctxBarColor(pct, t);
-  const latency = typeof u.avg_latency_s === 'number'
-    ? `◷ ${u.avg_latency_s.toFixed(1)}s`
-    : '◷ --';
+  const model = shortModelLabel((runtime && runtime.model) || modelHint || '');
+  const effort = effortLabel(runtime && runtime.reasoning_effort, runtime && runtime.reasoning_effort_wire);
+  const modelLabelText = [model || '—', effort, runtime && runtime.fast ? 'fast' : ''].filter(Boolean).join(' ');
+  const activity = statusActivity(status, { hasApproval, unreadCount, tick, t });
+
+  const chunks = [];
+  chunks.push({ key: 'lead', prefix: '', text: '─ ', color: t.border });
+  chunks.push({ key: 'state', prefix: '', text: `${activity.glyph} ${activity.label}`, color: activity.color });
+  chunks.push({ key: 'model', prefix: ' │ ', text: modelLabelText, color: t.muted });
+  if (contextLabel) chunks.push({ key: 'ctx', prefix: ' │ ', text: contextLabel, color: t.muted });
+
+  const tail = [];
+  const addTail = (key, text, color, dim = false) => tail.push({ key, prefix: ' │ ', text, color, dim });
+  if (bar) addTail('bar', `[${bar}] ${pctText}`, barColor);
+  const busy = status !== 'ready' && status !== 'not-ready' && status !== 'offline' && status !== 'error';
+  const elapsedSince = busy && live && live.startedAt ? Date.now() - live.startedAt
+    : (runtime && runtime.started_at ? Date.now() - Number(runtime.started_at) * 1000 : 0);
+  if (elapsedSince > 0) addTail('duration', `◷ ${formatElapsed(elapsedSince)}`, t.muted);
+  if (typeof u.compressions === 'number' && u.compressions > 0) {
+    addTail('compressions', `cmp ${u.compressions}`, u.compressions >= 10 ? t.error : u.compressions >= 5 ? t.warn : t.muted);
+  }
+  if (typeof u.cache_hit_pct === 'number') {
+    addTail('cache', `◎ ${u.cache_hit_pct}%`, u.cache_hit_pct >= 70 ? t.ok : u.cache_hit_pct >= 40 ? t.warn : t.muted);
+  }
+  if (typeof u.avg_latency_s === 'number') addTail('latency', `◷ ${u.avg_latency_s.toFixed(1)}s`, t.muted);
   const tpsValue = typeof u.avg_tps === 'number' && u.avg_tps > 0
     ? u.avg_tps
     : (live && typeof live.tps === 'number' ? live.tps : 0);
-  const tps = `↑ ${Math.round(tpsValue)} t/s`;
-  const cacheHit = typeof u.cache_hit_pct === 'number' ? `◎ ${u.cache_hit_pct}%` : '';
-  const compressions = typeof u.compressions === 'number' && u.compressions > 0
-    ? `cmp ${u.compressions}`
-    : '';
-  const subagents = typeof u.active_subagents === 'number' && u.active_subagents > 0
-    ? `⛓ ${u.active_subagents}`
-    : '';
-  const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
-  const capacityLabel = capacityInfo && capacityInfo.max
-    ? `cap ${capacityInfo.max}/${capacityInfo.slots}${capacityInfo.mode === 'serial' ? ' serial' : ''}`
-    : '';
-  const unavailable = status === 'not-ready' || status === 'offline';
-  const busy = status !== 'ready' && status !== 'error' && !unavailable;
+  if (tpsValue > 0) addTail('tps', `↑ ${Math.round(tpsValue)} t/s`, t.muted);
+  if (typeof u.active_subagents === 'number' && u.active_subagents > 0) {
+    addTail('subagents', `⛓ ${u.active_subagents}`, t.muted);
+  }
+  if (total > 0) addTail('total', `Σ ${compactNumber(total)} tok`, t.muted);
+  if (capacityInfo && capacityInfo.max) {
+    addTail('capacity', `cap ${capacityInfo.max}/${capacityInfo.slots}${capacityInfo.mode === 'serial' ? ' serial' : ''}`, t.muted);
+  }
+  if (typeof u.dev_credits_spent_micros === 'number') {
+    addTail('credits', `Δ ${(u.dev_credits_spent_micros / 10000).toFixed(1)}¢`, t.accent);
+  }
+  if (thinking) addTail('thinking', '◇ Thinking…', t.muted);
+  if (tool) addTail('tool', activeToolLabel(tool, Date.now()), t.tool || t.accent);
+  if (queuedCount > 0) addTail('queued', `⏸ ${queuedCount} queued`, t.muted);
+  if (focused) addTail('focus', '◉ focus', t.warn);
 
-  let activity = '';
-  let activityColor = t.muted;
-  if (hasApproval) {
-    activity = '!';
-    activityColor = '#2ecc71';
-  } else if (status === 'error') {
-    activity = '●';
-    activityColor = t.error;
-  } else if (unreadCount > 0) {
-    activity = '●';
-    activityColor = '#5aa9ff';
-  } else if (String(status).startsWith('queued')) {
-    activity = spinner;
-    activityColor = '#2ecc71';
-  } else if (busy) {
-    if (String(status) === 'connecting') {
-      // Blinking yellow orb while the profile is connecting; the spinner is
-      // reserved for queued work.
-      activity = connectingOrbGlyph(tick);
-      activityColor = t.primary || '#FFD700';
-    } else {
-      // The working indicator is a solid yellow orb; the spinner is reserved
-      // for an actual connecting state.
-      activity = '●';
-      activityColor = t.primary || '#FFD700';
-    }
+  const title = runtime && runtime.title && !String(runtime.title).startsWith('Group: ')
+    ? String(runtime.title)
+    : '';
+  const rightLabel = title
+    ? fitText(title, 24)
+    : [shortPath(runtime && runtime.cwd), runtime && runtime.branch ? `⎇ ${runtime.branch}` : ''].filter(Boolean).join(' ');
+  const rightWidth = rightLabel ? Math.max(6, Math.min(30, stringWidth(rightLabel) + 2)) : 0;
+  const leftWidth = Math.max(20, columns - (rightWidth ? rightWidth + 3 : 0));
+
+  const essentialsWidth = chunks.reduce((sum, c) => sum + stringWidth(c.prefix) + stringWidth(c.text), 0);
+  let budget = leftWidth - essentialsWidth;
+  const fitted = [];
+  for (const item of tail) {
+    const w = stringWidth(' │ ') + stringWidth(item.text);
+    if (budget < w) break;
+    budget -= w;
+    fitted.push(item);
   }
 
-  return {
-    profile,
-    model,
-    contextLabel,
-    bar,
-    pctText,
-    barColor,
-    latency,
-    tps,
-    cacheHit,
-    compressions,
-    subagents,
-    activity,
-    activityColor,
-    thinkingLabel: thinking ? '◇ Thinking…' : '',
-    toolLabel: tool ? activeToolLabel(tool, Date.now()) : '',
-    queuedLabel: queuedCount > 0 ? `⏸ ${queuedCount} queued` : '',
-    capacityLabel,
-    color: status === 'not-ready' ? 'gray' : String(status).startsWith('queued') ? t.muted : busy ? t.warn : t.muted,
-    dim: unavailable,
-    width: Math.max(20, columns - 2),
-  };
+  const left = h(Box, { flexDirection: 'row', width: leftWidth, flexShrink: 1, overflow: 'hidden' },
+    ...chunks.flatMap((c) => [
+      c.prefix ? h(Text, { key: `${c.key}-sep`, color: t.border }, c.prefix) : null,
+      h(Text, { key: c.key, color: c.color, wrap: 'truncate-end' }, c.text),
+    ]),
+    ...fitted.flatMap((c) => [
+      h(Text, { key: `${c.key}-sep`, color: t.border }, c.prefix),
+      h(Text, { key: c.key, color: c.color, dimColor: c.dim, wrap: 'truncate-end' }, c.text),
+    ]));
+
+  return h(Box, { height: 1, width: columns, flexShrink: 0, flexDirection: 'row' },
+    left,
+    rightLabel ? h(Text, { key: 'status-sep', color: t.border }, ' ─ ') : null,
+    rightLabel ? h(Box, { width: rightWidth, flexShrink: 0 },
+      h(Text, { color: title ? t.accent : t.label, bold: !!title, wrap: 'truncate-end' }, rightLabel)) : null);
 }
 
 function compactNumber(n) {
@@ -2160,6 +2363,19 @@ function useHostedRoom(viewRef) {
         setSkillsRevision((n) => n + 1);
         continue;
       }
+      if (ev.kind === 'command.output') {
+        const m = memberFor(payload.member_id);
+        if (!m) continue;
+        const text = String(payload.output || '').trim();
+        const command = String(payload.command || '').trim();
+        const tag = `⚡ /${command.split(/\s+/)[0] || 'command'}`;
+        appendBubble({
+          ...machineBubble(text || `✓ /${command} done`, ev.event_id, at),
+          speaker: m.name,
+          tag,
+        });
+        continue;
+      }
       if (ev.kind === 'turn.stream') {
         const m = memberFor(payload.member_id);
         if (!m || payload.turn_id == null || !payload.type) continue;
@@ -2278,6 +2494,23 @@ function useHostedRoom(viewRef) {
     setThinking(nextThinking);
     setTools(nextTools);
     setLiveMetrics(nextMetrics);
+
+    if (state.runtime_by_profile && typeof state.runtime_by_profile === 'object') {
+      setRuntimes((prev) => {
+        const next = { ...prev };
+        for (const b of botsRef.current) {
+          const info = state.runtime_by_profile[b.profile];
+          if (!info) continue;
+          const current = next[b.name] || {};
+          const merged = { ...current, ...info };
+          if (info.usage && typeof info.usage === 'object') {
+            merged.usage = { ...(current.usage || {}), ...info.usage };
+          }
+          next[b.name] = merged;
+        }
+        return next;
+      });
+    }
 
     const actions = Array.isArray(driver.pending_actions) ? driver.pending_actions : [];
     const cards = actions.filter((a) => a && a.kind === 'approval' && a.request_id).map((a) => {
@@ -2702,7 +2935,9 @@ function useHostedRoom(viewRef) {
             });
             setRuntimes((prev) => {
               const next = { ...prev };
-              for (const bot of roomBots) next[bot.name] = { model: bot.modelHint };
+              for (const bot of roomBots) {
+                next[bot.name] = { ...(next[bot.name] || {}), model: bot.modelHint };
+              }
               return next;
             });
           }
@@ -2748,6 +2983,24 @@ function useHostedRoom(viewRef) {
     };
   }, [applyEvents, applyState]);
 
+  // Keep the focused profile's data row live. The gateway also streams
+  // session.info / session.usage frames, which update the same map.
+  React.useEffect(() => {
+    if (!online) return;
+    let cancelled = false;
+    const refresh = async () => {
+      if (cancelled) return;
+      const bot = botsRef.current.find((b) => b.name === focusNameRef.current);
+      if (!bot) return;
+      try {
+        await clientRef.current?.refreshRuntime(bot.profile);
+      } catch { /* the next poll retries */ }
+    };
+    void refresh();
+    const timer = setInterval(refresh, STATUS_REFRESH_MS);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [online, focusName]);
+
   return {
     bubbles, statuses, notice, setNotice, tick, online, submit, approvals, respond,
     loadSkillCatalog, submitSkill,
@@ -2772,6 +3025,9 @@ export function approvalsForProfile(approvals, view) {
 function Stage() {
   const app = useApp();
   const { columns, rows } = useWindowSize();
+  const sidebarWidth = sidebarWidthFor(columns);
+  const contentWidth = Math.max(20, columns - 2 - sidebarWidth - 1);
+  const bodyWidth = Math.min(96, contentWidth);
   const [view, setView] = React.useState('stage');
   const viewRef = React.useRef('stage');
   const lastLensRef = React.useRef('');
@@ -2802,32 +3058,99 @@ function Stage() {
   }, [approvalKey, view]);
   const [composer, setComposer] = React.useState('');
   const [composerCursor, setComposerCursor] = React.useState(0);
+  const composerRef = React.useRef('');
+  const composerCursorRef = React.useRef(0);
+  const undoRef = React.useRef([]);
+  const redoRef = React.useRef([]);
+  const historyIndexRef = React.useRef(null);
+  const historyDraftRef = React.useRef('');
+  const [statusBarMode, setStatusBarMode] = React.useState('bottom');
 
-  const setComposerText = (next, caret) => {
-    const text = typeof next === 'function' ? next(composer) : next;
-    setComposer(text);
-    setComposerCursor(caret == null ? text.length : Math.max(0, Math.min(caret, text.length)));
-  };
-
-  const insertText = (text) => {
-    if (!text) return;
-    const next = composer.slice(0, composerCursor) + text + composer.slice(composerCursor);
+  // State-only commit. Does not touch the undo stack, so undo/redo and history
+  // restoration can move the composer without recording themselves.
+  const commitComposer = React.useCallback((text, caret) => {
+    const next = String(text ?? '');
+    const nextCaret = caret == null ? next.length : Math.max(0, Math.min(caret, next.length));
+    composerRef.current = next;
+    composerCursorRef.current = nextCaret;
     setComposer(next);
-    setComposerCursor(composerCursor + text.length);
-  };
+    setComposerCursor(nextCaret);
+  }, []);
 
-  const deleteBackward = () => {
-    if (composerCursor <= 0) return;
-    const next = composer.slice(0, composerCursor - 1) + composer.slice(composerCursor);
-    setComposer(next);
-    setComposerCursor(composerCursor - 1);
-  };
+  const setComposerText = React.useCallback((next, caret, record = false) => {
+    const before = composerRef.current;
+    const beforeCursor = composerCursorRef.current;
+    const text = typeof next === 'function' ? next(before) : String(next ?? '');
+    const nextCaret = caret == null ? text.length : Math.max(0, Math.min(caret, text.length));
+    if (record && (text !== before || nextCaret !== beforeCursor)) {
+      undoRef.current.push({ text: before, cursor: beforeCursor });
+      if (undoRef.current.length > 100) undoRef.current.shift();
+      redoRef.current = [];
+      historyIndexRef.current = null;
+    }
+    commitComposer(text, nextCaret);
+  }, [commitComposer]);
 
-  const deleteForward = () => {
-    if (composerCursor >= composer.length) return;
-    const next = composer.slice(0, composerCursor) + composer.slice(composerCursor + 1);
-    setComposer(next);
-  };
+  const insertText = React.useCallback((text, record = true) => {
+    const value = sanitizeComposerInput(text);
+    if (!value) return;
+    const base = composerRef.current;
+    const cursor = composerCursorRef.current;
+    setComposerText(base.slice(0, cursor) + value + base.slice(cursor), cursor + value.length, record);
+  }, [setComposerText]);
+
+  const deleteBackward = React.useCallback((word = false) => {
+    const base = composerRef.current;
+    const cursor = composerCursorRef.current;
+    if (cursor <= 0) return;
+    const from = word ? wordLeft(base, cursor) : cursor - 1;
+    setComposerText(base.slice(0, from) + base.slice(cursor), from, true);
+  }, [setComposerText]);
+
+  const deleteForward = React.useCallback((word = false) => {
+    const base = composerRef.current;
+    const cursor = composerCursorRef.current;
+    if (cursor >= base.length) return;
+    const to = word ? wordRight(base, cursor) : cursor + 1;
+    setComposerText(base.slice(0, cursor) + base.slice(to), cursor, true);
+  }, [setComposerText]);
+
+  const undoComposer = React.useCallback(() => {
+    const prev = undoRef.current.pop();
+    if (!prev) return;
+    redoRef.current.push({ text: composerRef.current, cursor: composerCursorRef.current });
+    commitComposer(prev.text, prev.cursor);
+    historyIndexRef.current = null;
+  }, [commitComposer]);
+
+  const redoComposer = React.useCallback(() => {
+    const next = redoRef.current.pop();
+    if (!next) return;
+    undoRef.current.push({ text: composerRef.current, cursor: composerCursorRef.current });
+    commitComposer(next.text, next.cursor);
+    historyIndexRef.current = null;
+  }, [commitComposer]);
+
+  const recallHistory = React.useCallback((dir) => {
+    const entries = (viewRef.current === 'stage' ? room.bubbles : lensBubbles(room.bubbles, viewRef.current))
+      .filter((b) => b && b.role === 'user' && String(b.text || '').trim())
+      .map((b) => String(b.text));
+    if (!entries.length) return;
+    if (historyIndexRef.current == null) {
+      historyDraftRef.current = composerRef.current;
+      historyIndexRef.current = entries.length - 1;
+    } else {
+      historyIndexRef.current += dir;
+    }
+    if (historyIndexRef.current >= entries.length) {
+      historyIndexRef.current = null;
+      commitComposer(historyDraftRef.current, historyDraftRef.current.length);
+      return;
+    }
+    if (historyIndexRef.current < 0) historyIndexRef.current = 0;
+    const text = entries[historyIndexRef.current];
+    commitComposer(text, text.length);
+  }, [commitComposer, room.bubbles]);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [pickerMode, setPickerMode] = React.useState(null);
   const [pickerIndex, setPickerIndex] = React.useState(0);
@@ -2874,8 +3197,9 @@ function Stage() {
   const pickerOptions = room.roster;
   const pickerRows = [...pickerOptions, { name: 'Back', profile: '__back__', isBack: true }];
 
-  // Menus must leave at least three transcript rows and the fixed chrome on screen.
-  const fixedChromeRows = 1 + 1 + 1 + 3 + 3 + (room.notice ? 1 : 0);
+  // Fixed chrome: version row, scroll-hint row, optional data row, three composer
+  // rows, bottom rule, and an optional notice row. Menu rows are budgeted separately.
+  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + 3 + 1 + (room.notice ? 1 : 0);
   const menuBudget = Math.max(8, rows - fixedChromeRows - 3);
   const approval = viewApproval;
   const approvalChoices = approval && approval.choices && approval.choices.length
@@ -2897,7 +3221,7 @@ function Stage() {
   const pickerVisible = Math.max(4, Math.min(12, menuBudget - approvalRows));
   const pickerNameMax = Math.max(4, ...pickerRows.map((option) => option.name.length));
   const pickerHasScrollbar = true;
-  const pickerMenuWidth = Math.min(columns - 2, Math.max(24, pickerNameMax + 6 + 1));
+  const pickerMenuWidth = Math.min(bodyWidth, Math.max(24, pickerNameMax + 6 + 1));
   const pickerOffset = Math.max(0, Math.min(
     pickerIndex - Math.floor(pickerVisible / 2),
     Math.max(0, pickerRows.length - pickerVisible)
@@ -2905,30 +3229,35 @@ function Stage() {
   const pickerItems = pickerRows.slice(pickerOffset, pickerOffset + pickerVisible);
 
   const menuKind = slashOpen
-    ? (composer.startsWith('@') ? 'at' : composer.startsWith('/') ? 'skill' : '')
+    ? (composer.startsWith('@') ? 'at' : composer.startsWith('/') ? 'slash' : '')
     : '';
   const slashQuery = composer.startsWith('@') ? (composer.split(/\s+/)[0] || '@') : '';
-  const skillQuery = (composer.split(/\s+/)[0] || '/').toLowerCase();
-  const matchedSkills = menuKind === 'skill' && skillsProfile && skillCatalogState === 'ready'
-    ? skillCatalog.filter((item) => item.text.toLowerCase().startsWith(skillQuery))
+  const commandQuery = (composer.split(/\s+/)[0] || '/').toLowerCase();
+  const matchedSlash = menuKind === 'slash' && skillsProfile && skillCatalogState === 'ready'
+    ? skillCatalog.filter((item) => item.text.toLowerCase().startsWith(commandQuery))
     : [];
-  const skillMenuItems = menuKind === 'skill'
+  const slashMenuItems = menuKind === 'slash'
     ? (skillCatalogState === 'idle' || skillCatalogState === 'loading'
-        ? [{ display: '⚡ loading skills…', text: '', meta: 'Reading this profile catalog', busy: true }]
+        ? [{ display: '⚡ loading commands…', text: '', meta: 'Reading this profile catalog', busy: true }]
         : skillCatalogState === 'error'
-          ? [{ display: '⚠ skills unavailable', text: '', meta: skillCatalogError || 'Catalog fetch failed', busy: true }]
+          ? [{ display: '⚠ commands unavailable', text: '', meta: skillCatalogError || 'Catalog fetch failed', busy: true }]
           : !skillsProfile
-            ? [{ display: '⚡ skills', text: '', meta: 'Switch to a profile tab to load skills', busy: true }]
-            : matchedSkills.length
-              ? matchedSkills.map((item) => ({ display: `⚡ ${item.text}`, text: item.text, meta: item.meta }))
-              : [{ display: '⚡ no matching skills', text: '', meta: 'Esc closes', busy: true }])
+            ? [{ display: '⚡ commands', text: '', meta: 'Switch to a profile tab to load commands', busy: true }]
+            : matchedSlash.length
+              ? matchedSlash.map((item) => ({
+                  display: `${item.kind === 'skill' ? '⚡' : '›'} ${item.text}`,
+                  text: item.text,
+                  meta: item.meta,
+                  kind: item.kind,
+                }))
+              : [{ display: '› no matching commands', text: '', meta: 'Esc closes', busy: true }])
     : [];
   const slashItems = menuKind === 'at'
     ? [...AT_COMMANDS.filter((item) => item.display.startsWith(slashQuery)), AT_BACK]
-    : menuKind === 'skill' ? skillMenuItems : [];
+    : menuKind === 'slash' ? slashMenuItems : [];
 
   React.useEffect(() => {
-    if (menuKind !== 'skill') return;
+    if (menuKind !== 'slash') return;
     if (!skillsProfile) {
       setSkillCatalog([]);
       setSkillCatalogState('ready');
@@ -2940,7 +3269,7 @@ function Stage() {
     setSkillCatalogError('');
     room.loadSkillCatalog(skillsProfile).then((cat) => {
       if (cancelled) return;
-      setSkillCatalog(skillCatalogItems(cat));
+      setSkillCatalog(slashCatalogItems(cat));
       setSkillCatalogState('ready');
       if (cat && cat.warning) room.setNotice(cat.warning);
     }).catch((e) => {
@@ -2962,7 +3291,7 @@ function Stage() {
   const slashMetaMax = Math.max(8, ...slashWindow.map((item) => item.meta.length));
   const slashHasScrollbar = true;
   const slashMenuWidth = Math.min(
-    columns - 2,
+    bodyWidth,
     Math.max(24, slashNameWidth + slashMetaMax + 2 + 1)
   );
 
@@ -2997,6 +3326,29 @@ function Stage() {
     setComposerText('', 0);
     setScrollUp(0);
     const trimmed = text.trim();
+    if (trimmed === '/quit' || trimmed === '/exit') {
+      app.exit();
+      return;
+    }
+    if (trimmed === '/statusbar' || trimmed.startsWith('/statusbar ')) {
+      const arg = (trimmed.split(/\s+/)[1] || '').toLowerCase();
+      if (!arg) {
+        setStatusBarMode(statusBarMode === 'off' ? 'bottom' : 'off');
+        room.setNotice(statusBarMode === 'off' ? 'data row on' : 'data row off');
+      } else if (arg === 'off') {
+        setStatusBarMode('off');
+        room.setNotice('data row off');
+      } else if (arg === 'on') {
+        setStatusBarMode('bottom');
+        room.setNotice('data row on (bottom)');
+      } else if (arg === 'top' || arg === 'bottom') {
+        setStatusBarMode(arg);
+        room.setNotice(`data row ${arg}`);
+      } else {
+        room.setNotice('usage: /statusbar [on|off|top|bottom]');
+      }
+      return;
+    }
     if (trimmed === '/stop') {
       if (view !== 'stage' && skillsProfile) {
         const stopped = await room.interruptProfile(skillsProfile);
@@ -3008,13 +3360,13 @@ function Stage() {
     }
     if (trimmed.startsWith('/') && trimmed !== '/continue') {
       if (!skillsProfile) {
-        room.setNotice('Skills load from a profile tab.');
+        room.setNotice('Commands load from a profile tab.');
         return;
       }
       await room.submitSkill(skillsProfile, trimmed.slice(1), trimmed);
       return;
     }
-    const mentionCmd = text.trim().match(/^@mention(?:\s+(.+))?$/i);
+    const mentionCmd = trimmed.match(/^@mention(?:\s+(.+))?$/i);
     if (mentionCmd) {
       const arg = (mentionCmd[1] || '').trim();
       if (!arg) {
@@ -3140,16 +3492,53 @@ function Stage() {
   }, [view, orderedRoster, switchView]);
 
   const moveView = React.useCallback((dir) => {
-    const profiles = orderedRoster.map((r) => r.name);
-    if (!profiles.length) return false;
-    const next = nextTabCursor(profiles, tabCursorRef.current, dir);
+    const list = ['stage', ...orderedRoster.map((r) => r.name)];
+    if (list.length <= 1) return false;
+    const idx = Math.max(0, list.indexOf(tabCursorRef.current));
+    const delta = dir === 'up' || dir === 'left' ? -1 : 1;
+    const next = list[(idx + delta + list.length) % list.length];
     if (next === tabCursorRef.current) return false;
-    // Arrow keys move only the tab cursor. The active lens and transcript stay
+    // Arrow keys move only the rail cursor. The active lens and transcript stay
     // put until Enter (or a click) activates the cursor.
     tabCursorRef.current = next;
     setTabCursor(next);
     return true;
   }, [orderedRoster]);
+
+  const moveComposerCursor = React.useCallback((next) => {
+    const cursor = Math.max(0, Math.min(Number(next) || 0, composerRef.current.length));
+    composerCursorRef.current = cursor;
+    setComposerCursor(cursor);
+  }, []);
+
+  const acceptSlashItem = React.useCallback((item) => {
+    if (!item || item.busy) return false;
+    if (item.isBack) {
+      setComposerText('', 0);
+      setSlashOpen(false);
+      setSlashIndex(0);
+      return true;
+    }
+    if (menuKind === 'at') {
+      if (item.text === '@mention') { openPicker('mention'); return true; }
+      if (item.text === '@focus') { openPicker('focus'); return true; }
+      if (item.text.startsWith('@')) {
+        setComposerText(item.text, item.text.length);
+        setSlashOpen(false);
+        setSlashIndex(0);
+        return true;
+      }
+      return false;
+    }
+    if (menuKind === 'slash') {
+      const next = `${item.text} `;
+      setComposerText(next, next.length);
+      setSlashOpen(false);
+      setSlashIndex(0);
+      return true;
+    }
+    return false;
+  }, [menuKind, openPicker]);
 
   // Click hit-testing. Each clickable row registers its measured layout box;
   // SGR mouse coordinates are converted from 1-based screen cells to the
@@ -3159,22 +3548,9 @@ function Stage() {
       if (!area) continue;
       if (column < area.left || column >= area.left + area.width) continue;
       if (row < area.top || row >= area.top + area.height) continue;
-      if (area.kind === 'tabs') {
-        const local = column - area.left;
-        const hit = (area.segments || []).find((seg) => local >= seg.start && local < seg.end);
-        if (hit) {
-          if (hit.action === 'left') {
-            area.onScroll?.(-1);
-          } else if (hit.action === 'right') {
-            area.onScroll?.(1);
-          } else if (hit.name) {
-            switchView(hit.name);
-          }
-        }
-        return;
-      }
-      if (area.kind === 'stage') {
-        switchView('stage');
+      if (area.kind === 'sidebar') {
+        const item = sidebarItemAt(area, row);
+        if (item) switchView(item);
         return;
       }
       if (area.kind === 'approval') {
@@ -3188,9 +3564,13 @@ function Stage() {
   };
 
   useInput((input, key) => {
-    if (key.ctrl && input === 'c') {
+    const ctrl = key.ctrl === true;
+    const mod = ctrl || key.meta === true;
+    const lower = String(input || '').toLowerCase();
+
+    if (ctrl && input === 'c') {
       if (viewApproval) return;
-      if (composer) {
+      if (composerRef.current) {
         setComposerText('', 0);
         return;
       }
@@ -3203,7 +3583,7 @@ function Stage() {
       app.exit();
       return;
     }
-    if (key.ctrl && (input === 'j' || input === '\n')) { insertText('\n'); return; }
+    if (ctrl && (input === 'j' || input === '\n')) { insertText('\n'); return; }
 
     if (viewApproval) {
       const choices = viewApproval.choices && viewApproval.choices.length
@@ -3223,6 +3603,32 @@ function Stage() {
       return;
     }
 
+    // Stock readline editing chords. Checked before the menus so they still work
+    // while a completion menu is open.
+    if (ctrl && lower === 'a') { moveComposerCursor(0); return; }
+    if (ctrl && lower === 'e') { moveComposerCursor(composerRef.current.length); return; }
+    if (ctrl && lower === 'u') {
+      const result = killToLineStart(composerRef.current, composerCursorRef.current);
+      setComposerText(result.value, result.cursor, true);
+      return;
+    }
+    if (ctrl && lower === 'k') {
+      const result = killToLineEnd(composerRef.current, composerCursorRef.current);
+      setComposerText(result.value, result.cursor, true);
+      return;
+    }
+    if (ctrl && lower === 'w') { deleteBackward(true); return; }
+    if (ctrl && lower === 'z') { undoComposer(); return; }
+    if (ctrl && (lower === 'y' || (key.shift && lower === 'z'))) { redoComposer(); return; }
+    if (ctrl && lower === 'p') { recallHistory(-1); return; }
+    if (ctrl && lower === 'n') { recallHistory(1); return; }
+    if (ctrl && lower === 'd' && !composerRef.current) { app.exit(); return; }
+    if (key.meta && lower === 'b') { moveComposerCursor(wordLeft(composerRef.current, composerCursorRef.current)); return; }
+    if (key.meta && lower === 'f') { moveComposerCursor(wordRight(composerRef.current, composerCursorRef.current)); return; }
+    if (key.meta && lower === 'd') { deleteForward(true); return; }
+    if (key.home) { moveComposerCursor(0); return; }
+    if (key.end) { moveComposerCursor(composerRef.current.length); return; }
+
     if (pickerOpen) {
       if (key.upArrow) {
         setPickerIndex((i) => (i - 1 + pickerRows.length) % pickerRows.length);
@@ -3233,7 +3639,7 @@ function Stage() {
         return;
       }
       if (key.escape) { setPickerOpen(false); setPickerMode(null); return; }
-      if (key.return) {
+      if (key.return || key.tab) {
         commitPicker(pickerRows[pickerIndex]);
         return;
       }
@@ -3255,40 +3661,17 @@ function Stage() {
         return;
       }
       if (key.escape) { setSlashOpen(false); return; }
-      if (key.return) {
-        const item = slashItems[slashIndex];
-        if (!item || item.busy) return;
-        if (item.isBack) {
-          setComposerText('', 0);
-          setSlashOpen(false);
-          return;
-        }
-        if (menuKind === 'skill') {
-          const next = `${item.text} `;
-          setComposerText(next, next.length);
-          setSlashOpen(false);
-          setSlashIndex(0);
-          return;
-        }
-        if (item.text === '@mention') {
-          openPicker('mention');
-          return;
-        }
-        if (item.text === '@focus') {
-          openPicker('focus');
-          return;
-        }
+      if (key.return || key.tab) {
+        acceptSlashItem(slashItems[slashIndex]);
         return;
       }
       if (key.backspace || key.delete) {
-        const next = key.backspace
-          ? composer.slice(0, Math.max(0, composerCursor - 1)) + composer.slice(composerCursor)
-          : composer.slice(0, composerCursor) + composer.slice(composerCursor + 1);
-        setComposer(next);
-        setComposerCursor(key.backspace ? Math.max(0, composerCursor - 1) : composerCursor);
+        if (key.backspace) deleteBackward();
+        else deleteForward();
+        const next = composerRef.current;
         setSlashIndex(0);
         if (menuKind === 'at' && (!next || !next.startsWith('@'))) setSlashOpen(false);
-        if (menuKind === 'skill' && (!next || !next.startsWith('/'))) setSlashOpen(false);
+        if (menuKind === 'slash' && (!next || !next.startsWith('/'))) setSlashOpen(false);
         return;
       }
       if (input === ' ') {
@@ -3296,39 +3679,29 @@ function Stage() {
         insertText(' ');
         return;
       }
-      if (!input || key.ctrl || key.meta) return;
-      const nls = input.search(/[\r\n]/);
-      if (nls >= 0) {
-        insertText(input.slice(0, nls));
-        return;
-      }
-      const inserted = input;
-      const nextText = composer.slice(0, composerCursor) + inserted + composer.slice(composerCursor);
+      if (!input || ctrl || key.meta || input.startsWith('\u001b')) return;
+      const inserted = sanitizeComposerInput(input);
+      if (!inserted) return;
+      const base = composerRef.current;
+      const cursor = composerCursorRef.current;
+      const nextText = base.slice(0, cursor) + inserted + base.slice(cursor);
       insertText(inserted);
       setSlashIndex(0);
       if (menuKind === 'at') {
         const nextQuery = nextText.split(/\s+/)[0] || '@';
-        if (!AT_COMMANDS.some((item) => item.display.startsWith(nextQuery))) {
-          setSlashOpen(false);
-        }
-      } else if (menuKind === 'skill' && !nextText.startsWith('/')) {
+        if (!AT_COMMANDS.some((item) => item.display.startsWith(nextQuery))) setSlashOpen(false);
+      } else if (menuKind === 'slash' && !nextText.startsWith('/')) {
         setSlashOpen(false);
       }
       return;
     }
 
-    if (!composer.trim() && tabCursor !== view && isEnterKey(input, key)) {
+    if (!composerRef.current.trim() && tabCursor !== view && isEnterKey(input, key)) {
       switchView(tabCursor);
       return;
     }
-    if (key.pageUp) {
-      scrollBy(4);
-      return;
-    }
-    if (key.pageDown) {
-      scrollBy(-4);
-      return;
-    }
+    if (key.pageUp) { scrollBy(4); return; }
+    if (key.pageDown) { scrollBy(-4); return; }
     if (key.tab) { cycleView(key.shift ? -1 : 1); return; }
     if (key.escape) {
       if (view !== 'stage') { switchView('stage'); return; }
@@ -3336,70 +3709,72 @@ function Stage() {
       return;
     }
 
-    const shiftArrow = /^\u001b\[1;2([ABCD])$/.exec(input);
-    if (shiftArrow) {
-      room.cycleFocus(shiftArrow[1] === 'A' || shiftArrow[1] === 'D' ? -1 : 1);
-      return;
-    }
-    if (key.shift && (key.upArrow || key.leftArrow)) { room.cycleFocus(-1); return; }
-    if (key.shift && (key.downArrow || key.rightArrow)) { room.cycleFocus(1); return; }
-    if (composer && (key.leftArrow || key.rightArrow)) {
-      setComposerCursor((c) => key.leftArrow ? Math.max(0, c - 1) : Math.min(composer.length, c + 1));
-      return;
-    }
-    if (composer && (key.upArrow || key.downArrow)) {
-      // A non-empty composer owns the arrows: vertical arrows must not switch tabs.
-      return;
-    }
-    if (!composer && (key.upArrow || key.downArrow || key.leftArrow || key.rightArrow)) {
-      moveView(key.upArrow ? 'up' : key.downArrow ? 'down' : key.leftArrow ? 'left' : 'right');
-      return;
-    }
-    if (input.startsWith('\u001b')) return;
+    if (key.shift && key.upArrow) { scrollBy(1); return; }
+    if (key.shift && key.downArrow) { scrollBy(-1); return; }
 
-    if (viewApproval && (input === 'a' || input === 'A')) { respondApproval('once', viewApproval); return; }
-    if (viewApproval && (input === 'd' || input === 'D')) { respondApproval('deny', viewApproval); return; }
+    if (key.leftArrow || key.rightArrow) {
+      if (!composerRef.current) {
+        moveView(key.leftArrow ? 'left' : 'right');
+        return;
+      }
+      const base = composerRef.current;
+      const cursor = composerCursorRef.current;
+      moveComposerCursor(key.leftArrow
+        ? (mod ? wordLeft(base, cursor) : Math.max(0, cursor - 1))
+        : (mod ? wordRight(base, cursor) : Math.min(base.length, cursor + 1)));
+      return;
+    }
+    if (key.upArrow || key.downArrow) {
+      if (!composerRef.current) {
+        moveView(key.upArrow ? 'up' : 'down');
+        return;
+      }
+      const next = lineNav(composerRef.current, composerCursorRef.current, key.upArrow ? -1 : 1);
+      if (next !== null) moveComposerCursor(next);
+      else recallHistory(key.upArrow ? -1 : 1);
+      return;
+    }
+    if (String(input).startsWith('\u001b')) return;
+
     if (key.return) {
-      if (key.ctrl || key.meta || key.shift) { insertText('\n'); return; }
-      if (/\\$/.test(composer)) {
-        const next = composer.slice(0, -1) + '\n';
-        setComposerText(next, next.length);
+      if (ctrl || key.meta || key.shift) { insertText('\n'); return; }
+      if (/\\$/.test(composerRef.current)) {
+        const next = composerRef.current.slice(0, -1) + '\n';
+        setComposerText(next, next.length, true);
         return;
       }
       submit();
       return;
     }
-    if (key.backspace) { deleteBackward(); return; }
-    if (key.delete) { deleteForward(); return; }
-    if (!input || key.ctrl || key.meta) return;
-    const nl = input.search(/[\r\n]/);
-    if (nl >= 0) {
-      insertText(input);
-      return;
-    }
+    if (key.backspace) { deleteBackward(ctrl || key.meta); return; }
+    if (key.delete) { deleteForward(ctrl || key.meta); return; }
+    if (!input || ctrl || key.meta) return;
 
-    if (!composer && input.startsWith('@')) {
-      const q = input.split(/\s+/)[0] || '@';
-      const hasSpace = /\s/.test(input);
-      setComposerText(input, input.length);
+    const value = sanitizeComposerInput(input);
+    if (!value) return;
+    const base = composerRef.current;
+    const cursor = composerCursorRef.current;
+    const tokenStart = cursor === 0 || /\s/.test(base[cursor - 1]);
+    const q = value.split(/\s+/)[0] || '';
+    const hasSpace = /\s/.test(value);
+
+    if (value.startsWith('@') && tokenStart) {
+      setComposerText(base.slice(0, cursor) + value + base.slice(cursor), cursor + value.length, true);
       setSlashOpen(!hasSpace && AT_COMMANDS.some((item) => item.display.startsWith(q)));
       setSlashIndex(0);
       return;
     }
 
-    if (!composer && input.startsWith('/')) {
-      const q = input.split(/\s+/)[0] || '/';
-      const hasSpace = /\s/.test(input);
-      setComposerText(input, input.length);
+    if (value.startsWith('/') && tokenStart && !base) {
+      setComposerText(base.slice(0, cursor) + value + base.slice(cursor), cursor + value.length, true);
       setSlashOpen(!hasSpace && !/^\/(stop|continue)$/i.test(q));
       setSlashIndex(0);
       return;
     }
 
-    insertText(input);
+    insertText(value);
   });
 
-  const bodyWidth = Math.min(96, Math.max(20, columns - 2));
   const bubbleWidth = Math.max(20, Math.min(90, bodyWidth - 6));
   const all = room.bubbles;
   const lens = lensBubbles(all, view);
@@ -3445,34 +3820,40 @@ function Stage() {
     ? 'Type your message to the room here. Directional Key or Tab to switch'
     : `Type your message to ${focusShort} here. Directional Key or Tab to switch`;
 
-  const statusAnchor = primary;
-  const statusAnchorName = statusAnchor ? statusAnchor.name : focusedName;
   const statusSource = resolveStatusSource(bots, room.roster, room.focusName);
-  const statusBots = statusSource ? [statusSource] : [];
-  const statusRows = statusBots.map((b) => {
-    // Only the primary/default profile is branded by the launching skin. A non-default
-    // row must not inherit that icon: it renders as a stray leading glyph before the name.
-    const queuedCount = (room.queues[b.name] || 0) + Math.max(0, (room.pending[b.name] || 0) - 1);
-    const gate = room.gates && b.endpoint ? room.gates.get(b.endpoint) : null;
-    const capacityInfo = gate
-      ? { max: gate.max, slots: gate.slots, mode: gate.max <= 1 ? 'serial' : 'parallel' }
-      : null;
-    const runtime = b.placeholder
-      ? { model: b.modelHint }
-      : (room.runtimes[b.name] || (b.modelHint ? { model: b.modelHint } : undefined));
-    const status = b.placeholder ? 'not-ready' : (room.statuses[b.name] || 'ready');
-    const parts = statusParts(b.name, runtime, status, t, room.liveMetrics[b.name], room.tick, columns, room.tools[b.name], room.unread[b.name] || 0, room.thinking[b.name], queuedCount, capacityInfo, b.modelHint || '', approvalNames.has(b.name));
-    const anchor = b.name === statusAnchorName;
-    return {
-      key: b.name,
-      focused: b.name === focusedName,
-      icon: b.primary ? (b.icon || '') : '',
-      ...parts,
-      profile: anchor && b.primary ? `${parts.profile} (default)` : parts.profile,
-    };
-  });
+  const statusBot = statusSource || null;
+  const statusGate = statusBot && room.gates && statusBot.endpoint ? room.gates.get(statusBot.endpoint) : null;
+  const statusCapacity = statusGate
+    ? { max: statusGate.max, slots: statusGate.slots, mode: statusGate.max <= 1 ? 'serial' : 'parallel' }
+    : null;
+  const statusQueued = statusBot
+    ? (room.queues[statusBot.name] || 0) + Math.max(0, (room.pending[statusBot.name] || 0) - 1)
+    : 0;
+  const statusRuntime = statusBot
+    ? (statusBot.placeholder
+      ? { model: statusBot.modelHint }
+      : (room.runtimes[statusBot.name] || (statusBot.modelHint ? { model: statusBot.modelHint } : {})))
+    : {};
+  const statusValue = statusBot ? (statusBot.placeholder ? 'not-ready' : (room.statuses[statusBot.name] || 'ready')) : 'not-ready';
+  const statusBarVisible = statusBarMode !== 'off';
+  const statusBar = statusBarVisible ? h(StatusDataRow, {
+    runtime: statusRuntime,
+    status: statusValue,
+    live: statusBot ? room.liveMetrics[statusBot.name] : null,
+    t,
+    columns: bodyWidth,
+    tool: statusBot ? room.tools[statusBot.name] : null,
+    unreadCount: statusBot ? (room.unread[statusBot.name] || 0) : 0,
+    thinking: statusBot ? !!room.thinking[statusBot.name] : false,
+    queuedCount: statusQueued,
+    capacityInfo: statusCapacity,
+    modelHint: statusBot ? (statusBot.modelHint || '') : '',
+    hasApproval: statusBot ? approvalNames.has(statusBot.name) : false,
+    focused: view !== 'stage',
+    tick: room.tick,
+  }) : null;
 
-  const composerRule = '─'.repeat(Math.max(20, columns - 2));
+  const composerRule = '─'.repeat(Math.max(20, bodyWidth));
   const bubbleTail = (b) => {
     const parts = Array.isArray(b.parts) ? b.parts : [];
     const texts = parts.filter((part) => part.kind === 'text');
@@ -3483,7 +3864,6 @@ function Stage() {
 
   // Fixed chrome: one version row, one scroll-hint row, the status board,
   // three composer rows, and three bottom rows. Menu rows are budgeted separately.
-  const maxStatusRows = 1;
   const pickerRowsVisible = pickerOpen ? pickerItems.length : 0;
   const slashRowsVisible = slashOpen && slashItems.length ? slashWindow.length : 0;
   const menuRowsVisible = pickerRowsVisible + slashRowsVisible;
@@ -3542,59 +3922,46 @@ function Stage() {
       : h(MemoBubble, bubbleProps(b, displayTextFor(b), room.tick))
   ));
 
-  const statusBar = h(Box, { marginTop: 0, height: maxStatusRows, flexDirection: 'column', width: Math.max(20, columns - 2), flexShrink: 0 },
-    ...statusRows.map((row) => {
-      const titleColor = row.dim ? 'gray' : (row.focused ? 'yellow' : row.color);
-      const titleBold = row.focused && !row.dim;
-      const detailColor = row.dim ? 'gray' : row.color;
-      return h(Text, {
-      key: row.key, wrap: 'truncate-end',
-    },
-      row.icon ? h(Text, { color: titleColor, bold: titleBold, dimColor: row.dim }, `${row.icon}  `) : null,
-      h(Text, { color: titleColor, bold: titleBold, dimColor: row.dim }, row.profile),
-      h(Text, { color: titleColor, dimColor: row.dim }, ' · '),
-      h(Text, { color: titleColor, bold: titleBold, dimColor: row.dim }, row.model),
-      h(Text, { color: detailColor, dimColor: row.dim }, ` · ${row.contextLabel}`),
-      row.bar ? h(Text, { color: row.dim ? 'gray' : row.barColor, dimColor: row.dim }, ` · [${row.bar}] ${row.pctText}`) : null,
-      row.capacityLabel ? h(Text, { color: detailColor, dimColor: row.dim }, ` · ${row.capacityLabel}`) : null,
-      row.cacheHit ? h(Text, { color: detailColor, dimColor: row.dim }, ` · ${row.cacheHit}`) : null,
-      row.compressions ? h(Text, { color: detailColor, dimColor: row.dim }, ` · ${row.compressions}`) : null,
-      h(Text, { color: detailColor, dimColor: row.dim }, ` · ${row.latency}`),
-      h(Text, { color: detailColor, dimColor: row.dim }, ` · ${row.tps}`),
-      row.subagents ? h(Text, { color: detailColor, dimColor: row.dim }, ` · ${row.subagents}`) : null,
-      row.activity ? h(Text, { color: row.activityColor }, ` · ${row.activity}`) : null,
-      row.thinkingLabel ? h(Text, { color: row.dim ? 'gray' : t.muted }, `  ${row.thinkingLabel}`) : null,
-      row.toolLabel ? h(Text, { color: row.dim ? 'gray' : (t.tool || t.accent) }, `  ${row.toolLabel}`) : null,
-      row.queuedLabel ? h(Text, { color: row.dim ? 'gray' : t.muted }, `  ${row.queuedLabel}`) : null);
-    }));
+  const statusBarTop = statusBarMode === 'top' ? statusBar : null;
+  const statusBarBottom = statusBarMode === 'bottom' ? statusBar : null;
+  const bottomRule = h(Text, {
+    key: 'bottom-rule',
+    color: t.border,
+    dimColor: true,
+    wrap: 'truncate-end',
+  }, '═'.repeat(Math.max(20, bodyWidth)));
 
-  return h(Box, { flexDirection: 'column', paddingX: 1, height: rows },
-    h(Box, { flexDirection: 'column', flexShrink: 0 },
-      h(StagePanelBar, { focusedName, total: room.roster.length, view, t, columns })),
-    h(Box, { flexGrow: 0, flexShrink: 0, flexDirection: 'column', width: '100%', justifyContent: 'flex-start' },
-      scrollLine > 0
-        ? h(Text, { key: 'scroll-hint', color: t.muted, dimColor: true, wrap: 'truncate-end' },
-          `↓ ${hiddenNewer} newer · PgDn`)
-        : h(Box, { key: 'scroll-space', height: 1, flexShrink: 0 }),
-      h(Box, {
-        key: 'transcript-viewport',
-        ref: viewportRef,
-        height: contentViewportHeight,
-        flexShrink: 0,
-        flexDirection: 'column',
-        width: '100%',
-        overflowY: 'hidden',
-        contentOffsetY,
-        justifyContent: 'flex-start',
-      },
-        h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0 },
-          h(StageBanner, { columns, t }),
-          ...transcriptBubbles))),
+  const content = h(Box, {
+    flexDirection: 'column',
+    flexGrow: 1,
+    flexShrink: 1,
+    width: bodyWidth,
+    justifyContent: 'flex-start',
+  },
+    statusBarTop,
+    scrollLine > 0
+      ? h(Text, { key: 'scroll-hint', color: t.muted, dimColor: true, wrap: 'truncate-end' },
+        `↓ ${hiddenNewer} newer · PgDn`)
+      : h(Box, { key: 'scroll-space', height: 1, flexShrink: 0 }),
+    h(Box, {
+      key: 'transcript-viewport',
+      ref: viewportRef,
+      height: contentViewportHeight,
+      flexShrink: 0,
+      flexDirection: 'column',
+      width: '100%',
+      overflowY: 'hidden',
+      contentOffsetY,
+      justifyContent: 'flex-start',
+    },
+      h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0 },
+        h(StageBanner, { columns: bodyWidth, t }),
+        ...transcriptBubbles)),
     approval ? h(ApprovalCard, {
       approval,
       selected: approvalSel,
       t,
-      columns,
+      columns: bodyWidth,
       maxCommandRows: maxApprovalCommandRows,
       registerClickArea,
       onChoose: (choice) => respondApproval(choice, approval),
@@ -3611,22 +3978,22 @@ function Stage() {
       h(Box, { flexDirection: 'column', flexGrow: 1 },
         ...slashWindow.map((item, i) => {
           const idx = slashOffset + i;
-          const active = idx === slashIndex;
+          const activeItem = idx === slashIndex;
           return h(Box, {
             key: item.display,
-            backgroundColor: active ? t.completionCurrentBg : undefined,
+            backgroundColor: activeItem ? t.completionCurrentBg : undefined,
             flexDirection: 'row',
             width: '100%',
           },
             h(Box, { flexShrink: 0, width: slashNameWidth },
               h(Text, {
-                bold: active,
-                color: active ? t.primary : t.text,
+                bold: activeItem,
+                color: activeItem ? t.primary : t.text,
                 wrap: 'truncate-end',
               }, ` ${item.display}`)),
             h(Box, { flexGrow: 1 },
               h(Text, {
-                color: active ? t.accent : t.muted,
+                color: activeItem ? t.accent : t.muted,
                 wrap: 'truncate-end',
               }, item.meta)));
         })),
@@ -3682,8 +4049,7 @@ function Stage() {
         ...scrollbarLines(pickerOffset, pickerRows.length, pickerItems.length).map((ch, i) =>
           h(Text, { key: i, color: ch === '┃' ? t.primary : t.muted }, ch))) : null) : null,
     room.notice ? h(Box, {}, h(Text, { color: t.muted, dimColor: true }, room.notice)) : null,
-    h(StageRoomRow, { view, cursor: tabCursor, t, columns, registerClickArea }),
-    h(Box, { flexDirection: 'column', flexShrink: 0 },
+    h(Box, { flexDirection: 'column', flexShrink: 0, width: bodyWidth },
       h(Text, { color: t.border, dimColor: true }, composerRule),
       composer
         ? h(Text, { wrap: 'wrap' },
@@ -3701,14 +4067,27 @@ function Stage() {
             dimColor: view !== 'stage' && !!lastLine,
           }, view === 'stage' ? composerHint : (lastLine || composerHint))),
       h(Text, { color: t.border, dimColor: true }, composerRule)),
-    statusBar,
-    h(Text, {
-      key: 'tabs-rule',
-      color: t.border,
-      dimColor: true,
-      wrap: 'truncate-end',
-    }, '═'.repeat(Math.max(20, columns - 2))),
-    h(StageTabs, { tabs, view, cursor: tabCursor, unread: room.unread, statuses: room.statuses, t, columns, tick: room.tick, registerClickArea, approvalNames }));
+    statusBarBottom,
+    bottomRule);
+
+  return h(Box, { flexDirection: 'column', paddingX: 1, height: rows },
+    h(Box, { flexDirection: 'column', flexShrink: 0 },
+      h(StagePanelBar, { focusedName, total: room.roster.length, view, t, columns })),
+    h(Box, { flexDirection: 'row', width: '100%', height: Math.max(6, rows - 1), flexShrink: 0 },
+      h(ProfileSidebar, {
+        tabs,
+        view,
+        cursor: tabCursor,
+        unread: room.unread,
+        statuses: room.statuses,
+        t,
+        columns,
+        tick: room.tick,
+        registerClickArea,
+        approvalNames,
+        height: Math.max(6, rows - 1),
+      }),
+      content));
 }
 
 let mouseTrackingEnabled = false;

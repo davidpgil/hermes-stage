@@ -34,17 +34,23 @@ not capped at six and no sharding is needed.
   interrupts a busy profile, or exits; Ink's `exitOnCtrlC` is disabled so Stage
   owns that chord. `/stop` in a profile lens interrupts only that profile and seals
   its partial reply with `*[interrupted]*`.
-- **Profile lenses** — tabs render a filtered view of the same plugin room log:
-  user messages aimed at the profile and that profile's own replies. Messages
-  between other profiles are excluded. A bare `STAGE` message remains in `STAGE`.
-  The tab row is projected at render time into last-speech order (the most recent
-  speaker is leftmost) while the frozen room roster order is unchanged. The active
-  tab paints a background one shade brighter than the tab row.
+- **Profile lenses** — rail buttons render a filtered view of the same plugin
+  room log: user messages aimed at the profile and that profile's own replies.
+  Messages between other profiles are excluded. A bare `STAGE` message remains in
+  `STAGE`. The left rail is projected at render time into last-speech order (the
+  most recent speaker is topmost) while the frozen room roster order is unchanged.
+  The active button paints its whole three-row frame with `#262626` and a gold
+  border; a one-row dead gap separates buttons.
 - **Discussion policy** — the plugin schedules responders (a named mention, or all
   members for a bare `STAGE` message), runs up to three rounds, and uses
   `max(10, members × 3)` messages per discussion.
-- **Status board** — fed by the driver's `member_activity`: running, waiting for
-  approval, and the member's model.
+- **Data row** — fed by `session.info` and `session.usage` frames captured into
+  `PluginRoom.runtime_by_profile`: model and reasoning effort, context usage,
+  latency, token rate, cache hit, compressions, subagents, totals, capacity,
+  credit spend, thinking, active tool, queued state, and focus. The plugin
+  refreshes the focused profile on the status interval; it does not read every
+  profile every tick. The row is width-budgeted and `/statusbar
+  [on|off|top|bottom]` controls its placement.
 - **Peer sends** — `message.member` carries `peer_targets` / `peer_names` for a reply
   that cites other members. That reply still pulls the peers into the next round, but
   its own profile lens renders a dim `💭 messaged <peers>` thought summary instead of
@@ -75,14 +81,16 @@ not capped at six and no sharding is needed.
   the transcript viewport. The approval command wraps to the available card width;
   the picker scrolls. An approval card is centered vertically: its visible box
   starts at `floor((rows - cardRows) / 2)`, the viewport above absorbs the freed
-  rows, and a spacer below keeps the composer/status/tab chrome at the bottom.
+  rows, and a spacer below keeps the composer and rail chrome at the bottom.
   When the terminal cannot fit that split, the card falls back to the
   bottom-of-transcript layout.
-- **Profile-scoped skills** — a profile tab's `/` menu calls the gateway's
-  `commands.catalog` with that profile and renders only the skill entries. On
-  submit, Stage calls `slash.exec` for the member's hidden session; the gateway
-  expands the skill into a user payload, and Stage submits that payload through
-  `prompt.submit`. The skill turn is single-member and does not start peer rounds.
+- **Profile-scoped commands** — a rail button's `/` menu calls the gateway's
+  `commands.catalog` with that profile and renders executable registry commands,
+  plugin quick rows, and skill entries. On submit, Stage calls `slash.exec` for
+  the member's hidden session; a skill expands into a user payload submitted
+  through `prompt.submit`, while a registry command output renders as a
+  command-tagged machine row. The skill turn is single-member and does not start
+  peer rounds.
 
 ## Event flow
 
@@ -96,16 +104,15 @@ instead of silence.
 
 ## Rendering model
 
-Stage uses Ink with a fixed transcript viewport and incremental repainting. Profile
-tabs are not separate sessions; they are lens views over the shared room state.
-The tab row has a cursor distinct from the active lens: arrow keys move the
-cursor highlight only, Enter activates it (on an empty composer), Tab/Shift+Tab
-activates directly, and a click activates a tab or the `STAGE` row through
-`useBoxMetrics` hit-testing. Moving the cursor therefore does not clear unread
-counts or reload the transcript. The status board shows the focused member's
-activity and model. Only the primary/default row carries the launch-skin icon; a
-non-default row must not inherit that icon (it would show as a stray leading
-glyph before the name).
+Stage uses Ink with a fixed transcript viewport and incremental repainting. The
+left rail buttons are not separate sessions; they are lens views over the shared
+room state. The rail has a cursor distinct from the active lens: arrow keys move
+the cursor highlight only, Enter activates it (on an empty composer), Tab/Shift+Tab
+activates directly, and a click activates a rail button through absolute
+`measureElement` hit-testing. Moving the cursor therefore does not clear unread
+counts or reload the transcript. The data row shows the focused member's runtime
+and usage. Click targets are three-row buttons with a one-row dead gap; gap and
+scroll-marker rows do not select a profile.
 
 Bubbles are directional: the user's own bubbles and a peer-initiating bot bubble sit
 left; ordinary bot replies sit right; ambient machine notices render as a full-width
@@ -114,10 +121,10 @@ full frame; there is no collapse/expand toggle. Completed and in-progress dialog
 bubbles share one `at`-epoch order; a streaming reply keeps its turn timestamp
 instead of being pinned below newer completed bubbles. Bubble headers carry the local
 `YYYY-MM-DD HH:MM` stamp; ambient machine rows carry it on their tag line. The
-`STAGE` room row is clickable.
+`STAGE` rail button is clickable.
 
-Terminal mouse tracking is always on so profile tabs, the `STAGE` row and approval
-choices are clickable. Native terminal drag selection
+Terminal mouse tracking is always on so rail buttons and approval choices are
+clickable. Native terminal drag selection
 is therefore not available. App-level text selection and copy are a future feature,
 not yet implemented; there is no runtime toggle.
 
@@ -166,8 +173,9 @@ not yet implemented; there is no runtime toggle.
 - Cron jobs, public profile speech, and background-process / delegation
   notifications are mirrored plugin-side from each profile's `state.db`; they do
   not live in the plugin room log.
-- The status board shows context, latency and token rate as unavailable; the
-  plugin driver does not expose per-member session usage.
+- The data row shows context, latency and token rate from the gateway's session
+  usage frames; the plugin driver refreshes the focused profile on the status
+  interval.
 - The plugin room roster has no gateway cap and uses no sharding. Its message
   budget scales with the roster (`max(10, members × 3)`).
 

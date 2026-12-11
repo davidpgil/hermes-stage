@@ -2,7 +2,7 @@
 
 Hermes Stage is a terminal-based, multi-profile bot room for Hermes Agent. Running
 `hermes stage` opens one shared transcript in a **plugin-owned hosted room**: the
-`STAGE` view shows the full room, while each profile tab is a lens over the same
+`STAGE` view shows the full room, while each profile is a lens over the same
 conversation. A profile lens shows only user messages aimed at that profile and
 that profile's own replies; a bare `STAGE` message stays in `STAGE`.
 
@@ -26,21 +26,24 @@ command, and the private reply body is not mirrored into Stage.
 ## What it gives you
 
 - One plugin-owned room for any roster size instead of one session per profile.
-- Profile tabs that act as display lenses over the same transcript; the selected
-  tab is highlighted one shade brighter than the tab-row background.
+- A left profile rail of framed buttons acts as display lenses over the same
+  transcript; clicking a button selects and highlights that profile. `STAGE` is
+  the first rail button.
 - Member sessions created per profile on demand, titled `Group: <room>`, hidden
   from the session picker.
 - Local transcript persistence across Stage restarts.
 - Completed transcript bubbles always show their full frame. There is no
   collapse/expand toggle and no clickable bubble hit area. The visible transcript
   is ordered by bubble timestamp, and in-progress replies share that same
-  chronological order instead of being pinned below it. The `STAGE` room row is
-  clickable.
+  chronological order instead of being pinned below it. The `STAGE` rail button
+  is clickable.
 - Approvals surfaced as in-room cards and answered with `approval.respond`; the
   card is vertically centered in the terminal.
-- Profile-scoped `/` skill menu: each profile tab lists that profile's skills and
-  loads a selected skill through the gateway. A `skills.changed` gateway signal
-  refreshes the open catalog.
+- Profile-scoped `/` menu: each rail button lists executable gateway commands,
+  plugin quick rows, and that profile's skills. A selected skill loads through
+  the gateway as a single-member turn; a registry command output renders as a
+  command-tagged machine row. A `skills.changed` gateway signal refreshes the
+  open catalog.
 - Self-improvement review summaries from the gateway's `review.summary` frame are
   shown as dim room rows, so newly learned or updated skills and memories are not
   lost to a transient status flash.
@@ -53,10 +56,12 @@ command, and the private reply body is not mirrored into Stage.
   delegation notifications mirrored from each profile's `state.db`. A local
   bot-to-bot DM is reduced to a dim `<sender> messages <recipient>` line instead
   of its raw background command.
-- A focused status board for each profile, fed by the plugin driver's member
-  activity, with the model and the brain's `cap n/n serial` label from a
-  profile-scoped broker using the profile's own scoped credential (no credential enters Stage). Only the primary/default row
-  carries the launch-skin icon; non-default rows start with the bare profile name.
+- A focused data row for the active profile, fed by the gateway's `session.info`
+  and `session.usage` frames: model and reasoning effort, context usage, token
+  rate, latency, cache hit, compressions, subagents, totals, and capacity. The
+  row is width-budgeted and `/statusbar [on|off|top|bottom]` controls its
+  placement. The brain's `cap n/n serial` label comes from a profile-scoped
+  broker using the profile's own scoped credential (no credential enters Stage).
 - Rounds and a reply budget that scales with the seated roster.
 - Live turn feedback: reasoning, tool calls and their output stream into the
   member's bubble as the gateway emits them, ending with the settled reply.
@@ -65,6 +70,11 @@ command, and the private reply body is not mirrored into Stage.
 - Fast restarts: the gateway dial target is reused after the first successful
   attach, so later launches mint only the host-scoped ticket.
 - `/stop` interrupts active member sessions; `/continue` clears a bounded pause.
+- `/statusbar [on|off|top|bottom]` toggles or moves the data row; `/quit` exits.
+- Stock composer keymap: Ctrl+A/E, Ctrl+U/K, Ctrl+W, Alt+D, Alt+B/F, Ctrl+Z/Y,
+  Ctrl+P/N, Home/End, Ctrl+Backspace/Delete, Ctrl+D, and Tab-to-accept.
+- `@` context references: `@diff`, `@staged`, `@file:`, `@folder:`, `@git:`,
+  `@url:`, and `@session:`.
 - Failures are surfaced as notices instead of silently swallowed.
 - A configurable roster of Hermes profiles.
 
@@ -114,16 +124,17 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed and the message appears in that profile's lens, not the other
-  profile tabs.
+  profile lenses.
 - A bare message in `STAGE` stays in `STAGE`; it is not duplicated into every
   profile lens.
 - `@name` routes the message through the plugin room's member handles. Display names
   are normalized to profile handles before sending. There is no broadcast address.
 - **Tab / Shift+Tab** cycles profile lenses and activates them.
-- **Up/Down/Left/Right** move the tab cursor without changing the active lens or
-  clearing unread. **Enter** on an empty composer opens the highlighted tab.
-- **Click** a profile tab, or the `STAGE` row, to activate it. Completed
-  transcript bubbles are not clickable.
+- **Up/Down/Left/Right** move the rail cursor without changing the active lens or
+  clearing unread. **Enter** on an empty composer activates the highlighted
+  profile button.
+- **Click** a rail button to activate it. Completed transcript bubbles are not
+  clickable.
 - **Esc** returns to the `STAGE` room.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
@@ -131,12 +142,15 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   transcript is ordered by each bubble's stored timestamp; streaming replies are
   ordered by their turn timestamp, not pinned to the bottom.
 - **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
-- **Mouse clicks** activate profile tabs, the `STAGE` row, and approval choices.
-  Terminal mouse tracking is on so clicks work; native terminal drag selection is
-  not available. App-level text selection and copy are a future feature, not yet
-  implemented.
-- **`/`** opens the active profile tab's skill library. Select a skill row, add
-  an instruction if needed, and press Enter to load it through the gateway.
+- **Mouse clicks** activate rail buttons and approval choices. Terminal mouse
+  tracking is on so clicks work; native terminal drag selection is not available.
+  App-level text selection and copy are a future feature, not yet implemented.
+- **`/`** opens the active profile's command menu. It lists executable gateway
+  commands, plugin quick rows, and that profile's skills. Select a skill row, add
+  an instruction if needed, and press Enter to load it through the gateway. A
+  registry command renders its output as a command-tagged machine row.
+- **`/statusbar [on|off|top|bottom]`** toggles or moves the data row. **`/quit`**
+  exits.
 - **`/stop`** interrupts the room's active member sessions. In a profile lens it
   interrupts only that profile.
 - **`/continue`** clears a bounded pause.
@@ -144,16 +158,21 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   busy profile in the current lens, or exits when no profile turn is live. Sending
   text in a profile lens while that profile responds redirects its live turn.
   Ink's default Ctrl+C exit is disabled so Stage owns this clear/interrupt/exit path.
+- **Composer editing:** Ctrl+A/E, Ctrl+U/K, Ctrl+W, Alt+D, Alt+B/F, Ctrl+Z/Y,
+  Ctrl+P/N, Home/End, Ctrl+Backspace/Delete, Ctrl+D, and Tab to accept an open
+  completion row.
+- **`@` references:** `@diff`, `@staged`, `@file:`, `@folder:`, `@git:`, `@url:`,
+  and `@session:` are passed unchanged to the profile turn.
 
 Approval cards are shown only in the lens of the member that owns the approval.
 They use number keys, Up/Down plus Enter, Esc to deny, and clickable choices when
 mouse tracking is on. The command wraps inside the card instead of being cut off.
 The card's box is vertically centered; the transcript above gives up rows and a
-spacer below keeps the bottom chrome in place. A green `!` on a tab means that
-member has a pending approval.
+spacer below keeps the bottom chrome in place. A green `!` on a rail button means
+that member has a pending approval.
 
 Bubble headers carry a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
-also carry the stamp. The status board and active tab show a
+also carry the stamp. The data row and active rail button show a
 solid yellow orb while a member is busy. A queued profile uses the animated
 spinner in green; a connecting profile uses a blinking yellow orb.
 Streaming bubbles keep their animated dots.
@@ -215,7 +234,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.81.0**
+Current release: **0.82.0**
 
 ## License
 

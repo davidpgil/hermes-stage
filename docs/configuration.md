@@ -40,10 +40,9 @@ HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
 
 ## Terminal mouse mode
 
-Terminal mouse tracking is always on so profile tabs, the `STAGE` row, completed
-transcript rows and approval choices are clickable. Native terminal drag selection
-is therefore not
-available. App-level text selection and copy are planned but not implemented.
+Terminal mouse tracking is always on so rail buttons and approval choices are
+clickable. Native terminal drag selection is therefore not available. App-level
+text selection and copy are planned but not implemented.
 
 ## Profile skins
 
@@ -72,7 +71,7 @@ colors:
 room exposes no per-member session runtime. Stage therefore asks a **plugin-local,
 profile-scoped capacity broker** (`stage/profile-capacity.py`) for:
 
-- the model shown on the status board;
+- the model label shown in the focused data row when the gateway runtime is absent;
 - the `base_url` for the brain's `cap n/n serial` label;
 - the endpoint's slot count and context window.
 
@@ -83,8 +82,8 @@ The key is used for that probe request only and is never returned; Stage never
 receives a credential. The plugin does not read `.env` directly; it binds the
 profile's scope through the public `agent.secret_scope` API. Remote endpoints are
 not probed; the probe degrades to the one-slot label, and every redirect is refused.
-Slot counts are a llama-server feature. The status
-board updates non-default model labels from the broker after startup.
+Slot counts are a llama-server feature. The data row updates the focused profile's
+model label from the gateway runtime, falling back to the broker after startup.
 
 The probe is display-only: the gateway's Discussion policy owns admission. A probe
 failure degrades to a single-slot label rather than blocking the room.
@@ -98,11 +97,12 @@ stream; the driver reads each completed turn with `session.resume`.
 
 ## Controls
 
-- Arrow keys move the tab cursor; Enter on an empty composer activates it. Tab /
-  Shift+Tab activates directly; clicking a profile tab or `STAGE` activates it.
-- **Mouse clicks** activate profile tabs, the `STAGE` row, and approval choices.
-  Tracking is always on, so native terminal drag selection is not available;
-  app-level text selection and copy are a future feature, not implemented.
+- Arrow keys move the rail cursor; Enter on an empty composer activates it. Tab /
+  Shift+Tab activates directly; clicking a rail button activates it.
+- **Mouse clicks** activate rail buttons and approval choices. Tracking is always
+  on, so native terminal drag selection is not available; app-level text selection
+  and copy are a future feature, not implemented.
+- `/statusbar [on|off|top|bottom]` toggles or moves the focused data row.
 - `/stop` — `session.interrupt` for active member sessions.
 - `/continue` — clears a bounded pause.
 - Approvals — read from `session.resume` prompts per member session (each card
