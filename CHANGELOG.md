@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.86.0] - 2026-12-11
+
+### Changed
+
+- `STAGE` is a room button at the full rail content width. Profile buttons are
+  indented by two columns and narrower by that same amount, so their right edges
+  stay aligned with the room button. A later room kind, such as a team, uses the
+  same full-width treatment. The gap between the rail and the transcript is three
+  columns at 70 columns and wider, two columns from 50, and one column below that.
+
 ## [0.85.0] - 2026-12-11
 
 ### Changed

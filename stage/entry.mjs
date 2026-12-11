@@ -173,7 +173,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.85.0';
+const STAGE_VERSION = '0.86.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -1097,17 +1097,35 @@ export function tabIndicator({ status = 'ready', count = 0, needsApproval = fals
 }
 
 /**
- * Left-hand profile rail. Every seated profile gets its own framed button box,
- * a deterministic color placeholder (the slot a pixel avatar can later replace)
- * and a live status indicator. STAGE sits at the top of the same rail. A button
- * is three rows tall (top border, label, bottom border); the buttons touch with
- * no spacer row, so the pitch is three rows. Clicking anywhere on a button row
- * selects that profile; the scroll markers are not clickable. The rail scrolls
- * with the keyboard cursor and with the mouse wheel when the roster is taller
- * than the terminal.
+ * Left-hand profile rail. STAGE is a room: a full-width button. Each seated
+ * profile is one member of that room, so its button is indented and narrower,
+ * with the right edge still aligned to the room button. A later room kind
+ * (a team, for example) uses the same full-width treatment; only `kind: 'profile'`
+ * indents. Every button is three rows tall and the buttons touch. Clicking any
+ * row of a button selects it, including the indent gutter, so a smaller frame
+ * does not shrink the hit target. Scroll markers are not clickable. The rail
+ * scrolls with the keyboard cursor and with the mouse wheel when the roster
+ * is taller than the terminal.
  */
+export const RAIL_MEMBER_INSET = 2;
+
+/** Room width, member width, left inset, and the gap before the transcript. */
+export function railMetrics(columns) {
+  const cols = Math.max(0, Number(columns) || 0);
+  const gap = cols >= 70 ? 3 : cols >= 50 ? 2 : 1;
+  const roomWidth = cols >= 140 ? 16 : 15;
+  const inset = RAIL_MEMBER_INSET;
+  return {
+    width: roomWidth + gap,
+    roomWidth,
+    memberWidth: roomWidth - inset,
+    inset,
+    gap,
+  };
+}
+
 export function sidebarWidthFor(columns) {
-  return Math.max(14, Math.min(18, Math.floor(Number(columns || 0) * 0.13)));
+  return railMetrics(columns).width;
 }
 
 const RAIL_BUTTON_ROWS = 3; // top border, label row, bottom border
@@ -1130,12 +1148,12 @@ export function ProfileSidebar({
   tabs, view, cursor, unread, statuses, t, columns, tick,
   registerClickArea, approvalNames = new Set(), height = 20, onVisibleProfiles = null,
 }) {
-  const width = sidebarWidthFor(columns);
-  const boxWidth = Math.max(10, width - 1); // parent reserves one column as the content gap
-  const labelWidth = Math.max(3, boxWidth - 8); // borders 2 + avatar 2 + space 1 + glyph 3
+  const metrics = railMetrics(columns);
+  const width = metrics.width;
   const [scroll, setScroll] = React.useState(0);
   const items = [{
     key: 'stage',
+    kind: 'room',
     label: 'STAGE',
     color: profileAvatarColor('stage'),
     active: view === 'stage',
@@ -1155,6 +1173,7 @@ export function ProfileSidebar({
     });
     items.push({
       key: item.name,
+      kind: 'profile',
       label: item.name.split(' · ')[0],
       color: profileAvatarColor(item.profile || item.name),
       active: view === item.name,
@@ -1240,7 +1259,7 @@ export function ProfileSidebar({
 
   const markerRow = (glyph, count, key) => h(Text, {
     key,
-    width: boxWidth,
+    width: metrics.roomWidth,
     color: t.muted,
     dimColor: true,
     backgroundColor: SIDEBAR_BG,
@@ -1250,14 +1269,18 @@ export function ProfileSidebar({
   return h(Box, {
     ref: rowRef,
     flexDirection: 'column',
+    alignItems: 'flex-start',
     width,
     flexShrink: 0,
-    paddingRight: 1,
+    paddingRight: metrics.gap,
     backgroundColor: SIDEBAR_BG,
   },
   hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
   ...windowItems.map((item, i) => {
     const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
+    const isRoom = item.kind === 'room';
+    const buttonWidth = isRoom ? metrics.roomWidth : metrics.memberWidth;
+    const labelWidth = Math.max(3, buttonWidth - 8); // borders 2 + avatar 2 + space 1 + glyph 3
     const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
     const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
     const activeBg = item.active ? SIDEBAR_SELECTED_BG : SIDEBAR_BG;
@@ -1271,7 +1294,9 @@ export function ProfileSidebar({
       : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text;
     return h(Box, {
       key: `sidebar-${scroll + i}`,
-      width: boxWidth,
+      width: buttonWidth,
+      marginLeft: isRoom ? 0 : metrics.inset,
+      flexShrink: 0,
       height: RAIL_BUTTON_ROWS,
       flexDirection: 'row',
       borderStyle: 'round',

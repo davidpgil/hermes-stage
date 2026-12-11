@@ -28,9 +28,11 @@ command, and the private reply body is not mirrored into Stage.
 - One plugin-owned room for any roster size instead of one session per profile.
 - A left profile rail of framed three-row buttons acts as display lenses over the
   same transcript; clicking a button selects and highlights that profile. The
-  status glyph sits before the colored avatar block, and the rail is roughly half
-  its former width. The buttons touch, so the pitch is three rows. `STAGE` is the
-  first rail button. The mouse wheel scrolls the rail when the pointer is over it.
+  status glyph sits before the colored avatar block. `STAGE` is a full-width room
+  button; each profile button is indented and narrower, with the right edges
+  aligned. Three columns of padding separate the rail from the transcript on a
+  normal terminal. The buttons touch, so the pitch is three rows. The mouse wheel
+  scrolls the rail when the pointer is over it.
 - Member sessions created per profile on demand, titled `Group: <room>`, hidden
   from the session picker.
 - Local transcript persistence across Stage restarts.
@@ -242,7 +244,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.85.0**
+Current release: **0.86.0**
 
 ## License
 

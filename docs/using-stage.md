@@ -16,8 +16,11 @@ are display lenses over the same transcript, not separate private chats.
 - The active profile is a framed button: three rows tall (top border, label,
   bottom border) with a status, unread, or approval glyph at the far left, then a
   deterministic `██` avatar block, then the profile label. The whole button paints
-  `#262626` with a gold border when active. Buttons touch, so the pitch is three
-  rows; the rail is roughly half its former width.
+  `#262626` with a gold border when active. `STAGE` is a room button at full
+  width; profile buttons are indented two columns and narrower, with the right
+  edges aligned. Three columns of padding separate the rail from the transcript
+  on a normal terminal. Buttons touch, so the pitch is three
+  rows.
 - Clicking a rail button activates that profile. The rail scrolls in whole
   buttons with `▲` / `▼` markers when the roster is taller than the frame.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
