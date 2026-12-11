@@ -99,9 +99,11 @@ stream; the driver reads each completed turn with `session.resume`.
 
 - Arrow keys move the rail cursor; Enter on an empty composer activates it. Tab /
   Shift+Tab activates directly; clicking a rail button activates it.
-- **Mouse clicks** activate rail buttons and approval choices. Tracking is always
-  on, so native terminal drag selection is not available; app-level text selection
-  and copy are a future feature, not implemented.
+- **Mouse clicks** activate rail buttons and approval choices. The mouse wheel
+  over the rail scrolls the profile window by one profile without moving the
+  cursor; elsewhere it scrolls the transcript. Tracking is always on, so native
+  terminal drag selection is not available; app-level text selection and copy
+  are a future feature, not implemented.
 - `/statusbar [on|off|top|bottom]` toggles or moves the focused data row.
 - `/stop` — `session.interrupt` for active member sessions.
 - `/continue` — clears a bounded pause.

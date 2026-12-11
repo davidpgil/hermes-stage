@@ -26,9 +26,10 @@ command, and the private reply body is not mirrored into Stage.
 ## What it gives you
 
 - One plugin-owned room for any roster size instead of one session per profile.
-- A left profile rail of framed buttons acts as display lenses over the same
-  transcript; clicking a button selects and highlights that profile. `STAGE` is
-  the first rail button.
+- A left profile rail of framed three-row buttons acts as display lenses over the
+  same transcript; clicking a button selects and highlights that profile. The
+  buttons touch, so the pitch is three rows. `STAGE` is the first rail button.
+  The mouse wheel scrolls the rail when the pointer is over it.
 - Member sessions created per profile on demand, titled `Group: <room>`, hidden
   from the session picker.
 - Local transcript persistence across Stage restarts.
@@ -138,13 +139,16 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **Esc** returns to the `STAGE` room.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
-- **PgUp / PgDn** and the mouse wheel scroll the transcript. The visible
-  transcript is ordered by each bubble's stored timestamp; streaming replies are
-  ordered by their turn timestamp, not pinned to the bottom.
+- **PgUp / PgDn** and the mouse wheel scroll the transcript. The mouse wheel
+  over the profile rail scrolls the rail instead. The visible transcript is
+  ordered by each bubble's stored timestamp; streaming replies are ordered by
+  their turn timestamp, not pinned to the bottom.
 - **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
-- **Mouse clicks** activate rail buttons and approval choices. Terminal mouse
-  tracking is on so clicks work; native terminal drag selection is not available.
-  App-level text selection and copy are a future feature, not yet implemented.
+- **Mouse clicks** activate rail buttons and approval choices. Wheel over the
+  rail scrolls the profile window by one profile without moving the selection.
+  Terminal mouse tracking is on so clicks work; native terminal drag selection
+  is not available. App-level text selection and copy are a future feature, not
+  yet implemented.
 - **`/`** opens the active profile's command menu. It lists executable gateway
   commands, plugin quick rows, and that profile's skills. Select a skill row, add
   an instruction if needed, and press Enter to load it through the gateway. A
@@ -234,7 +238,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.82.0**
+Current release: **0.83.0**
 
 ## License
 

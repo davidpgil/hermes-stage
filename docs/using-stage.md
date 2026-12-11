@@ -16,7 +16,7 @@ are display lenses over the same transcript, not separate private chats.
 - The active profile is a framed button: three rows tall (top border, label,
   bottom border) with a deterministic `██` avatar block and a status, unread, or
   approval glyph. The whole button paints `#262626` with a gold border when
-  active. A one-row gap separates buttons; gap rows are not clickable.
+  active. Buttons touch, so the pitch is three rows.
 - Clicking a rail button activates that profile. The rail scrolls in whole
   buttons with `▲` / `▼` markers when the roster is taller than the frame.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
@@ -56,13 +56,15 @@ does not apply, and no sharding is used.
 - **Tab / Shift+Tab** cycles profile lenses and activates them.
 - **Up/Down/Left/Right** move the rail cursor only; the active lens, transcript
   and unread state stay put until you press Enter.
-- **Click** a rail button to activate it. Gap rows between buttons and the
-  `▲` / `▼` scroll markers are not clickable, so a near miss cannot select a
-  different profile.
+- **Click** a rail button to activate it. Every row of a three-row button selects
+  its profile; the `▲` / `▼` scroll markers are not clickable.
+- **Wheel over the rail** scrolls the profile window by one profile without
+  moving the cursor. Wheel outside the rail scrolls the transcript.
 - **Esc** returns to `STAGE`.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript in timestamp order.
+  The mouse wheel over the profile rail scrolls the rail window instead.
 - **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
 - **Mouse clicks** activate rail buttons and approval choices.
 - **Text selection:** native drag selection is not available while mouse tracking

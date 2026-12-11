@@ -4,6 +4,24 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.83.0] - 2026-12-11
+
+### Changed
+
+- The profile rail pitch is reduced from four rows to three by removing the spacer
+  row between buttons. Terminal rows are integral, so this is the closest safe
+  step to the requested one-third reduction; an exact 2.67-row pitch is not
+  representable. Buttons now touch, and every row of a three-row button selects
+  that profile. Scroll markers remain non-clickable.
+
+### Added
+
+- The profile rail scrolls with the mouse wheel when the pointer is over it.
+  Wheel up and wheel down move the rail window by one profile without moving the
+  selection cursor. The window clamps to the roster, and auto-follow resumes when
+  the cursor or lens changes. Arrow keys continue to move the rail cursor and
+  auto-scroll the window when the roster is taller than the frame.
+
 ## [0.82.0] - 2026-12-11
 
 ### Added

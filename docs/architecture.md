@@ -40,7 +40,7 @@ not capped at six and no sharding is needed.
   `STAGE`. The left rail is projected at render time into last-speech order (the
   most recent speaker is topmost) while the frozen room roster order is unchanged.
   The active button paints its whole three-row frame with `#262626` and a gold
-  border; a one-row dead gap separates buttons.
+  border; buttons touch, so the pitch is three rows.
 - **Discussion policy** — the plugin schedules responders (a named mention, or all
   members for a bare `STAGE` message), runs up to three rounds, and uses
   `max(10, members × 3)` messages per discussion.
@@ -111,8 +111,10 @@ the cursor highlight only, Enter activates it (on an empty composer), Tab/Shift+
 activates directly, and a click activates a rail button through absolute
 `measureElement` hit-testing. Moving the cursor therefore does not clear unread
 counts or reload the transcript. The data row shows the focused member's runtime
-and usage. Click targets are three-row buttons with a one-row dead gap; gap and
-scroll-marker rows do not select a profile.
+and usage. Click targets are three-row buttons that touch; every button row
+selects its profile, and the scroll-marker rows do not. The mouse wheel scrolls
+the rail window when the pointer is over it; arrow keys move the cursor and
+auto-scroll the window.
 
 Bubbles are directional: the user's own bubbles and a peer-initiating bot bubble sit
 left; ordinary bot replies sit right; ambient machine notices render as a full-width

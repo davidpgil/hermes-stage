@@ -173,7 +173,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.82.0';
+const STAGE_VERSION = '0.83.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -1100,18 +1100,18 @@ export function tabIndicator({ status = 'ready', count = 0, needsApproval = fals
  * Left-hand profile rail. Every seated profile gets its own framed button box,
  * a deterministic color placeholder (the slot a pixel avatar can later replace)
  * and a live status indicator. STAGE sits at the top of the same rail. A button
- * is three rows tall (top border, label, bottom border); a one-row dead gap
- * separates it from the next button. Clicking anywhere on a button row selects
- * that profile; the gap rows and the scroll markers are not clickable, so a
- * near miss cannot land on a neighbouring profile. The rail scrolls with the
- * keyboard cursor when the roster is taller than the terminal.
+ * is three rows tall (top border, label, bottom border); the buttons touch with
+ * no spacer row, so the pitch is three rows. Clicking anywhere on a button row
+ * selects that profile; the scroll markers are not clickable. The rail scrolls
+ * with the keyboard cursor and with the mouse wheel when the roster is taller
+ * than the terminal.
  */
 export function sidebarWidthFor(columns) {
   return Math.max(14, Math.min(26, Math.floor(Number(columns || 0) * 0.27)));
 }
 
 const RAIL_BUTTON_ROWS = 3; // top border, label row, bottom border
-const RAIL_BUTTON_GAP = 1; // dead spacer row between buttons
+const RAIL_BUTTON_GAP = 0; // buttons touch; pitch is one row closer than 0.82.0
 export const SIDEBAR_ROW_STRIDE = RAIL_BUTTON_ROWS + RAIL_BUTTON_GAP;
 
 /** Map a zero-based terminal row inside a registered rail area to a profile key. */
@@ -1170,9 +1170,22 @@ export function ProfileSidebar({
     : items.length;
   const maxScroll = Math.max(0, items.length - windowHeight);
   const selectedIndex = items.findIndex((item) => item.key === cursor);
+  const manualScrollRef = React.useRef(false);
+
+  // A cursor or lens change resumes auto-follow; a wheel scroll keeps the
+  // window where the user put it until selection moves again.
+  React.useEffect(() => {
+    manualScrollRef.current = false;
+  }, [cursor, view]);
+
   React.useEffect(() => {
     if (!scrollMode) {
+      manualScrollRef.current = false;
       if (scroll !== 0) setScroll(0);
+      return;
+    }
+    if (manualScrollRef.current) {
+      if (scroll > maxScroll) setScroll(maxScroll);
       return;
     }
     const idx = selectedIndex < 0 ? 0 : selectedIndex;
@@ -1214,6 +1227,10 @@ export function ProfileSidebar({
       topOffset: hasAbove ? 1 : 0,
       stride: SIDEBAR_ROW_STRIDE,
       boxRows: RAIL_BUTTON_ROWS,
+      onScroll: (delta) => {
+        manualScrollRef.current = true;
+        setScroll((current) => Math.max(0, Math.min(maxScroll, current + delta)));
+      },
     });
   }, [registerClickArea, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured, scroll, scrollMode, windowHeight, items.length, hasAbove, windowKeySignature]);
 
@@ -1257,7 +1274,6 @@ export function ProfileSidebar({
       borderColor,
       backgroundColor: activeBg,
       borderBackgroundColor: activeBg,
-      marginBottom: RAIL_BUTTON_GAP,
     },
     h(Text, { color: item.color }, '██'),
     h(Text, { color: fg, bold: item.active || item.pending, underline: item.pending, dimColor: item.asleep }, ` ${label}`),
@@ -3185,9 +3201,21 @@ function Stage() {
         const x = Number(match[2]) - 1;
         const y = Number(match[3]) - 1;
         const kind = match[4];
-        if (button === 64) scrollBy(1);
-        else if (button === 65) scrollBy(-1);
-        else if (kind === 'M' && button === 0) clickHandlerRef.current?.(x, y);
+        if (button === 64 || button === 65) {
+          const sidebarArea = clickAreasRef.current.get('sidebar');
+          const overSidebar = sidebarArea
+            && x >= sidebarArea.left && x < sidebarArea.left + sidebarArea.width
+            && y >= sidebarArea.top && y < sidebarArea.top + sidebarArea.height;
+          if (overSidebar && typeof sidebarArea.onScroll === 'function') {
+            // Wheel up moves toward the top of the rail; wheel down moves toward
+            // the bottom. The rail scrolls one profile per notch.
+            sidebarArea.onScroll(button === 64 ? -1 : 1);
+          } else {
+            scrollBy(button === 64 ? 1 : -1);
+          }
+          continue;
+        }
+        if (kind === 'M' && button === 0) clickHandlerRef.current?.(x, y);
       }
     };
     process.stdin.on('data', onData);
