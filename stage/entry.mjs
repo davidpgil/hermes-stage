@@ -173,7 +173,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.83.0';
+const STAGE_VERSION = '0.84.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -1128,7 +1128,7 @@ export function sidebarItemAt(area, row) {
 
 export function ProfileSidebar({
   tabs, view, cursor, unread, statuses, t, columns, tick,
-  registerClickArea, approvalNames = new Set(), height = 20,
+  registerClickArea, approvalNames = new Set(), height = 20, onVisibleProfiles = null,
 }) {
   const width = sidebarWidthFor(columns);
   const boxWidth = Math.max(10, width - 1); // parent reserves one column as the content gap
@@ -1200,6 +1200,10 @@ export function ProfileSidebar({
   const hasBelow = scrollMode && scroll + windowHeight < items.length;
   const rowRef = React.useRef(null);
   const rowMetrics = useBoxMetrics(rowRef);
+
+  React.useEffect(() => {
+    if (onVisibleProfiles) onVisibleProfiles(windowKeyList);
+  }, [onVisibleProfiles, windowKeySignature]);
 
   React.useEffect(() => {
     if (!registerClickArea) return;
@@ -2123,7 +2127,7 @@ export function useTransientNotice(setNotice, defaultMs = 3000) {
   }, [setNotice, defaultMs]);
 }
 
-function useHostedRoom(viewRef) {
+function useHostedRoom(viewRef, getActiveProfiles = null) {
   const [bubbles, setBubbles] = React.useState(() => loadRoomState());
   const bubblesRef = React.useRef(bubbles);
   const setLog = React.useCallback((updater) => {
@@ -2174,6 +2178,7 @@ function useHostedRoom(viewRef) {
   const deadRef = React.useRef(false);
   const presenceRef = React.useRef({ awake: {}, holdUntil: {} });
   const cronSeenRef = React.useRef(new Set());
+  const feedRef = React.useRef(null);
 
   const normCron = React.useCallback((text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 400), []);
 
@@ -2567,6 +2572,7 @@ function useHostedRoom(viewRef) {
       onError: (profile, err) => setNotice(`${profile}: profile feed — ${err.message}`),
       statePath: PROFILE_FEED_STATE_PATH,
       intervalMs: PROFILE_FEED_MS,
+      activeProfiles: getActiveProfiles,
       shouldAdd: (bubble) => {
         if (!bubble.tag || !bubble.tag.startsWith('⚙ cron')) return true;
         const key = normCron(bubble.text);
@@ -2577,8 +2583,9 @@ function useHostedRoom(viewRef) {
         return true;
       },
     });
-    return () => feed.stop();
-  }, [rosterKey, addFeedBubble, markFeedUnread, setNotice, markAwake, normCron]);
+    feedRef.current = feed;
+    return () => { feed.stop(); feedRef.current = null; };
+  }, [rosterKey, addFeedBubble, markFeedUnread, setNotice, markAwake, normCron, getActiveProfiles]);
 
   // Due cron jobs wake their profile for the old hold window, then it sleeps again.
   React.useEffect(() => {
@@ -2589,6 +2596,7 @@ function useHostedRoom(viewRef) {
     if (!profiles.length) return;
     const watcher = new CronWatcher({
       profiles,
+      activeProfiles: getActiveProfiles,
       onWake: async (profile) => {
         markAwake(profile.name, { holdMs: DEFAULT_WATCH_HOLD_MS });
       },
@@ -2596,7 +2604,7 @@ function useHostedRoom(viewRef) {
     });
     watcher.start();
     return () => watcher.stop();
-  }, [rosterKey, markAwake, setNotice]);
+  }, [rosterKey, markAwake, setNotice, getActiveProfiles]);
 
   const normalizeMentions = React.useCallback((text) => {
     let body = String(text);
@@ -3026,6 +3034,7 @@ function useHostedRoom(viewRef) {
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     bots: botsRef.current, tools, thinking, unread, clearUnread,
     queues: {}, pending: {}, gates: gatesRef.current, capacity,
+    refreshFeed: () => { feedRef.current?.poll?.(); },
   };
 }
 
@@ -3048,7 +3057,30 @@ function Stage() {
   const viewRef = React.useRef('stage');
   const lastLensRef = React.useRef('');
   viewRef.current = view;
-  const room = useHostedRoom(viewRef);
+  const roomRef = React.useRef(null);
+  const visibleProfilesRef = React.useRef(new Set());
+  const getActiveProfiles = React.useCallback(() => {
+    const r = roomRef.current;
+    if (!r) return new Set();
+    const active = new Set();
+    for (const row of r.roster || []) {
+      if (!row || !row.profile) continue;
+      if (row.isDefault) active.add(row.profile);
+      if (row.name === r.focusName || row.name === viewRef.current) active.add(row.profile);
+      if (visibleProfilesRef.current.has(row.name)) active.add(row.profile);
+      const status = r.statuses?.[row.name];
+      if (status && status !== 'not-ready') active.add(row.profile);
+    }
+    return active;
+  }, []);
+  const room = useHostedRoom(viewRef, getActiveProfiles);
+  roomRef.current = room;
+  const feedRefreshRef = React.useRef(null);
+  feedRefreshRef.current = room.refreshFeed;
+  const onVisibleProfiles = React.useCallback((keys) => {
+    visibleProfilesRef.current = new Set(keys);
+    setTimeout(() => feedRefreshRef.current?.(), 0);
+  }, []);
   // Skills are profile-scoped: each profile tab reads its own skill catalog from
   // the gateway, never the launch profile's catalog.
   const activeProfileName = view === 'stage' ? room.focusName : view;
@@ -4113,6 +4145,7 @@ function Stage() {
         tick: room.tick,
         registerClickArea,
         approvalNames,
+        onVisibleProfiles,
         height: Math.max(6, rows - 1),
       }),
       content));

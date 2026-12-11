@@ -235,10 +235,10 @@ export function startProfileFeed({
   statePath,
   intervalMs = DEFAULT_FEED_MS,
   shouldAdd = null,
+  activeProfiles = null,
 }) {
   const state = loadFeedState(statePath);
   const cursors = state.cursors && typeof state.cursors === 'object' ? state.cursors : {};
-  const profiles = roster.filter((r) => r && r.profile && r.home && !r.isDefault);
   let stopped = false;
   let timer = null;
   const reported = new Set();
@@ -251,6 +251,10 @@ export function startProfileFeed({
 
   const poll = () => {
     if (stopped) return;
+    const allowed = typeof activeProfiles === 'function' ? activeProfiles() : activeProfiles;
+    const profiles = roster.filter(
+      (r) => r && r.profile && r.home && !r.isDefault && (!allowed || allowed.has(r.profile)),
+    );
     for (const row of profiles) {
       const profile = row.profile;
       const dbPath = `${row.home}/state.db`;

@@ -44,12 +44,13 @@ export function wakeDelay(at, now = Date.now(), leadMs = DEFAULT_WATCH_LEAD_MS) 
  * It never calls a model or runs the cron job itself.
  */
 export class CronWatcher {
-  constructor({ profiles, onWake, onError, leadMs = DEFAULT_WATCH_LEAD_MS, intervalMs = DEFAULT_WATCH_INTERVAL_MS }) {
+  constructor({ profiles, onWake, onError, leadMs = DEFAULT_WATCH_LEAD_MS, intervalMs = DEFAULT_WATCH_INTERVAL_MS, activeProfiles = null }) {
     this.profiles = profiles || [];
     this.onWake = onWake;
     this.onError = onError;
     this.leadMs = leadMs;
     this.intervalMs = intervalMs;
+    this.activeProfiles = activeProfiles;
     this.timer = null;
     this.interval = null;
     this.woken = new Set();
@@ -70,8 +71,10 @@ export class CronWatcher {
       this.timer = null;
     }
     const now = Date.now();
+    const allowed = typeof this.activeProfiles === 'function' ? this.activeProfiles() : this.activeProfiles;
     let best = null;
     for (const profile of this.profiles) {
+      if (allowed && !allowed.has(profile.name)) continue;
       const job = nextCronJob(readCronJobs(profile.home), now);
       if (!job) continue;
       const key = `${profile.name}:${job.job.id || job.job.name || 'job'}:${job.at}`;

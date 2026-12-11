@@ -189,9 +189,16 @@ around it remain plugin-side:
   black rail background, so the labels stay legible on light terminal skins. A
   cron-woken member sleeps again after the hold window when idle.
 - **Profile feed** — public Bot Chat speech, cron reports, and background-process /
-  delegation notifications are read from each profile's `state.db`. Member room
-  replies are excluded because the plugin room log already carries them.
-- **Cron** — due jobs wake their profile; reports appear through the feed.
+  delegation notifications are read from each profile's `state.db`. Feed polls run
+  only for active profiles: the default profile, the focused profile, profiles
+  visible in the rail window, and awake profiles. Sleeping profiles outside the
+  window are not opened at boot; their latest public row loads on first
+  activation. Member room replies are excluded because the plugin room log
+  already carries them.
+- **Cron** — due jobs wake their profile; reports appear through the feed. Cron
+  polling is also active-profile only: a sleeping profile's due job is checked
+  when that profile becomes focused, visible, or awake. The gateway still runs
+  the job itself.
 - **Capacity** — the data row probes the focused profile's configured endpoint for
   the `cap n/n serial` label.
 - **Persistence** — the local transcript is restored on restart, filtered to the

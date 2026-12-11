@@ -38,6 +38,15 @@ HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
 - `HERMES_STAGE_PROFILES=all` selects the full roster.
 - Without the variable, every profile in `profiles.list` is included.
 
+## Large rosters
+
+Profile metadata is read for the full roster, but feed and cron stores are opened
+only for active profiles: the default profile, the focused profile, profiles
+visible in the rail window, and awake profiles. Sleeping profiles outside the
+window are not opened at boot; their latest public feed row loads on first
+activation. Cron wake is active-profile only, and the gateway still runs the job.
+This keeps boot and interval work bounded for hundreds of profiles.
+
 ## Terminal mouse mode
 
 Terminal mouse tracking is always on so rail buttons and approval choices are

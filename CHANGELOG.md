@@ -4,6 +4,20 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.84.0] - 2026-12-11
+
+### Changed
+
+- Profile feed and cron polling now run only for active profiles: the default
+  profile, the focused profile, profiles visible in the rail window, and awake
+  profiles. Sleeping profiles outside the visible window no longer open their
+  `state.db` or `cron/jobs.json` at startup or on every interval. A profile's
+  latest public feed row is loaded on its first activation. This keeps boot and
+  interval work bounded when the roster reaches hundreds of profiles.
+- Cron wake is active-profile only. A sleeping profile's due job is checked when
+  that profile becomes focused, visible, or awake. Cron reports still appear when
+  the profile is activated; the gateway still runs the job itself.
+
 ## [0.83.0] - 2026-12-11
 
 ### Changed
