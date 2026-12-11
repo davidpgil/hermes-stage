@@ -44,13 +44,12 @@ export function wakeDelay(at, now = Date.now(), leadMs = DEFAULT_WATCH_LEAD_MS) 
  * It never calls a model or runs the cron job itself.
  */
 export class CronWatcher {
-  constructor({ profiles, onWake, onError, leadMs = DEFAULT_WATCH_LEAD_MS, intervalMs = DEFAULT_WATCH_INTERVAL_MS, activeProfiles = null }) {
+  constructor({ profiles, onWake, onError, leadMs = DEFAULT_WATCH_LEAD_MS, intervalMs = DEFAULT_WATCH_INTERVAL_MS }) {
     this.profiles = profiles || [];
     this.onWake = onWake;
     this.onError = onError;
     this.leadMs = leadMs;
     this.intervalMs = intervalMs;
-    this.activeProfiles = activeProfiles;
     this.timer = null;
     this.interval = null;
     this.woken = new Set();
@@ -71,10 +70,8 @@ export class CronWatcher {
       this.timer = null;
     }
     const now = Date.now();
-    const allowed = typeof this.activeProfiles === 'function' ? this.activeProfiles() : this.activeProfiles;
     let best = null;
     for (const profile of this.profiles) {
-      if (allowed && !allowed.has(profile.name)) continue;
       const job = nextCronJob(readCronJobs(profile.home), now);
       if (!job) continue;
       const key = `${profile.name}:${job.job.id || job.job.name || 'job'}:${job.at}`;
@@ -88,10 +85,25 @@ export class CronWatcher {
     this.timer = setTimeout(() => {
       this.timer = null;
       if (this.stopped) return;
-      this.woken.add(best.key);
-      Promise.resolve(this.onWake(best.profile))
-        .catch((e) => { if (this.onError) this.onError(e); })
-        .finally(() => this.refresh());
+      const wakeNow = Date.now();
+      const dueThrough = wakeNow + this.leadMs;
+      const due = [{ profile: best.profile, key: best.key }];
+      for (const profile of this.profiles) {
+        for (const job of readCronJobs(profile.home)) {
+          if (!isActiveJob(job)) continue;
+          const at = Date.parse(job.next_run_at || '');
+          if (!Number.isFinite(at)) continue;
+          const key = `${profile.name}:${job.id || job.name || 'job'}:${at}`;
+          if (key === best.key || this.woken.has(key)) continue;
+          if (at <= dueThrough && at >= best.at - 1000) due.push({ profile, key });
+        }
+      }
+      const wakes = due.map((item) => {
+        this.woken.add(item.key);
+        return Promise.resolve(this.onWake(item.profile))
+          .catch((e) => { if (this.onError) this.onError(e); });
+      });
+      Promise.all(wakes).finally(() => this.refresh());
     }, delay);
     if (this.timer.unref) this.timer.unref();
   }

@@ -173,7 +173,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.84.0';
+const STAGE_VERSION = '0.84.1';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -2596,7 +2596,6 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
     if (!profiles.length) return;
     const watcher = new CronWatcher({
       profiles,
-      activeProfiles: getActiveProfiles,
       onWake: async (profile) => {
         markAwake(profile.name, { holdMs: DEFAULT_WATCH_HOLD_MS });
       },
@@ -2604,7 +2603,7 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
     });
     watcher.start();
     return () => watcher.stop();
-  }, [rosterKey, markAwake, setNotice, getActiveProfiles]);
+  }, [rosterKey, markAwake, setNotice]);
 
   const normalizeMentions = React.useCallback((text) => {
     let body = String(text);

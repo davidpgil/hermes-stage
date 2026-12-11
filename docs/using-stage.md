@@ -196,9 +196,9 @@ around it remain plugin-side:
   activation. Member room replies are excluded because the plugin room log
   already carries them.
 - **Cron** — due jobs wake their profile; reports appear through the feed. Cron
-  polling is also active-profile only: a sleeping profile's due job is checked
-  when that profile becomes focused, visible, or awake. The gateway still runs
-  the job itself.
+  scanning covers every roster profile, so a sleeping profile wakes when its job
+  enters the lead window, regardless of visibility or focus. The gateway still
+  runs the job itself.
 - **Capacity** — the data row probes the focused profile's configured endpoint for
   the `cap n/n serial` label.
 - **Persistence** — the local transcript is restored on restart, filtered to the

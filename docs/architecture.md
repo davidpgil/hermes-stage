@@ -174,10 +174,11 @@ not yet implemented; there is no runtime toggle.
   host-scoped ticket and creates member sessions with `session.create {profile}`.
 - Cron jobs, public profile speech, and background-process / delegation
   notifications are mirrored plugin-side from each profile's `state.db`; they do
-  not live in the plugin room log. Feed and cron polling are bounded to active
-  profiles (default, focused, visible in the rail, awake); a sleeping profile
-  outside the window is opened on first activation, and its latest public row is
-  loaded then. Cron wake is active-profile only; the gateway still runs the job.
+  not live in the plugin room log. Feed polling is bounded to active profiles
+  (default, focused, visible in the rail, awake); a sleeping profile outside the
+  window is opened on first activation, and its latest public row is loaded then.
+  Cron wake scans every roster profile, so a sleeping profile wakes when its job
+  enters the lead window; the gateway still runs the job.
 - The data row shows context, latency and token rate from the gateway's session
   usage frames; the plugin driver refreshes the focused profile on the status
   interval.

@@ -54,11 +54,12 @@ command, and the private reply body is not mirrored into Stage.
   wake on focus, mention, a member turn, or a due cron job, then sleep again after
   the cron hold when idle.
 - The profile feed: public Bot Chat speech, cron reports, and background-process /
-  delegation notifications mirrored from each profile's `state.db`. Feed and
-  cron polls run only for active profiles (default, focused, visible in the rail,
-  or awake), so a large roster does not open every profile store at boot. A local
-  bot-to-bot DM is reduced to a dim `<sender> messages <recipient>` line instead
-  of its raw background command.
+  delegation notifications mirrored from each profile's `state.db`. Feed polls
+  run only for active profiles (default, focused, visible in the rail, or awake),
+  so a large roster does not open every profile store at boot. Cron wake still
+  scans every roster profile so sleeping profiles wake. A local bot-to-bot DM is
+  reduced to a dim `<sender> messages <recipient>` line instead of its raw
+  background command.
 - A focused data row for the active profile, fed by the gateway's `session.info`
   and `session.usage` frames: model and reasoning effort, context usage, token
   rate, latency, cache hit, compressions, subagents, totals, and capacity. The
@@ -240,7 +241,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.84.0**
+Current release: **0.84.1**
 
 ## License
 
