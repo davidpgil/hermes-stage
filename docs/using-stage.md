@@ -13,18 +13,21 @@ are display lenses over the same transcript, not separate private chats.
 - The left profile rail reorders at render time: the member that spoke most
   recently is topmost. Members that have not spoken keep their frozen roster
   order behind the spoken ones; the room roster itself is never reordered.
+  Sleeping profiles are hidden from the rail; a mention, `@focus`, a turn, or a
+  cron wake brings the profile back.
 - The active profile is a framed button: three rows tall (top border, label,
   bottom border) with a status, unread, or approval glyph at the far left, then a
   deterministic `██` avatar block, then the profile label. The whole button paints
   `#262626` with a gold border when active. Inactive buttons, scroll markers, and
   the rail column leave the background unset, so they use the same terminal
-  surface as the transcript. `STAGE` is a room button at full
-  width; profile buttons are indented two columns and narrower, with the right
-  edges aligned. Three columns of padding separate the rail from the transcript
-  on a normal terminal. Buttons touch, so the pitch is three
-  rows.
+  surface as the transcript. `STAGE` is a room button at full width with no
+  avatar block; a one-row spacer separates it from the profile buttons. Profile
+  buttons are indented two columns and narrower, with the right edges aligned and
+  buttons touching. Three columns of padding separate the rail from the
+  transcript on a normal terminal.
 - Clicking a rail button activates that profile. The rail scrolls in whole
-  buttons with `▲` / `▼` markers when the roster is taller than the frame.
+  buttons with `▲` / `▼` markers when the roster is taller than the frame; STAGE
+  stays fixed at the top.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.
@@ -43,9 +46,18 @@ are display lenses over the same transcript, not separate private chats.
 - Relaunching Stage restores the locally persisted transcript.
 - Bubble headers show a local `YYYY-MM-DD HH:MM` timestamp; ambient machine rows
   with a tag append the same stamp to the tag. Completed bubbles always render
-  their full frame; there is no collapse/expand toggle. Completed and in-progress
-  dialogue bubbles share one timestamp order, so a streaming reply sits at its
-  turn's timestamp rather than below newer completed messages.
+  their full frame; there is no collapse/expand toggle. Each dialogue bubble has
+  a clickable `⧉` copy icon that writes its text to the clipboard (OSC 52 plus
+  `xclip` when a display is available). Completed and in-progress dialogue
+  bubbles share one timestamp order, so a streaming reply sits at its turn's
+  timestamp rather than below newer completed messages. The transcript is a
+  virtual window, not a full render of every stored bubble.
+- In `STAGE`, a right-hand scrollbar is clickable and draggable. A hierarchical
+  year > month > day > hour timeline sits to its right; clicking a bucket jumps
+  the transcript to that point, and the wheel over the timeline scrolls its
+  window. A bucket click locks the rail in place, so its tree columns do not
+  shift under the pointer. The same right-rail width is reserved in profile lens
+  views, so switching views does not move the scrollbar column.
 - A self-improvement review summary arrives from the gateway as a `review.summary`
   frame. Stage renders it as a dim room row; the profile lens carries it when the
   summary belongs to that profile. A `skills.changed` signal refreshes an open
@@ -63,20 +75,26 @@ does not apply, and no sharding is used.
 - **Up/Down/Left/Right** move the rail cursor only; the active lens, transcript
   and unread state stay put until you press Enter.
 - **Click** a rail button to activate it. Every row of a three-row button selects
-  its profile; the `▲` / `▼` scroll markers are not clickable.
+  its profile; the `▲` / `▼` scroll markers are not clickable. Sleeping profiles
+  are absent from the rail until a mention, focus, turn, or cron wake restores
+  them. Each dialogue bubble's `⧉` icon copies its text; the STAGE scrollbar is
+  clickable and draggable; timeline buckets jump to their time.
 - **Wheel over the rail** scrolls the profile window by one profile without
-  moving the cursor. Wheel outside the rail scrolls the transcript.
+  moving the cursor. Wheel over the STAGE timeline scrolls its bucket window.
+  Wheel elsewhere scrolls the transcript two lines per notch.
 - **Esc** returns to `STAGE`.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
 - **PgUp / PgDn** and the mouse wheel scroll the transcript in timestamp order.
-  The mouse wheel over the profile rail scrolls the rail window instead.
 - **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
-- **Mouse clicks** activate rail buttons and approval choices.
-- **Text selection:** native drag selection is not available while mouse tracking
-  is on; app-level selection and copy are planned but not implemented.
+- **Mouse clicks** activate rail buttons, timeline buckets, scrollbar positions,
+  approval choices, and bubble copy icons. Terminal mouse tracking is on so
+  clicks and drags work; native drag selection is not available.
+- **`/queue <prompt>`** submits the prompt as the next turn, queued behind a live
+  turn. Queue `list` / `edit` / `rm` / `move` / `clear` are not available in
+  Stage; use the profile chat.
 - **`/`** opens the active profile's command menu. It lists executable gateway
-  commands, plugin quick rows (`/statusbar`, `/quit`, `/stop`), and that profile's
+  commands, plugin quick rows (`/queue`, `/statusbar`, `/quit`, `/stop`), and that profile's
   skills. Selecting a skill row inserts its command into the composer; add an
   instruction and press Enter. Stage resolves the skill through the gateway and
   submits the expanded skill payload as that profile's turn. A registry command
@@ -223,4 +241,15 @@ the same bubble. Every frame is bound by `admission_id`, so a reply to a queued
 prompt is not shown in another turn. The settled turn is also read with
 `session.resume`, which remains the authority for the final text and approvals.
 
+## Terminal recovery
+
+Stage disables mouse tracking on normal exit, Ctrl+C, signals, uncaught errors,
+and unhandled rejections. If a native crash leaves the shell echoing mouse
+sequences, restore it with:
+
+```bash
+printf '\033[?1006l\033[?1002l\033[?1000l'
+```
+
 See also: [Configuration](configuration.md), [Architecture](architecture.md).
+

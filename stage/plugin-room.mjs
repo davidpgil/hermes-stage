@@ -29,6 +29,7 @@ import {
   appendTextPart, appendReasoningPart, upsertToolPartInArray,
   hasToolPartInArray, finalBubbleText, ensureFinalText,
 } from './turn-parts.mjs';
+import { retryRpc } from './rpc-retry.mjs';
 
 const now = () => Date.now() / 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -145,6 +146,7 @@ export class PluginRoom {
     this.runtimes = new Map();
     this.stoppedThrough = 0;
     this.listeners = new Set();
+    this.slashChains = new Map();
   }
 
   /** Observe newly appended room events without the UI polling the local log. */
@@ -177,7 +179,7 @@ export class PluginRoom {
     if (!sessionId) return null;
     let info;
     try {
-      info = await this.rpc('session.info', { session_id: sessionId });
+      info = await retryRpc(() => this.rpc('session.info', { session_id: sessionId }));
     } catch {
       return null;
     }
@@ -417,6 +419,15 @@ export class PluginRoom {
    * come back as gateway-rendered text and are logged as a machine row.
    */
   async runSlash(profile, command, display) {
+    // Commands for one profile run in order. A skill/turn directive awaits its
+    // member turn; the next command must not race the same hidden session.
+    const prev = this.slashChains.get(profile) || Promise.resolve();
+    const next = prev.then(() => this._runSlash(profile, command, display));
+    this.slashChains.set(profile, next.catch(() => {}));
+    return next;
+  }
+
+  async _runSlash(profile, command, display) {
     const member = this.members.find((m) => m.profile === profile);
     if (!member) throw new Error(`unknown profile: ${profile}`);
     const sessionId = await this.ensureSession(member);
@@ -450,6 +461,44 @@ export class PluginRoom {
         });
       });
       return { event: userEvent, skill: directive };
+    }
+    // A prompt-command (/plan, /learn, /queue-style rewrite, ...) comes back as
+    // a send directive. It is a member turn, not a machine row.
+    if (directive.type === 'send' && String(directive.message || '').trim()) {
+      const shown = String(directive.display || display || '').trim();
+      const threadId = `send-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const userEvent = this._append('message.user', {
+        text: shown,
+        thread_id: threadId,
+        targets: [member.display_name || member.profile],
+      }, { kind: 'user', id: 'desktop' });
+      const disc = {
+        eventId: userEvent.event_id,
+        threadId,
+        responders: [member.profile],
+        cited: new Set(),
+        heard: new Set(),
+        messages: 0,
+        recent: [{ speaker: 'You', text: shown }],
+      };
+      this.discussions.set(threadId, disc);
+      const notice = String(directive.notice || '').trim();
+      if (notice) {
+        this._append('command.output', {
+          member_id: member.member_id,
+          profile: member.profile,
+          command: String(command || '').trim(),
+          display: shown,
+          output: notice,
+        }, { kind: 'stage', id: 'command' });
+      }
+      this.runMember(disc, member, 0, { promptOverride: directive.message, noPeers: true }).catch((err) => {
+        this._append('member.unavailable', {
+          error: `Command turn failed: ${err.message}`,
+          reason_code: 'command_turn_failed',
+        });
+      });
+      return { event: userEvent, send: directive };
     }
     const output = String(directive.output || directive.display || directive.message || '').trim();
     this._append('command.output', {
@@ -835,13 +884,21 @@ export class PluginRoom {
             row.status = waiting ? 'waiting approval' : (row.queued ? 'queued' : 'running');
           }
           // A gateway without the event stream (or a lost subscription) still
-          // yields the reply from history. Only used before any frame arrives.
+          // yields the reply from history. Only one active row per session is
+          // allowed to use this fallback: when several prompts are queued on one
+          // session, every resume returns the same latest assistant row and would
+          // otherwise be copied into every queued turn (the repeated-reply bug).
           if (!row.done && !row.streamed && Array.isArray(snapshot.messages)) {
-            const newMessages = snapshot.messages.slice(baseline);
-            const assistant = [...newMessages].reverse()
-              .find((m) => m.role === 'assistant' && norm(m.content));
-            if (assistant && newMessages.some((m) => m.role === 'user')) {
-              this.finalizeRow(row, { text: norm(assistant.content), status: 'complete' });
+            const otherActive = [...this.active.values()].some(
+              (other) => other !== row && other.sessionId === sessionId && !other.done,
+            );
+            if (!otherActive) {
+              const newMessages = snapshot.messages.slice(baseline);
+              const assistant = [...newMessages].reverse()
+                .find((m) => m.role === 'assistant' && norm(m.content));
+              if (assistant && newMessages.some((m) => m.role === 'user')) {
+                this.finalizeRow(row, { text: norm(assistant.content), status: 'complete' });
+              }
             }
           }
         }

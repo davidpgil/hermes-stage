@@ -70,6 +70,7 @@ const AT_BACK = { display: '‹ Back', text: 'back', meta: 'Close menu', isBack:
 
 /** Stage-only slash commands the gateway registry does not own. */
 const STAGE_SLASH_COMMANDS = [
+  { text: '/queue', meta: 'Queue a prompt for the next turn', kind: 'local' },
   { text: '/statusbar', meta: 'Toggle the data row [on|off|top|bottom]', kind: 'local' },
   { text: '/quit', meta: 'Exit Stage', kind: 'local' },
   { text: '/stop', meta: 'Interrupt the focused profile', kind: 'local' },
@@ -174,7 +175,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.87.0';
+const STAGE_VERSION = '0.88.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -331,7 +332,13 @@ export async function connectRaw(home, onEvent, onRequest, onClose, onPhase) {
     let finished = false;
     const ws = new WebSocket(grant.url, grant.protocols);
     const pending = new Map();
+    const waiting = [];
     let nextId = 1;
+    let inFlight = 0;
+    // Bound one connection's concurrent JSON-RPC calls. Stage polls several
+    // profiles at once; a burst should queue locally instead of flooding the
+    // gateway and tripping its socket/RPC timeouts.
+    const RPC_MAX_INFLIGHT = Math.max(1, Number(process.env.HERMES_STAGE_RPC_INFLIGHT) || 8);
 
     const close = (err) => {
       if (finished) return;
@@ -339,24 +346,42 @@ export async function connectRaw(home, onEvent, onRequest, onClose, onPhase) {
       clearTimeout(readyTimer);
       for (const entry of pending.values()) entry.reject(err);
       pending.clear();
+      for (const job of waiting) job.reject(err);
+      waiting.length = 0;
       if (!readyDone) settleReadyReject(err);
       if (!connected) { reject(err); return; }
       try { onClose?.(err); } catch {}
     };
     const readyTimer = setTimeout(() => close(new Error('gateway ready timeout')), 30000);
 
-    const rpc = (method, params = {}) => new Promise((res, rej) => {
-      if (ws.readyState !== 1) return rej(new Error('gateway socket not open'));
+    const launch = (job) => {
+      if (ws.readyState !== 1) {
+        job.reject(new Error('gateway socket not open'));
+        return;
+      }
       const id = nextId++;
       const timer = setTimeout(() => {
         pending.delete(id);
-        rej(new Error(`gateway RPC timeout: ${method}`));
+        inFlight = Math.max(0, inFlight - 1);
+        job.reject(new Error(`gateway RPC timeout: ${job.method}`));
+        pump();
       }, RPC_TIMEOUT_MS);
       pending.set(id, {
-        resolve: (value) => { clearTimeout(timer); res(value); },
-        reject: (error) => { clearTimeout(timer); rej(error); },
+        resolve: (value) => { clearTimeout(timer); job.resolve(value); },
+        reject: (error) => { clearTimeout(timer); job.reject(error); },
       });
-      ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
+      inFlight += 1;
+      ws.send(JSON.stringify({ jsonrpc: '2.0', id, method: job.method, params: job.params }));
+    };
+
+    const pump = () => {
+      while (inFlight < RPC_MAX_INFLIGHT && waiting.length) launch(waiting.shift());
+    };
+
+    const rpc = (method, params = {}) => new Promise((resolve, reject) => {
+      if (ws.readyState !== 1) return reject(new Error('gateway socket not open'));
+      waiting.push({ method, params, resolve, reject });
+      pump();
     });
 
     ws.addEventListener('message', (ev) => {
@@ -384,7 +409,9 @@ export async function connectRaw(home, onEvent, onRequest, onClose, onPhase) {
       const entry = pending.get(msg.id);
       if (entry) {
         pending.delete(msg.id);
+        inFlight = Math.max(0, inFlight - 1);
         msg.error ? entry.reject(new Error(JSON.stringify(msg.error))) : entry.resolve(msg.result);
+        pump();
       }
     });
 
@@ -436,14 +463,15 @@ function displayName(p, skin, defaultAgent = '') {
   return d || t || p.name;
 }
 
-function scrollbarLines(offset, total, visible) {
+export function scrollbarLines(offset, total, visible) {
   const vp = Math.max(0, Math.min(visible, total));
   if (!vp) return [];
   if (total <= vp) return Array(vp).fill('┃');
   const thumb = Math.max(1, Math.round((vp * vp) / total));
   const travel = Math.max(1, vp - thumb);
   const pos = Math.max(0, Math.min(offset, total - vp));
-  const top = Math.round((pos / travel) * Math.max(0, total - vp));
+  const track = Math.max(1, total - vp);
+  const top = Math.max(0, Math.min(travel, Math.round((pos / track) * travel)));
   const below = Math.max(0, vp - top - thumb);
   return [
     ...Array(top).fill('│'),
@@ -631,9 +659,9 @@ function StageFeatures({ columns, t }) {
     h(Text, { color: t.border }, `╰${'─'.repeat(Math.max(0, width - 2))}╯`));
 }
 
-function StageBanner({ columns, t }) {
+function StageBanner({ columns, t, ref = null }) {
   if (columns >= STAGE_ART_WIDTH + 2) {
-    return h(Box, { flexDirection: 'column', marginBottom: 0 },
+    return h(Box, { ref, flexDirection: 'column', marginBottom: 0 },
       ...STAGE_ART.map((line, i) => h(Text, {
         key: `logo-${i}`,
         color: t[STAGE_ART_COLORS[i]] || t.muted,
@@ -643,7 +671,7 @@ function StageBanner({ columns, t }) {
       h(StageHelp, { columns, t }));
   }
   const w = Math.max(20, Math.min(columns - 2, 72));
-  return h(Box, { flexDirection: 'column', marginBottom: 0 },
+  return h(Box, { ref, flexDirection: 'column', marginBottom: 0 },
     h(Text, { color: t.primary, bold: true }, '─ HERMES STAGE ─'),
     h(Text, { color: t.muted }, 'multi-bot room'),
     h(Text, { color: t.border }, '─'.repeat(w)));
@@ -982,6 +1010,93 @@ export function tailWindow(items, lineBudget, bubbleWidth, getDisplay = () => nu
   return out.reverse();
 }
 
+/**
+ * Virtual transcript window: locate the slice that intersects a line offset
+ * without rendering every stored bubble. Heights are precomputed once per
+ * bubble; the banner is the first item.
+ */
+export function virtualTranscriptWindow(items, heights, bannerHeight, topOffset, viewportHeight) {
+  const banner = Math.max(0, Number(bannerHeight) || 0);
+  const view = Math.max(1, Number(viewportHeight) || 1);
+  const totalHeight = banner + heights.reduce((sum, h) => sum + (Number(h) || 0), 0);
+  const maxScroll = Math.max(0, totalHeight - view);
+  const top = Math.max(0, Math.min(maxScroll, Number(topOffset) || 0));
+  const spans = [];
+  if (banner > 0) spans.push({ type: 'banner', start: 0, end: banner });
+  let cum = banner;
+  for (let i = 0; i < items.length; i += 1) {
+    const h = Math.max(0, Number(heights[i]) || 0);
+    spans.push({ type: 'bubble', index: i, start: cum, end: cum + h });
+    cum += h;
+  }
+  if (!spans.length) {
+    return { startBubble: 0, endBubble: -1, includeBanner: false, localOffset: 0,
+      totalHeight, maxScroll, top };
+  }
+  let si = spans.findIndex((span) => top < span.end);
+  if (si < 0) si = spans.length - 1;
+  let ei = si;
+  while (ei < spans.length && spans[ei].end < top + view) ei += 1;
+  if (ei >= spans.length) ei = spans.length - 1;
+  const includeBanner = spans[si].type === 'banner';
+  const startBubble = includeBanner ? 0 : spans[si].index;
+  const endBubble = spans[ei].type === 'bubble' ? spans[ei].index : startBubble - 1;
+  return {
+    startBubble,
+    endBubble,
+    includeBanner,
+    localOffset: Math.max(0, top - spans[si].start),
+    totalHeight,
+    maxScroll,
+    top,
+  };
+}
+
+/** Line offset of a bubble from the top of the transcript content. */
+export function bubbleOffset(heights, bannerHeight, index) {
+  let offset = Math.max(0, Number(bannerHeight) || 0);
+  for (let i = 0; i < index; i += 1) offset += Math.max(0, Number(heights[i]) || 0);
+  return offset;
+}
+
+const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Hierarchical year > month > day > hour buckets for the STAGE timeline. */
+export function timeBuckets(items) {
+  const out = [];
+  let year = null;
+  let month = null;
+  let day = null;
+  let hour = null;
+  items.forEach((item, index) => {
+    const ms = Number(item && item.at);
+    if (!Number.isFinite(ms)) return;
+    const date = new Date(ms);
+    if (Number.isNaN(date.getTime())) return;
+    const y = date.getFullYear();
+    const m = date.getMonth();
+    const d = date.getDate();
+    const h = date.getHours();
+    if (y !== year) {
+      out.push({ level: 0, label: String(y), index, key: `y${y}` });
+      year = y; month = null; day = null; hour = null;
+    }
+    if (m !== month) {
+      out.push({ level: 1, label: MONTH_LABELS[m], index, key: `m${y}-${m}` });
+      month = m; day = null; hour = null;
+    }
+    if (d !== day) {
+      out.push({ level: 2, label: String(d).padStart(2, '0'), index, key: `d${y}-${m}-${d}` });
+      day = d; hour = null;
+    }
+    if (h !== hour) {
+      out.push({ level: 3, label: `${String(h).padStart(2, '0')}h`, index, key: `h${y}-${m}-${d}-${h}` });
+      hour = h;
+    }
+  });
+  return out;
+}
+
 
 
 export function bootPhaseLabel(phase) {
@@ -1130,18 +1245,31 @@ export function sidebarWidthFor(columns) {
 }
 
 const RAIL_BUTTON_ROWS = 3; // top border, label row, bottom border
-const RAIL_BUTTON_GAP = 0; // buttons touch; pitch is one row closer than 0.82.0
+const RAIL_BUTTON_GAP = 0; // profile buttons touch; STAGE has its own spacer below
 export const SIDEBAR_ROW_STRIDE = RAIL_BUTTON_ROWS + RAIL_BUTTON_GAP;
+export const RAIL_STAGE_GAP_ROWS = 1;
+export const SCROLLBAR_WIDTH = 1;
+export const RIGHT_GAP = 1;
+export const TIMELINE_WIDTH = 12;
 
 /** Map a zero-based terminal row inside a registered rail area to a profile key. */
 export function sidebarItemAt(area, row) {
-  if (!area || !Array.isArray(area.items)) return null;
-  const offset = Math.floor(row - Number(area.top || 0) - Number(area.topOffset || 0));
+  if (!area) return null;
+  const offset = Math.floor(row - Number(area.top || 0));
   if (offset < 0) return null;
+  if (Array.isArray(area.rows)) {
+    for (const entry of area.rows) {
+      if (offset >= entry.start && offset < entry.start + entry.rows) return entry.key;
+    }
+    return null;
+  }
+  // Legacy uniform-stride areas (kept for older registrations and tests).
+  const shifted = Math.floor(offset - Number(area.topOffset || 0));
+  if (shifted < 0) return null;
   const stride = Math.max(1, Number(area.stride) || 1);
   const boxRows = Math.max(1, Number(area.boxRows) || stride);
-  if (offset % stride >= boxRows) return null; // dead gap row: no profile
-  const index = Math.floor(offset / stride);
+  if (shifted % stride >= boxRows) return null;
+  const index = Math.floor(shifted / stride);
   return index >= 0 && index < area.items.length ? (area.items[index] || null) : null;
 }
 
@@ -1152,16 +1280,7 @@ export function ProfileSidebar({
   const metrics = railMetrics(columns);
   const width = metrics.width;
   const [scroll, setScroll] = React.useState(0);
-  const items = [{
-    key: 'stage',
-    kind: 'room',
-    label: 'STAGE',
-    color: profileAvatarColor('stage'),
-    active: view === 'stage',
-    pending: view !== 'stage' && cursor === 'stage',
-    asleep: false,
-    indicator: { glyph: view === 'stage' ? '▣' : '', color: t.muted, dim: true },
-  }];
+  const items = [];
   for (const item of tabs) {
     const st = statuses[item.name] || (item.connected ? 'ready' : 'connecting');
     const count = unread[item.name] || 0;
@@ -1183,17 +1302,27 @@ export function ProfileSidebar({
       indicator,
     });
   }
+  const stageItem = {
+    key: 'stage',
+    kind: 'room',
+    label: 'STAGE',
+    active: view === 'stage',
+    pending: view !== 'stage' && cursor === 'stage',
+    indicator: { glyph: view === 'stage' ? '▣' : '', color: t.muted, dim: true },
+  };
 
-  const scrollMode = items.length * SIDEBAR_ROW_STRIDE > height;
-  const windowHeight = scrollMode
-    ? Math.min(items.length, Math.max(1, Math.floor((height - 2) / SIDEBAR_ROW_STRIDE)))
-    : items.length;
-  const maxScroll = Math.max(0, items.length - windowHeight);
-  const selectedIndex = items.findIndex((item) => item.key === cursor);
+  // STAGE is fixed at the top; only profile buttons scroll below its spacer.
+  const available = Math.max(
+    SIDEBAR_ROW_STRIDE,
+    height - RAIL_BUTTON_ROWS - RAIL_STAGE_GAP_ROWS - 2,
+  );
+  const windowHeight = Math.max(1, Math.floor(available / SIDEBAR_ROW_STRIDE));
+  const scrollMode = tabs.length > windowHeight;
+  const actualWindow = scrollMode ? windowHeight : tabs.length;
+  const maxScroll = Math.max(0, tabs.length - actualWindow);
+  const selectedIndex = tabs.findIndex((item) => item.name === cursor);
   const manualScrollRef = React.useRef(false);
 
-  // A cursor or lens change resumes auto-follow; a wheel scroll keeps the
-  // window where the user put it until selection moves again.
   React.useEffect(() => {
     manualScrollRef.current = false;
   }, [cursor, view]);
@@ -1210,14 +1339,14 @@ export function ProfileSidebar({
     }
     const idx = selectedIndex < 0 ? 0 : selectedIndex;
     if (idx < scroll) setScroll(idx);
-    else if (idx >= scroll + windowHeight) setScroll(Math.min(maxScroll, idx - windowHeight + 1));
-  }, [scrollMode, windowHeight, selectedIndex, scroll, maxScroll]);
+    else if (idx >= scroll + actualWindow) setScroll(Math.min(maxScroll, idx - actualWindow + 1));
+  }, [scrollMode, actualWindow, selectedIndex, scroll, maxScroll]);
 
-  const windowItems = items.slice(scroll, scroll + windowHeight);
+  const windowItems = items.slice(scroll, scroll + actualWindow);
   const windowKeyList = windowItems.map((item) => item.key);
   const windowKeySignature = windowKeyList.join('\u001f');
   const hasAbove = scrollMode && scroll > 0;
-  const hasBelow = scrollMode && scroll + windowHeight < items.length;
+  const hasBelow = scrollMode && scroll + actualWindow < tabs.length;
   const rowRef = React.useRef(null);
   const rowMetrics = useBoxMetrics(rowRef);
 
@@ -1241,22 +1370,26 @@ export function ProfileSidebar({
       registerClickArea('sidebar', null);
       return;
     }
+    const rows = [{ key: 'stage', start: 0, rows: RAIL_BUTTON_ROWS }];
+    let y = RAIL_BUTTON_ROWS + RAIL_STAGE_GAP_ROWS;
+    if (hasAbove) y += 1; // marker row
+    for (const item of windowItems) {
+      rows.push({ key: item.key, start: y, rows: RAIL_BUTTON_ROWS });
+      y += RAIL_BUTTON_ROWS;
+    }
     registerClickArea('sidebar', {
       kind: 'sidebar',
       left: box.x,
       top: box.y,
       width: box.width,
       height: box.height,
-      items: windowKeyList,
-      topOffset: hasAbove ? 1 : 0,
-      stride: SIDEBAR_ROW_STRIDE,
-      boxRows: RAIL_BUTTON_ROWS,
+      rows,
       onScroll: (delta) => {
         manualScrollRef.current = true;
         setScroll((current) => Math.max(0, Math.min(maxScroll, current + delta)));
       },
     });
-  }, [registerClickArea, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured, scroll, scrollMode, windowHeight, items.length, hasAbove, windowKeySignature]);
+  }, [registerClickArea, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured, scroll, scrollMode, actualWindow, tabs.length, hasAbove, hasBelow, windowKeySignature]);
 
   const markerRow = (glyph, count, key) => h(Text, {
     key,
@@ -1266,21 +1399,12 @@ export function ProfileSidebar({
     wrap: 'truncate-end',
   }, `${glyph} ${count} more`);
 
-  return h(Box, {
-    ref: rowRef,
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    width,
-    flexShrink: 0,
-    paddingRight: metrics.gap,
-  },
-  hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
-  ...windowItems.map((item, i) => {
-    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
+  const renderButton = (item, index) => {
     const isRoom = item.kind === 'room';
     const buttonWidth = isRoom ? metrics.roomWidth : metrics.memberWidth;
-    const labelWidth = Math.max(3, buttonWidth - 8); // borders 2 + avatar 2 + space 1 + glyph 3
+    const labelWidth = Math.max(3, buttonWidth - (isRoom ? 6 : 8));
     const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
+    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
     const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
     const activeBg = item.active ? SIDEBAR_SELECTED_BG : undefined;
     const borderColor = item.active
@@ -1292,7 +1416,7 @@ export function ProfileSidebar({
       ? t.text
       : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text;
     return h(Box, {
-      key: `sidebar-${scroll + i}`,
+      key: `sidebar-${index}`,
       width: buttonWidth,
       marginLeft: isRoom ? 0 : metrics.inset,
       flexShrink: 0,
@@ -1304,10 +1428,151 @@ export function ProfileSidebar({
       borderBackgroundColor: activeBg,
     },
     h(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
-    h(Text, { color: item.color }, '██'),
+    isRoom ? null : h(Text, { color: item.color }, '██'),
     h(Text, { color: fg, bold: item.active || item.pending, underline: item.pending, dimColor: item.asleep }, ` ${label}`));
-  }),
-  hasBelow ? markerRow('▼', items.length - scroll - windowHeight, 'sidebar-below') : null);
+  };
+
+  return h(Box, {
+    ref: rowRef,
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    width,
+    flexShrink: 0,
+    paddingRight: metrics.gap,
+  },
+  renderButton(stageItem, 0),
+  tabs.length ? h(Box, { key: 'sidebar-stage-gap', height: RAIL_STAGE_GAP_ROWS, flexShrink: 0 }) : null,
+  hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
+  ...windowItems.map((item, i) => renderButton(item, i + 1)),
+  hasBelow ? markerRow('▼', tabs.length - scroll - actualWindow, 'sidebar-below') : null);
+}
+
+export function TranscriptScrollbar({ height, total, visible, top, registerClickArea, onScrollTo, t }) {
+  const ref = React.useRef(null);
+  const metrics = useBoxMetrics(ref);
+
+  React.useEffect(() => {
+    if (!registerClickArea) return undefined;
+    const node = ref.current;
+    if (!node) { registerClickArea('transcript-scrollbar', null); return undefined; }
+    const box = measureElement(node);
+    if (!box.width || !box.height) { registerClickArea('transcript-scrollbar', null); return undefined; }
+    registerClickArea('transcript-scrollbar', {
+      kind: 'scrollbar',
+      left: box.x,
+      top: box.y,
+      width: box.width,
+      height: box.height,
+      onScrollTo: (row) => {
+        const span = Math.max(1, box.height - 1);
+        const fraction = Math.max(0, Math.min(1, (row - box.y) / span));
+        onScrollTo(fraction);
+      },
+    });
+    return () => registerClickArea('transcript-scrollbar', null);
+  }, [registerClickArea, metrics.width, metrics.height, metrics.hasMeasured, onScrollTo]);
+
+  const lines = scrollbarLines(top, total, visible);
+  return h(Box, { ref, width: 1, height, flexShrink: 0, flexDirection: 'column' },
+    lines.map((ch, i) => h(Text, { key: i, color: ch === '┃' ? (t.primary || '#FFD700') : t.muted }, ch)));
+}
+
+export function timelinePrefix(level) {
+  if (Number(level) === 0) return '';
+  if (Number(level) === 1) return '├ ';
+  if (Number(level) === 2) return '│ ├ ';
+  return '│ │ └ ';
+}
+
+export function TimelineRail({
+  buckets, height, activeBucket, registerClickArea, onJump, t,
+}) {
+  const [scroll, setScroll] = React.useState(0);
+  const ref = React.useRef(null);
+  const metrics = useBoxMetrics(ref);
+  const markerBudget = 2;
+  const windowSize = Math.max(1, height - markerBudget);
+  const scrollMode = buckets.length > windowSize;
+  const maxScroll = Math.max(0, scrollMode ? buckets.length - 1 : 0);
+  const actualWindow = buckets.length
+    ? Math.max(0, Math.min(windowSize, buckets.length - scroll))
+    : 0;
+  const manualRef = React.useRef(false);
+
+  React.useEffect(() => {
+    // The initial window follows the transcript. Once the user clicks a bucket
+    // or wheels the rail, the rail stays put so its columns do not jump.
+    if (!scrollMode) {
+      manualRef.current = false;
+      if (scroll !== 0) setScroll(0);
+      return;
+    }
+    if (manualRef.current) {
+      if (scroll > maxScroll) setScroll(maxScroll);
+      return;
+    }
+    const idx = Math.max(0, Math.min(buckets.length - 1, Number(activeBucket) || 0));
+    let anchor = idx;
+    if (buckets[idx] && buckets[idx].level > 2) {
+      for (let j = idx; j >= 0; j -= 1) {
+        if (buckets[j].level === 2) { anchor = j; break; }
+      }
+    }
+    setScroll(Math.max(0, Math.min(maxScroll, anchor)));
+  }, [scrollMode, actualWindow, activeBucket, buckets.length, scroll, maxScroll]);
+
+  const hasAbove = scrollMode && scroll > 0;
+  const hasBelow = scrollMode && scroll + actualWindow < buckets.length;
+  const windowItems = buckets.slice(scroll, scroll + actualWindow);
+  const rows = [];
+  let y = 0;
+  if (hasAbove) { rows.push({ key: 'above', start: 0, rows: 1 }); y = 1; }
+  for (let i = 0; i < windowItems.length; i += 1) {
+    rows.push({ key: windowItems[i].key, start: y, rows: 1, bucket: scroll + i });
+    y += 1;
+  }
+
+  React.useEffect(() => {
+    if (!registerClickArea) return undefined;
+    const node = ref.current;
+    if (!node) { registerClickArea('timeline', null); return undefined; }
+    const box = measureElement(node);
+    if (!box.width || !box.height) { registerClickArea('timeline', null); return undefined; }
+    registerClickArea('timeline', {
+      kind: 'timeline',
+      left: box.x,
+      top: box.y,
+      width: box.width,
+      height: box.height,
+      buckets,
+      rows,
+      onJump: (index) => {
+        manualRef.current = true;
+        onJump(index);
+      },
+      onScroll: (delta) => {
+        manualRef.current = true;
+        setScroll((current) => Math.max(0, Math.min(maxScroll, current + delta)));
+      },
+    });
+    return () => registerClickArea('timeline', null);
+  }, [registerClickArea, metrics.width, metrics.height, metrics.hasMeasured, scroll, buckets.length, actualWindow, maxScroll, activeBucket]);
+
+  const marker = (glyph, count, key) => h(Text, {
+    key, width: TIMELINE_WIDTH, color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, `${glyph} ${count}`);
+
+  return h(Box, { ref, width: TIMELINE_WIDTH, height, flexShrink: 0, flexDirection: 'column' },
+    hasAbove ? marker('▲', scroll, 'timeline-above') : null,
+    ...windowItems.map((bucket, i) => h(Text, {
+      key: bucket.key,
+      width: TIMELINE_WIDTH,
+      color: bucket.level === 0 ? (t.primary || '#FFD700') : bucket.level === 1 ? t.text : t.muted,
+      bold: bucket.level === 0,
+      dimColor: bucket.level >= 2,
+      wrap: 'truncate-end',
+    }, `${timelinePrefix(bucket.level)}${bucket.label}`)),
+    hasBelow ? marker('▼', buckets.length - scroll - actualWindow, 'timeline-below') : null);
 }
 
 function centeredRule(label, rule, width, leftShift = 0) {
@@ -1633,6 +1898,29 @@ export function formatBubbleStamp(at) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** OSC 52 clipboard payload: works through the terminal without a display server. */
+export function clipboardEscape(text) {
+  return `\u001b]52;c;${Buffer.from(String(text ?? ''), 'utf8').toString('base64')}\u0007`;
+}
+
+/** Copy text to the system clipboard. OSC 52 is the fallback for remote/tmux terminals. */
+export function copyToClipboard(text) {
+  const value = String(text ?? '');
+  if (!value) return false;
+  try {
+    process.stdout.write(clipboardEscape(value));
+  } catch {
+    // stdout may be closed during shutdown; xclip below still covers a local terminal.
+  }
+  try {
+    const child = execFile('xclip', ['-selection', 'clipboard'], { timeout: 3000 }, () => {});
+    child.stdin?.end(value);
+  } catch {
+    // No xclip/display: OSC 52 is the remaining path.
+  }
+  return true;
+}
+
 export function sortBubblesByAt(items) {
   return (Array.isArray(items) ? items.slice() : [])
     .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
@@ -1653,9 +1941,29 @@ export function transcriptOrder(items) {
   }));
 }
 
-export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick }) {
+export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick, registerClickArea, onCopy, copyText, hitOffset = 0 }) {
   const user = b.speaker === 'You';
   const machine = b.machine === true;
+  const copyRef = React.useRef(null);
+  const copyKey = `copy:${b.id}`;
+  const clipboardText = copyText == null ? String(b.text || '') : String(copyText);
+
+  React.useEffect(() => {
+    if (!registerClickArea) return undefined;
+    const node = copyRef.current;
+    if (!node) { registerClickArea(copyKey, null); return undefined; }
+    const box = measureElement(node);
+    if (!box.width || !box.height) { registerClickArea(copyKey, null); return undefined; }
+    registerClickArea(copyKey, {
+      kind: 'copy',
+      left: box.x,
+      top: box.y + Number(hitOffset || 0),
+      width: box.width,
+      height: box.height,
+      onCopy: () => onCopy(clipboardText),
+    });
+    return () => registerClickArea(copyKey, null);
+  }, [registerClickArea, copyKey, onCopy, clipboardText, hitOffset]);
   const parts = Array.isArray(b.parts) && b.parts.length
     ? b.parts
     : [{ kind: 'text', text: displayText == null ? b.text : displayText }];
@@ -1707,13 +2015,21 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
     },
       h(Text, { color: edgeColor, dimColor: machine }, topRule),
       h(Box, { flexDirection: 'column', paddingX: 1 },
-        user
-          ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
-            `You${stamp ? ` · ${stamp}` : ''}`)
-          : machine
-            ? (stamp ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, stamp) : null)
-            : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
-              `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`),
+        h(Box, {
+          flexDirection: 'row',
+          width: Math.max(10, bubbleWidth - 2),
+          justifyContent: 'space-between',
+        },
+          h(Box, { flexGrow: 1, flexShrink: 1 },
+            user
+              ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
+                `You${stamp ? ` · ${stamp}` : ''}`)
+              : machine
+                ? (stamp ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, stamp) : null)
+                : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
+                  `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`)),
+          h(Box, { ref: copyRef, width: 2, flexShrink: 0, justifyContent: 'flex-end' },
+            h(Text, { color: t.muted, dimColor: true }, '⧉'))),
         b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
         parts.map((part, i) => {
           if (part.kind === 'reasoning') {
@@ -2795,16 +3111,53 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
   React.useEffect(() => {
     let cancelled = false;
     let unsubscribe = null;
+    let reconnectTimer = null;
+    let reconnectAttempt = 0;
+    const onEvent = (params) => {
+      try { clientRef.current?.handleEvent(params); } catch { /* a frame must not break the room */ }
+    };
+    const reconnect = async () => {
+      if (cancelled) return;
+      const raw = await connectRaw(DEFAULT_HOME, onEvent, undefined, handleClose, (phase) => {
+        if (!cancelled) setBootPhase(phase);
+      });
+      if (cancelled) { try { raw.ws.close(); } catch {} return; }
+      wsRef.current = raw.ws;
+      if (clientRef.current) clientRef.current.rpc = raw.rpc;
+      reconnectAttempt = 0;
+      setOnline(true);
+      setNotice('gateway reconnected');
+    };
+    const scheduleReconnect = () => {
+      if (cancelled || reconnectTimer) return;
+      if (!attemptAllowed(reconnectAttempt)) {
+        setNotice('gateway offline; restart Stage after the gateway is back');
+        return;
+      }
+      const delay = backoffDelay(reconnectAttempt);
+      reconnectAttempt += 1;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        reconnect().catch((err) => {
+          if (cancelled) return;
+          setNotice(`reconnect: ${err.message}`);
+          scheduleReconnect();
+        });
+      }, delay);
+    };
+    const handleClose = (err) => {
+      if (cancelled) return;
+      setOnline(false);
+      if (!clientRef.current) {
+        setNotice(`gateway closed: ${err.message}`);
+        return;
+      }
+      setNotice(`gateway closed: ${err.message}; reconnecting…`);
+      scheduleReconnect();
+    };
     (async () => {
       try {
-        const raw = await connectRaw(DEFAULT_HOME, (params) => {
-          try { clientRef.current?.handleEvent(params); } catch { /* a frame must not break the room */ }
-        }, undefined, (err) => {
-          if (!cancelled) {
-            setOnline(false);
-            setNotice(`gateway closed: ${err.message}`);
-          }
-        }, (phase) => {
+        const raw = await connectRaw(DEFAULT_HOME, onEvent, undefined, handleClose, (phase) => {
           if (!cancelled) setBootPhase(phase);
         });
         if (cancelled) { try { raw.ws.close(); } catch {} return; }
@@ -3024,6 +3377,7 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
     return () => {
       cancelled = true;
       deadRef.current = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
       if (timerRef.current) clearInterval(timerRef.current);
       try { unsubscribe?.(); } catch {}
       try { wsRef.current?.close(); } catch {}
@@ -3073,10 +3427,24 @@ export function approvalsForProfile(approvals, view) {
 function Stage() {
   const app = useApp();
   const { columns, rows } = useWindowSize();
-  const sidebarWidth = sidebarWidthFor(columns);
-  const contentWidth = Math.max(20, columns - 2 - sidebarWidth - 1);
-  const bodyWidth = Math.min(96, contentWidth);
   const [view, setView] = React.useState('stage');
+  const sidebarWidth = sidebarWidthFor(columns);
+  // Keep the right rail width identical in STAGE and profile lens views. Switching
+  // views otherwise shifts the scrollbar column and leaves stale Ink cells behind.
+  let rightRailWidth = SCROLLBAR_WIDTH + RIGHT_GAP + TIMELINE_WIDTH;
+  let contentWidth = Math.max(20, columns - 2 - sidebarWidth - 1 - rightRailWidth);
+  let bodyWidth = Math.min(96, contentWidth);
+  let reserveTimeline = true;
+  let showTimeline = view === 'stage';
+  if (bodyWidth < 60) {
+    // A narrow terminal cannot hold the timeline; keep the scrollbar only and
+    // use the same two-column rail in every view.
+    rightRailWidth = SCROLLBAR_WIDTH + RIGHT_GAP;
+    contentWidth = Math.max(20, columns - 2 - sidebarWidth - 1 - rightRailWidth);
+    bodyWidth = Math.min(96, contentWidth);
+    reserveTimeline = false;
+    showTimeline = false;
+  }
   const viewRef = React.useRef('stage');
   const lastLensRef = React.useRef('');
   viewRef.current = view;
@@ -3113,10 +3481,18 @@ function Stage() {
   // Tab order is a render-time projection: the profile that spoke most recently
   // moves to the far left. The frozen room roster itself is not reordered.
   const orderedRoster = orderTabsByLastSpeech(room.roster, room.bubbles);
+  // Only awake (or just-woken) profiles get a tab. A sleeping profile stays
+  // reachable through @mention / @focus, which wakes it and brings it back.
+  const tabRoster = orderedRoster.filter((r) => r.connected);
+  const tabKeySignature = tabRoster.map((r) => r.name).join('|');
   const [tabCursor, setTabCursor] = React.useState('stage');
   const tabCursorRef = React.useRef('stage');
   tabCursorRef.current = tabCursor;
   const flashStageNotice = useTransientNotice(room.setNotice, 4000);
+  const copyBubble = React.useCallback((text) => {
+    const ok = copyToClipboard(text);
+    room.setNotice(ok ? 'copied bubble' : 'copy failed');
+  }, [room.setNotice]);
   const [approvalSel, setApprovalSel] = React.useState(0);
   const approvalSelRef = React.useRef(0);
   const approvalNames = new Set(room.approvals.map((a) => a && a.bot && a.bot.name).filter(Boolean));
@@ -3234,9 +3610,12 @@ function Stage() {
   const [scrollUp, setScrollUp] = React.useState(0);
   const contentRef = React.useRef(null);
   const viewportRef = React.useRef(null);
+  const bannerRef = React.useRef(null);
   const scrollMaxRef = React.useRef(0);
+  const heightCacheRef = React.useRef(new Map());
   const contentMetrics = useBoxMetrics(contentRef);
   const viewportMetrics = useBoxMetrics(viewportRef);
+  const bannerMetrics = useBoxMetrics(bannerRef);
   const scrollBy = React.useCallback((delta) => {
     setScrollUp((s) => Math.max(0, Math.min(scrollMaxRef.current, s + delta)));
   }, []);
@@ -3256,6 +3635,17 @@ function Stage() {
         const x = Number(match[2]) - 1;
         const y = Number(match[3]) - 1;
         const kind = match[4];
+        if (kind === 'M' && (button === 32 || button === 33)) {
+          const bar = clickAreasRef.current.get('transcript-scrollbar');
+          if (bar && x >= bar.left && x < bar.left + bar.width
+              && y >= bar.top && y < bar.top + bar.height) {
+            bar.onScrollTo?.(y);
+          }
+          continue;
+        }
+        if (kind === 'm') {
+          continue;
+        }
         if (button === 64 || button === 65) {
           const sidebarArea = clickAreasRef.current.get('sidebar');
           const overSidebar = sidebarArea
@@ -3265,9 +3655,18 @@ function Stage() {
             // Wheel up moves toward the top of the rail; wheel down moves toward
             // the bottom. The rail scrolls one profile per notch.
             sidebarArea.onScroll(button === 64 ? -1 : 1);
-          } else {
-            scrollBy(button === 64 ? 1 : -1);
+            continue;
           }
+          const timelineArea = clickAreasRef.current.get('timeline');
+          const overTimeline = timelineArea
+            && x >= timelineArea.left && x < timelineArea.left + timelineArea.width
+            && y >= timelineArea.top && y < timelineArea.top + timelineArea.height;
+          if (overTimeline && typeof timelineArea.onScroll === 'function') {
+            timelineArea.onScroll(button === 64 ? -1 : 1);
+            continue;
+          }
+          // The transcript wheel is twice the keyboard line step.
+          scrollBy(button === 64 ? 2 : -2);
           continue;
         }
         if (kind === 'M' && button === 0) clickHandlerRef.current?.(x, y);
@@ -3441,6 +3840,23 @@ function Stage() {
       }
       return;
     }
+    // /queue is a gateway session command that the gateway's viewer verdict
+    // refuses on slash.exec. Stage handles the prompt form locally: the payload
+    // is submitted as the member's next turn, which queues behind a live turn.
+    if (trimmed === '/queue' || trimmed.startsWith('/queue ')) {
+      const payload = trimmed.slice(6).trim();
+      if (!payload) {
+        room.setNotice('usage: /queue <prompt>');
+        return;
+      }
+      if (/^(list|edit|rm|move|clear|add)\b/i.test(payload)) {
+        room.setNotice('queue list/edit/rm/move/clear are not available in Stage; use the profile chat.');
+        return;
+      }
+      const ok = await room.submit(payload, view === 'stage' ? null : view);
+      if (ok) room.setNotice(view === 'stage' ? 'queued for the room' : 'queued for this profile');
+      return;
+    }
     if (trimmed.startsWith('/') && trimmed !== '/continue') {
       if (!skillsProfile) {
         room.setNotice('Commands load from a profile tab.');
@@ -3521,7 +3937,7 @@ function Stage() {
       const handle = option.name.split(' · ')[0];
       setComposerText(`@${handle} `);
     } else {
-      room.setFocus(option.name);
+      room.setFocus(option.name, true);
       setComposerText('', 0);
     }
     setPickerOpen(false);
@@ -3536,7 +3952,10 @@ function Stage() {
     const target = next;
     if (target === 'stage') {
       if (viewRef.current !== 'stage') lastLensRef.current = viewRef.current;
-      const restore = lastLensRef.current || (defaultBot ? defaultBot.name : '');
+      const visible = new Set(tabRoster.map((r) => r.name));
+      const restore = (lastLensRef.current && visible.has(lastLensRef.current))
+        ? lastLensRef.current
+        : (defaultBot ? defaultBot.name : '');
       if (restore) {
         lastLensRef.current = restore;
         room.setFocus(restore);
@@ -3551,7 +3970,7 @@ function Stage() {
     // terminal clear — no screen jump.
     setScrollUp(0);
     setView(target);
-  }, [view, room.bots, room.clearUnread, room.setFocus]);
+  }, [view, room.bots, room.clearUnread, room.setFocus, tabRoster]);
 
   React.useEffect(() => {
     if (view === 'stage') return;
@@ -3561,10 +3980,10 @@ function Stage() {
   }, [view, room.focusName, room.bots, switchView]);
 
   const cycleView = React.useCallback((dir = 1) => {
-    const profiles = orderedRoster.map((r) => r.name);
+    const profiles = tabRoster.map((r) => r.name);
     if (!profiles.length) return;
     if (view === 'stage') {
-      const target = lastLensRef.current || profiles[0];
+      const target = profiles.includes(lastLensRef.current) ? lastLensRef.current : profiles[0];
       if (target) switchView(target);
       return;
     }
@@ -3572,10 +3991,10 @@ function Stage() {
     const idx = list.indexOf(view);
     const next = list[(idx + dir + list.length) % list.length];
     switchView(next);
-  }, [view, orderedRoster, switchView]);
+  }, [view, tabRoster, switchView]);
 
   const moveView = React.useCallback((dir) => {
-    const list = ['stage', ...orderedRoster.map((r) => r.name)];
+    const list = ['stage', ...tabRoster.map((r) => r.name)];
     if (list.length <= 1) return false;
     const idx = Math.max(0, list.indexOf(tabCursorRef.current));
     const delta = dir === 'up' || dir === 'left' ? -1 : 1;
@@ -3586,7 +4005,15 @@ function Stage() {
     tabCursorRef.current = next;
     setTabCursor(next);
     return true;
-  }, [orderedRoster]);
+  }, [tabRoster]);
+
+  React.useEffect(() => {
+    if (tabCursor === 'stage') return;
+    if (tabRoster.some((r) => r.name === tabCursor)) return;
+    const fallback = tabRoster.some((r) => r.name === view) ? view : 'stage';
+    tabCursorRef.current = fallback;
+    setTabCursor(fallback);
+  }, [tabKeySignature, tabCursor, view, tabRoster]);
 
   const moveComposerCursor = React.useCallback((next) => {
     const cursor = Math.max(0, Math.min(Number(next) || 0, composerRef.current.length));
@@ -3634,6 +4061,22 @@ function Stage() {
       if (area.kind === 'sidebar') {
         const item = sidebarItemAt(area, row);
         if (item) switchView(item);
+        return;
+      }
+      if (area.kind === 'copy') {
+        area.onCopy?.();
+        return;
+      }
+      if (area.kind === 'scrollbar') {
+        area.onScrollTo?.(row);
+        return;
+      }
+      if (area.kind === 'timeline') {
+        const offset = row - area.top;
+        const hit = area.rows.find((entry) => offset >= entry.start && offset < entry.start + entry.rows);
+        if (hit && hit.bucket != null && area.buckets[hit.bucket]) {
+          area.onJump?.(area.buckets[hit.bucket].index);
+        }
         return;
       }
       if (area.kind === 'approval') {
@@ -3858,7 +4301,8 @@ function Stage() {
     insertText(value);
   });
 
-  const bubbleWidth = Math.max(20, Math.min(90, bodyWidth - 6));
+  const transcriptWidth = Math.max(20, bodyWidth - rightRailWidth);
+  const bubbleWidth = Math.max(20, Math.min(90, transcriptWidth - 6));
   const all = room.bubbles;
   const lens = lensBubbles(all, view);
   const lastResponse = view === 'stage'
@@ -3872,7 +4316,7 @@ function Stage() {
   // Profile tabs follow the render-time speech order: the profile that spoke
   // most recently is leftmost. Profiles that have not spoken stay behind the
   // spoken ones in roster order; each tab un-dims as its profile connects.
-  const tabs = orderedRoster.map((r) => ({
+  const tabs = tabRoster.map((r) => ({
     name: r.name,
     icon: r.icon || '',
     primary: !!r.isDefault,
@@ -3967,43 +4411,83 @@ function Stage() {
     : 0;
   const streamDisplay = (b) => fitTail(bubbleTail(b), activePerBubble, bubbleWidth);
   const displayTextFor = (b) => (b.done ? displayBubble(b, view).text : streamDisplay(b));
-  const bubbleProps = (b, displayText, tick) => ({
+  const bubbleProps = (b, displayText, tick, copyText, hitOffset = 0) => ({
     key: b.id,
     b,
     displayText,
     t,
     bubbleWidth,
-    bodyWidth,
+    bodyWidth: transcriptWidth,
     bots,
     cwd: (room.runtimes[b.speaker] && room.runtimes[b.speaker].cwd) || '',
     tick,
+    registerClickArea,
+    onCopy: copyBubble,
+    copyText,
+    hitOffset,
   });
-  const measuredContentHeight = contentMetrics.height || 0;
   const measuredViewportHeight = viewportMetrics.clientHeight || viewportHeight;
   const contentViewportHeight = viewportHeight;
-  const maxScroll = Math.max(0, measuredContentHeight - measuredViewportHeight);
+  const orderedTranscript = transcriptOrder(lens);
+  const bannerHeight = bannerMetrics.height || 3;
+
+  // Precompute bubble line heights once per bubble; a streaming bubble's cached
+  // height is invalidated by its changing display text.
+  const heights = orderedTranscript.map((b) => {
+    const display = b.done ? displayBubble(b, view).text : displayTextFor(b);
+    const cacheKey = `${b.id}|${bubbleWidth}|${b.done ? 1 : 0}|${String(display).length}|${String(display).slice(0, 24)}|${String(display).slice(-24)}`;
+    const cached = heightCacheRef.current.get(cacheKey);
+    if (cached != null) return cached;
+    const value = bubbleLineBudget(b, bubbleWidth, display);
+    if (heightCacheRef.current.size > 5000) heightCacheRef.current.clear();
+    heightCacheRef.current.set(cacheKey, value);
+    return value;
+  });
+
+  const totalHeight = bannerHeight + heights.reduce((sum, h) => sum + h, 0);
+  const maxScroll = Math.max(0, totalHeight - viewportHeight);
   scrollMaxRef.current = maxScroll;
   const scrollLine = Math.min(scrollUp, maxScroll);
-  const contentOffsetY = maxScroll - scrollLine;
+  const topOffset = Math.max(0, maxScroll - scrollLine);
   const hiddenNewer = scrollLine;
+  const win = virtualTranscriptWindow(orderedTranscript, heights, bannerHeight, topOffset, viewportHeight);
+  const contentOffsetY = win.localOffset;
+  const copyHitOffset = (viewportMetrics.top || 0) - contentOffsetY;
 
-  // Render only the tail that can actually be seen. Ink rebuilds and lays out
-  // the whole rendered tree on every frame, so an unwindowed 265-bubble room
-  // was re-laid out on each animated tick no matter where the viewport sat.
-  // Completed and in-progress bubbles share one timestamp order; a streaming
-  // reply is not pinned below newer completed messages.
-  const transcriptBudget = viewportHeight + Math.max(40, scrollLine) + 12;
-  const visible = tailWindow(
-    transcriptOrder(lens),
-    Math.min(transcriptBudget, viewportHeight * 8),
-    bubbleWidth,
-    displayTextFor);
+  const visible = [];
+  for (let i = win.startBubble; i <= win.endBubble; i += 1) visible.push(orderedTranscript[i]);
 
-  const transcriptBubbles = visible.map((b) => (
-    b.done
-      ? h(MemoBubble, bubbleProps(displayBubble(b, view), null, 0))
-      : h(MemoBubble, bubbleProps(b, displayTextFor(b), room.tick))
-  ));
+  const transcriptBubbles = visible.map((b) => {
+    if (b.done) {
+      const shown = displayBubble(b, view);
+      return h(MemoBubble, bubbleProps(shown, null, 0, shown.text, copyHitOffset));
+    }
+    const shown = displayTextFor(b);
+    return h(MemoBubble, bubbleProps(b, shown, room.tick, shown, copyHitOffset));
+  });
+  if (win.includeBanner) {
+    transcriptBubbles.unshift(h(StageBanner, { key: 'stage-banner', ref: bannerRef, columns: transcriptWidth, t }));
+  }
+
+  const buckets = view === 'stage' ? timeBuckets(orderedTranscript) : [];
+  let activeBucket = 0;
+  if (buckets.length) {
+    for (let i = 0; i < buckets.length; i += 1) {
+      if (buckets[i].index <= win.startBubble) activeBucket = i;
+      else break;
+    }
+  }
+
+  const jumpToBucket = (bucketIndex) => {
+    const target = Math.max(0, Math.min(orderedTranscript.length - 1, Number(bucketIndex) || 0));
+    const offset = bubbleOffset(heights, bannerHeight, target);
+    const targetTop = Math.max(0, Math.min(maxScroll, offset));
+    setScrollUp(Math.max(0, maxScroll - targetTop));
+  };
+  const scrollToFraction = (fraction) => {
+    const top = Math.max(0, Math.min(maxScroll, Math.round(Number(fraction) * maxScroll)));
+    setScrollUp(Math.max(0, maxScroll - top));
+  };
 
   const statusBarTop = statusBarMode === 'top' ? statusBar : null;
   const statusBarBottom = statusBarMode === 'bottom' ? statusBar : null;
@@ -4027,19 +4511,51 @@ function Stage() {
         `↓ ${hiddenNewer} newer · PgDn`)
       : h(Box, { key: 'scroll-space', height: 1, flexShrink: 0 }),
     h(Box, {
-      key: 'transcript-viewport',
-      ref: viewportRef,
+      key: 'transcript-row',
       height: contentViewportHeight,
       flexShrink: 0,
-      flexDirection: 'column',
+      flexDirection: 'row',
       width: '100%',
-      overflowY: 'hidden',
-      contentOffsetY,
-      justifyContent: 'flex-start',
     },
-      h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0 },
-        h(StageBanner, { columns: bodyWidth, t }),
-        ...transcriptBubbles)),
+      h(Box, {
+        key: 'transcript-viewport',
+        ref: viewportRef,
+        height: contentViewportHeight,
+        flexGrow: 1,
+        flexShrink: 1,
+        flexDirection: 'column',
+        overflowY: 'hidden',
+        contentOffsetY,
+        justifyContent: 'flex-start',
+      },
+        h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0, width: transcriptWidth },
+          ...transcriptBubbles)),
+      h(TranscriptScrollbar, {
+        height: contentViewportHeight,
+        total: totalHeight,
+        visible: contentViewportHeight,
+        top: topOffset,
+        registerClickArea,
+        onScrollTo: scrollToFraction,
+        t,
+      }),
+      h(Box, { key: 'right-gap', width: RIGHT_GAP, flexShrink: 0 }),
+      view === 'stage' && showTimeline ? h(TimelineRail, {
+        buckets,
+        height: contentViewportHeight,
+        activeBucket,
+        registerClickArea,
+        onJump: jumpToBucket,
+        t,
+      }) : reserveTimeline ? h(Box, {
+        key: 'timeline-placeholder',
+        width: TIMELINE_WIDTH,
+        height: contentViewportHeight,
+        flexShrink: 0,
+        flexDirection: 'column',
+      },
+        ...Array.from({ length: Math.max(0, contentViewportHeight) }, (_, i) =>
+          h(Text, { key: i, width: TIMELINE_WIDTH }, ' '.repeat(TIMELINE_WIDTH)))) : null),
     approval ? h(ApprovalCard, {
       approval,
       selected: approvalSel,
@@ -4178,13 +4694,14 @@ let mouseTrackingEnabled = false;
 
 function enableMouseTracking() {
   if (mouseTrackingEnabled) return;
-  process.stdout.write('\x1b[?1000h\x1b[?1006h');
+  // 1000 = click, 1002 = button-event motion (needed to drag the scrollbar), 1006 = SGR cells.
+  process.stdout.write('\x1b[?1000h\x1b[?1002h\x1b[?1006h');
   mouseTrackingEnabled = true;
 }
 
 function disableMouseTracking() {
   if (!mouseTrackingEnabled) return;
-  process.stdout.write('\x1b[?1006l\x1b[?1000l');
+  process.stdout.write('\x1b[?1006l\x1b[?1002l\x1b[?1000l');
   mouseTrackingEnabled = false;
 }
 
@@ -4203,7 +4720,22 @@ function main() {
   // so writing the pre-render line must not shift it one row down.
   process.stdout.write('\x1b[H');
   process.on('exit', disableMouseTracking);
-  process.on('SIGINT', () => { disableMouseTracking(); process.exit(130); });
+  const cleanup = (code = 1) => {
+    try { disableMouseTracking(); } catch {}
+    process.exit(code);
+  };
+  for (const sig of ['SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGABRT']) {
+    process.on(sig, () => cleanup(1));
+  }
+  process.on('SIGINT', () => cleanup(130));
+  process.on('uncaughtException', (err) => {
+    try { process.stderr.write(`Hermes Stage failed: ${err && err.message ? err.message : err}\n`); } catch {}
+    cleanup(1);
+  });
+  process.on('unhandledRejection', (err) => {
+    try { process.stderr.write(`Hermes Stage rejected: ${err && err.message ? err.message : err}\n`); } catch {}
+    cleanup(1);
+  });
   enableMouseTracking();
   try {
     render(h(Stage), {

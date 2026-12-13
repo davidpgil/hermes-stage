@@ -36,7 +36,7 @@ const PUBLIC_FEED_FILTER = `
   AND (
     -- Public speech: Bot Chat and cron-session replies. A hosted room's hidden
     -- Group session replies are already in the room log, so they are excluded.
-    (m.role = 'assistant' AND s.source <> 'bot_room'
+    (m.role = 'assistant' AND s.source <> 'bot_room' AND s.title NOT LIKE 'Group:%'
       AND (m.display_kind IS NULL OR m.display_kind <> 'internal_notification'))
     -- Cron reports and ambient automation notifications (background process /
     -- delegation completions), which the gateway room log does not carry.

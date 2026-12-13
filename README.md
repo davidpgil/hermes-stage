@@ -27,22 +27,29 @@ command, and the private reply body is not mirrored into Stage.
 
 - One plugin-owned room for any roster size instead of one session per profile.
 - A left profile rail of framed three-row buttons acts as display lenses over the
-  same transcript; clicking a button selects and highlights that profile. The
+  same transcript; clicking a button selects and highlights that profile. Only
+  awake profiles (or a profile just named with `@name`) get a tab; a sleeping
+  profile is hidden until it is woken by mention, focus, a turn, or cron. The
   status glyph sits before the colored avatar block. `STAGE` is a full-width room
-  button; each profile button is indented and narrower, with the right edges
-  aligned. Three columns of padding separate the rail from the transcript on a
+  button with no avatar block and a one-row spacer below it; each profile button
+  is indented and narrower, with the right edges aligned and buttons touching
+  each other. Three columns of padding separate the rail from the transcript on a
   normal terminal. Inactive rail cells use that same terminal background; only
-  the active button paints `#262626`. The buttons touch, so the pitch is three
-  rows. The mouse wheel
-  scrolls the rail when the pointer is over it.
+  the active button paints `#262626`. The mouse wheel scrolls the rail when the
+  pointer is over it.
 - Member sessions created per profile on demand, titled `Group: <room>`, hidden
   from the session picker.
 - Local transcript persistence across Stage restarts.
 - Completed transcript bubbles always show their full frame. There is no
-  collapse/expand toggle and no clickable bubble hit area. The visible transcript
-  is ordered by bubble timestamp, and in-progress replies share that same
-  chronological order instead of being pinned below it. The `STAGE` rail button
-  is clickable.
+  collapse/expand toggle, but each dialogue bubble has a clickable `⧉` copy icon
+  that writes its text to the system clipboard (via OSC 52 and `xclip` when a
+  display is available). The visible transcript is a virtual window ordered by
+  bubble timestamp; in-progress replies share that same chronological order.
+  The `STAGE` view adds a right-hand scrollbar and a hierarchical
+  year/month/day/hour timeline; clicking a timeline bucket jumps to that point.
+  The timeline rail stays fixed after a bucket click; the wheel over it scrolls
+  its window. The same right-rail width is reserved in profile lens views so the
+  scrollbar column does not move when switching between STAGE and a lens.
 - Approvals surfaced as in-room cards and answered with `approval.respond`; the
   card is vertically centered in the terminal.
 - Profile-scoped `/` menu: each rail button lists executable gateway commands,
@@ -142,25 +149,29 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **Up/Down/Left/Right** move the rail cursor without changing the active lens or
   clearing unread. **Enter** on an empty composer activates the highlighted
   profile button.
-- **Click** a rail button to activate it. Completed transcript bubbles are not
-  clickable.
+- **Click** a rail button to activate it. Sleeping profiles are not in the rail;
+  use `@name`, the `@focus` picker, or a cron wake to bring one back. Each
+  dialogue bubble's `⧉` icon copies that bubble's text. The transcript scrollbar
+  is clickable and draggable; the STAGE timeline buckets are clickable.
 - **Esc** returns to the `STAGE` room.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
-- **PgUp / PgDn** and the mouse wheel scroll the transcript. The mouse wheel
-  over the profile rail scrolls the rail instead. The visible transcript is
-  ordered by each bubble's stored timestamp; streaming replies are ordered by
-  their turn timestamp, not pinned to the bottom.
+- **PgUp / PgDn** and the mouse wheel scroll the transcript. The wheel moves two
+  lines per notch. Over the profile rail it scrolls the rail; over the STAGE
+  timeline it scrolls the timeline window. The visible transcript is a virtual
+  window ordered by each bubble's stored timestamp; streaming replies are ordered
+  by their turn timestamp, not pinned to the bottom.
 - **Enter** sends; **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a newline.
-- **Mouse clicks** activate rail buttons and approval choices. Wheel over the
-  rail scrolls the profile window by one profile without moving the selection.
-  Terminal mouse tracking is on so clicks work; native terminal drag selection
-  is not available. App-level text selection and copy are a future feature, not
-  yet implemented.
+- **Mouse clicks** activate rail buttons, timeline buckets, scrollbar positions,
+  approval choices, and bubble copy icons. Terminal mouse tracking is on so
+  clicks and drags work; native terminal drag selection is not available.
 - **`/`** opens the active profile's command menu. It lists executable gateway
-  commands, plugin quick rows, and that profile's skills. Select a skill row, add
-  an instruction if needed, and press Enter to load it through the gateway. A
-  registry command renders its output as a command-tagged machine row.
+  commands, plugin quick rows, Stage-local rows, and that profile's skills.
+  Select a skill row, add an instruction if needed, and press Enter to load it
+  through the gateway. A registry command renders its output as a
+  command-tagged machine row. `/queue <prompt>` submits the prompt as the next
+  turn (queued behind a live turn); queue list/edit/rm/move/clear remain
+  profile-chat-only.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the data row. **`/quit`**
   exits.
 - **`/stop`** interrupts the room's active member sessions. In a profile lens it
@@ -201,7 +212,9 @@ turn keeps its bubble.
 
 The default turn deadline is 30 minutes and can be changed with
 `HERMES_STAGE_TURN_TIMEOUT_MS`; on timeout the member session is interrupted and
-the room reports the configured duration.
+the turn fails with the configured duration. `HERMES_STAGE_RPC_INFLIGHT` caps
+concurrent JSON-RPC calls on the host connection (default 8); a dropped socket
+reconnects with exponential backoff.
 
 ## Startup
 
@@ -233,6 +246,16 @@ The plugin owns the discussion policy. It runs up to three rounds and uses a
 message budget of `max(10, members × 3)`, so a full round of the seated roster fits.
 There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
+## Terminal recovery
+
+Stage disables mouse tracking on normal exit, Ctrl+C, signals, uncaught errors,
+and unhandled rejections. If a native crash (for example a Node heap abort) leaves
+the shell echoing SGR mouse fragments, restore the terminal with:
+
+```bash
+printf '\033[?1006l\033[?1002l\033[?1000l'
+```
+
 ## Documentation
 
 - [Documentation home](docs/index.md)
@@ -246,7 +269,7 @@ There is no gateway `hosted_rooms` configuration and no six-member roster cap.
 
 ## Version
 
-Current release: **0.87.0**
+Current release: **0.88.0**
 
 ## License
 

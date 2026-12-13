@@ -4,6 +4,56 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.88.0] - 2026-12-13
+
+### Added
+
+- Stage-local `/queue <prompt>` support. The prompt is submitted as the member's
+  next turn, which queues behind a live turn. Queue `list` / `edit` / `rm` /
+  `move` / `clear` remain profile-chat-only.
+- A clickable `⧉` copy icon on each dialogue bubble. Copy uses OSC 52 and
+  `xclip` when a display is available; `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`,
+  and `DBUS_SESSION_BUS_ADDRESS` are now passed to the Stage host.
+- A STAGE-only hierarchical year > month > day > hour timeline on the right of
+  the transcript. Clicking a bucket jumps to that point; the wheel over the
+  timeline scrolls its window.
+- A visible transcript scrollbar that is clickable and draggable.
+- Bounded concurrent JSON-RPC calls per gateway connection and reconnect with
+  exponential backoff after a socket close.
+
+### Changed
+
+- Sleeping profiles are hidden from the profile rail until they are awakened by
+  a mention, focus, turn, or cron wake.
+- `STAGE` is fixed at the top of the rail with a one-row spacer before the
+  profile buttons; profile buttons remain vertically adjacent.
+- `STAGE` no longer renders an avatar block.
+- The transcript is now a virtual window instead of a tail capped at eight
+  screens, so timeline jumps can reach the full stored history.
+- Mouse-wheel transcript scrolling moves two lines per notch.
+- A slash command that returns a `send` directive is submitted as a member turn
+  instead of being logged as a machine row.
+- Slash commands for one profile are serialized.
+
+### Fixed
+
+- A queued turn no longer copies one resume reply into every active row on the
+  same profile session, which could render the same reply several times.
+- Profile-feed SQL excludes assistant rows from hidden `Group:` sessions even
+  when the gateway stores them with `source = 'local'`.
+- The transcript scrollbar thumb math no longer allocates a line array
+  proportional to the full transcript length, which caused a Node heap OOM on a
+  long stored room.
+- Mouse tracking is disabled on SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGABRT,
+  uncaught exceptions, and unhandled rejections, so a crash does not leave the
+  shell echoing SGR mouse sequences.
+- Clicking a timeline bucket jumps the transcript but locks the timeline rail in
+  place; the rail no longer re-centers and shifts its tree columns on every date
+  click.
+- The right rail reserves the same width in STAGE and profile lens views, so
+  switching to a lens does not shift the scrollbar column and leave a stale Ink
+  rail segment behind.
+
 ## [0.87.0] - 2026-12-11
 
 ### Changed
