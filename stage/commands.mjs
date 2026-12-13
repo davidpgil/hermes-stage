@@ -1,0 +1,82 @@
+/** Composer command catalogs for Hermes Stage. */
+
+export const AT_COMMANDS = [
+  { display: '@mention', text: '@mention', meta: 'One-time message to a profile', stage: true },
+  { display: '@focus', text: '@focus', meta: 'Switch the focused profile', stage: true },
+  { display: '@diff', text: '@diff', meta: 'Git working tree diff' },
+  { display: '@staged', text: '@staged', meta: 'Git staged diff' },
+  { display: '@file:', text: '@file:', meta: 'Attach a file' },
+  { display: '@folder:', text: '@folder:', meta: 'Attach a folder' },
+  { display: '@git:', text: '@git:', meta: 'Git log with diffs (e.g. @git:5)' },
+  { display: '@url:', text: '@url:', meta: 'Fetch web content' },
+  { display: '@session:', text: '@session:', meta: 'Reference a session' },
+];
+
+export const AT_BACK = { display: '‹ Back', text: 'back', meta: 'Close menu', isBack: true };
+
+/** Stage-only slash commands the gateway registry does not own. */
+export const STAGE_SLASH_COMMANDS = [
+  { text: '/queue', meta: 'Queue a prompt for the next turn', kind: 'local' },
+  { text: '/statusbar', meta: 'Toggle the data row [on|off|top|bottom]', kind: 'local' },
+  { text: '/quit', meta: 'Exit Stage', kind: 'local' },
+  { text: '/stop', meta: 'Interrupt the focused profile', kind: 'local' },
+];
+
+/** Parse `/statusbar [on|off|top|bottom]`, or null when this is not that command. */
+export function parseStatusbarCommand(text) {
+  const trimmed = String(text || '').trim();
+  if (trimmed !== '/statusbar' && !trimmed.startsWith('/statusbar ')) return null;
+  const arg = (trimmed.split(/\s+/)[1] || '').toLowerCase();
+  return { arg };
+}
+
+/** Parse `/queue <prompt>`; control verbs are Stage-unsupported. */
+export function parseQueueCommand(text) {
+  const trimmed = String(text || '').trim();
+  const match = trimmed.match(/^\/queue(?:\s+([\s\S]*))?$/i);
+  if (!match) return null;
+  const payload = (match[1] || '').trim();
+  const control = /^(list|edit|rm|move|clear|add)\b/i.test(payload);
+  return { payload, control };
+}
+
+/** Skill rows from a profile's commands.catalog reply. */
+export function skillCatalogItems(catalog) {
+  const pairs = Array.isArray(catalog && catalog.pairs) ? catalog.pairs : [];
+  const skills = catalog && catalog.skills && typeof catalog.skills === 'object' ? catalog.skills : {};
+  return pairs
+    .filter((pair) => Array.isArray(pair) && pair[0] && skills[pair[0]])
+    .map(([key, desc]) => ({
+      text: key,
+      meta: desc || 'Skill',
+      usage: Number(skills[key].usage) || 0,
+    }))
+    .sort((a, b) => (b.usage - a.usage) || a.text.localeCompare(b.text));
+}
+
+/** Full composer slash menu: registry commands, quick rows, and skills. */
+export function slashCatalogItems(catalog) {
+  const pairs = Array.isArray(catalog && catalog.pairs) ? catalog.pairs : [];
+  const skills = catalog && catalog.skills && typeof catalog.skills === 'object' ? catalog.skills : {};
+  const meta = catalog && catalog.commands && typeof catalog.commands === 'object' ? catalog.commands : {};
+  const seen = new Set();
+  const out = [];
+  const local = new Set(STAGE_SLASH_COMMANDS.map((row) => row.text));
+  for (const pair of pairs) {
+    if (!Array.isArray(pair) || !pair[0]) continue;
+    const text = String(pair[0]);
+    const normalized = text.startsWith('/') ? text : `/${text}`;
+    if (seen.has(normalized) || local.has(normalized)) continue;
+    seen.add(normalized);
+    const skill = skills[normalized] || skills[text];
+    const commandMeta = meta[normalized] || meta[text];
+    if (!skill && commandMeta && commandMeta.slash_exec === false) continue;
+    out.push({
+      text: normalized,
+      meta: pair[1] || (skill ? 'Skill' : 'Command'),
+      kind: skill ? 'skill' : 'command',
+      usage: skill ? Number(skill.usage) || 0 : 0,
+    });
+  }
+  return [...STAGE_SLASH_COMMANDS, ...out];
+}

@@ -1,0 +1,220 @@
+/**
+ * Pure transcript model for Hermes Stage.
+ *
+ * This module owns line budgeting, virtual-window math, timestamp buckets,
+ * scrollbar geometry, and ordering. It has no React and no gateway state.
+ */
+import stringWidth from 'string-width';
+import { hasToolPartInArray, hasDiffPartInArray } from './turn-parts.mjs';
+
+export function isAmbientMachine(b) {
+  return Boolean(b && b.machine === true && b.peerIndicator !== true);
+}
+
+export function bubbleAlignment(b) {
+  if (!b) return 'flex-end';
+  if (isAmbientMachine(b)) return 'center';
+  if (b.speaker === 'You') return 'flex-start';
+  if (b.peerIndicator === true) return 'flex-start';
+  return b.asksPeer === true ? 'flex-start' : 'flex-end';
+}
+
+export function centerLine(text, width) {
+  const w = stringWidth(text);
+  if (w >= width) return text;
+  const left = Math.floor((width - w) / 2);
+  return `${' '.repeat(left)}${text}${' '.repeat(width - w - left)}`;
+}
+
+export function machineRowLines(text, width) {
+  const frame = Math.max(8, width);
+  const clean = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
+  const lines = [];
+  for (const raw of clean.split('\n')) {
+    if (!raw.trim()) {
+      lines.push(' '.repeat(frame));
+      continue;
+    }
+    let current = '';
+    for (const word of raw.trim().split(/ +/)) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (!current || stringWidth(candidate) <= frame) current = candidate;
+      else { lines.push(centerLine(current, frame)); current = word; }
+    }
+    if (current) lines.push(centerLine(current, frame));
+  }
+  return lines.length ? lines : [' '.repeat(frame)];
+}
+
+export function bubbleLineBudget(b, bubbleWidth, displayText = null) {
+  if (isAmbientMachine(b)) {
+    const text = displayText == null ? (b.text || '') : displayText;
+    return machineRowLines(text, Math.max(8, bubbleWidth)).length + 1;
+  }
+  const width = Math.max(8, bubbleWidth - 4);
+  const parts = Array.isArray(b.parts) && b.parts.length
+    ? b.parts
+    : [{ kind: 'text', text: displayText == null ? b.text : displayText }];
+  const lastTextIndex = parts.reduce((idx, part, i) => (part.kind === 'text' ? i : idx), -1);
+  let lines = 0;
+  parts.forEach((part, i) => {
+    if (part.kind === 'tool') { lines += 4; return; }
+    if (part.kind === 'diff') { lines += 12; return; }
+    const raw = displayText != null && i === lastTextIndex ? displayText : part.text;
+    const text = String(raw == null ? '' : raw);
+    if (!text) { lines += 1; return; }
+    for (const row of text.split('\n')) {
+      const clean = row.replace(/[ \t]+$/, '');
+      if (!clean) { lines += 1; continue; }
+      lines += Math.max(1, Math.ceil(stringWidth(clean) / width));
+    }
+  });
+  return Math.max(1, lines) + 3 + (b.tag ? 1 : 0) + 1;
+}
+
+export function tailWindow(items, lineBudget, bubbleWidth, getDisplay = () => null) {
+  const out = [];
+  let used = 0;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    out.push(item);
+    used += bubbleLineBudget(item, bubbleWidth, getDisplay(item));
+    if (used >= lineBudget) break;
+  }
+  return out.reverse();
+}
+
+export function virtualTranscriptWindow(items, heights, bannerHeight, topOffset, viewportHeight) {
+  const banner = Math.max(0, Number(bannerHeight) || 0);
+  const view = Math.max(1, Number(viewportHeight) || 1);
+  const totalHeight = banner + heights.reduce((sum, h) => sum + (Number(h) || 0), 0);
+  const maxScroll = Math.max(0, totalHeight - view);
+  const top = Math.max(0, Math.min(maxScroll, Number(topOffset) || 0));
+  const spans = [];
+  if (banner > 0) spans.push({ type: 'banner', start: 0, end: banner });
+  let cum = banner;
+  for (let i = 0; i < items.length; i += 1) {
+    const h = Math.max(0, Number(heights[i]) || 0);
+    spans.push({ type: 'bubble', index: i, start: cum, end: cum + h });
+    cum += h;
+  }
+  if (!spans.length) {
+    return { startBubble: 0, endBubble: -1, includeBanner: false, localOffset: 0,
+      totalHeight, maxScroll, top };
+  }
+  let si = spans.findIndex((span) => top < span.end);
+  if (si < 0) si = spans.length - 1;
+  let ei = si;
+  while (ei < spans.length && spans[ei].end < top + view) ei += 1;
+  if (ei >= spans.length) ei = spans.length - 1;
+  const includeBanner = spans[si].type === 'banner';
+  const startBubble = includeBanner ? 0 : spans[si].index;
+  const endBubble = spans[ei].type === 'bubble' ? spans[ei].index : startBubble - 1;
+  return {
+    startBubble,
+    endBubble,
+    includeBanner,
+    localOffset: Math.max(0, top - spans[si].start),
+    totalHeight,
+    maxScroll,
+    top,
+  };
+}
+
+export function bubbleOffset(heights, bannerHeight, index) {
+  let offset = Math.max(0, Number(bannerHeight) || 0);
+  for (let i = 0; i < index; i += 1) offset += Math.max(0, Number(heights[i]) || 0);
+  return offset;
+}
+
+const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function timeBuckets(items) {
+  const out = [];
+  let year = null;
+  let month = null;
+  let day = null;
+  let hour = null;
+  items.forEach((item, index) => {
+    const ms = Number(item && item.at);
+    if (!Number.isFinite(ms)) return;
+    const date = new Date(ms);
+    if (Number.isNaN(date.getTime())) return;
+    const y = date.getFullYear();
+    const m = date.getMonth();
+    const d = date.getDate();
+    const h = date.getHours();
+    if (y !== year) {
+      out.push({ level: 0, label: String(y), index, key: `y${y}` });
+      year = y; month = null; day = null; hour = null;
+    }
+    if (m !== month) {
+      out.push({ level: 1, label: MONTH_LABELS[m], index, key: `m${y}-${m}` });
+      month = m; day = null; hour = null;
+    }
+    if (d !== day) {
+      out.push({ level: 2, label: String(d).padStart(2, '0'), index, key: `d${y}-${m}-${d}` });
+      day = d; hour = null;
+    }
+    if (h !== hour) {
+      out.push({ level: 3, label: `${String(h).padStart(2, '0')}h`, index, key: `h${y}-${m}-${d}-${h}` });
+      hour = h;
+    }
+  });
+  return out;
+}
+
+export function timelinePrefix(level) {
+  if (Number(level) === 0) return '';
+  if (Number(level) === 1) return '├ ';
+  if (Number(level) === 2) return '│ ├ ';
+  return '│ │ └ ';
+}
+
+export function scrollbarLines(offset, total, visible) {
+  const vp = Math.max(0, Math.min(visible, total));
+  if (!vp) return [];
+  if (total <= vp) return Array(vp).fill('┃');
+  const thumb = Math.max(1, Math.round((vp * vp) / total));
+  const travel = Math.max(1, vp - thumb);
+  const pos = Math.max(0, Math.min(offset, total - vp));
+  const track = Math.max(1, total - vp);
+  const top = Math.max(0, Math.min(travel, Math.round((pos / track) * travel)));
+  const below = Math.max(0, vp - top - thumb);
+  return [
+    ...Array(top).fill('│'),
+    ...Array(thumb).fill('┃'),
+    ...Array(below).fill('│'),
+  ];
+}
+
+export function formatBubbleStamp(at) {
+  const ms = Number(at);
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function sortBubblesByAt(items) {
+  return (Array.isArray(items) ? items.slice() : [])
+    .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+}
+
+export function hasToolPart(bubble) {
+  return hasToolPartInArray(bubble && bubble.parts);
+}
+
+export function hasDiffPart(bubble) {
+  return hasDiffPartInArray(bubble && bubble.parts);
+}
+
+export function transcriptOrder(items) {
+  const list = Array.isArray(items) ? items : [];
+  return sortBubblesByAt(list.filter((b) => {
+    if (!b) return false;
+    if (b.done) return Boolean(b.text || hasToolPart(b) || hasDiffPart(b));
+    return true;
+  }));
+}

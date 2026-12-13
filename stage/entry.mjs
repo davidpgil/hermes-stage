@@ -22,28 +22,30 @@ import React from 'react';
 import { render, Box, Text, useApp, useInput, useBoxMetrics, measureElement, useWindowSize } from 'ink';
 import stringWidth from 'string-width';
 import {
-  normalizeEndpoint, makeGate, admit, release as releaseGate,
-  enqueue, pump, roomMode, responderLimit, pickResponders, resolveReserved,
-  probeOccupancy, foreignOccupancyLeavesRoom,
+  normalizeEndpoint, makeGate, roomMode, resolveReserved,
 } from './capacity.mjs';
 import { backoffDelay, isTerminalError, attemptAllowed, DEFAULT_MAX_ATTEMPTS } from './reconnect.mjs';
 import { resolveStatusSource } from './status.mjs';
-import { retryRpc } from './rpc-retry.mjs';
 import { serializeRoomBubbles, restoreRoomBubbles } from './persistence.mjs';
 import { resolveStatusRefreshMs } from './status-refresh.mjs';
 import { CronWatcher, DEFAULT_WATCH_HOLD_MS } from './cron-watch.mjs';
-import { automationText, isAutomationTurn, isCronReport, cronReportText, makeAutomationBubble, makeReportBubble } from './automation.mjs';
-import { buildRoomMembers } from './hosted-client.mjs';
+import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
+import { AT_COMMANDS, AT_BACK, skillCatalogItems, slashCatalogItems, parseStatusbarCommand, parseQueueCommand } from './commands.mjs';
 import {
   appendTextPart, appendReasoningPart, upsertToolPartInArray,
-  hasToolPartInArray, hasDiffPartInArray, finalBubbleText, partsText,
+  finalBubbleText, partsText,
 } from './turn-parts.mjs';
+import {
+  isAmbientMachine, bubbleAlignment, centerLine, machineRowLines,
+  bubbleLineBudget, tailWindow, virtualTranscriptWindow, bubbleOffset,
+  timeBuckets, timelinePrefix, scrollbarLines, formatBubbleStamp,
+  sortBubblesByAt, transcriptOrder, hasToolPart, hasDiffPart,
+} from './transcript-model.mjs';
 
 import { startProfileFeed } from './profile-feed.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep } from './presence.mjs';
 import { probeProfileCapacity } from './profile-capacity.mjs';
-import { wakeColdMentions } from './cold-wake.mjs';
 
 const h = React.createElement;
 const ROOT = process.env.HERMES_STAGE_ROOT || '';
@@ -55,80 +57,7 @@ const PROFILE_ORDER = ENV_PROFILES
   : null;
 const PROFILE_FILTER = PROFILE_ORDER ? new Set(PROFILE_ORDER) : null;
 const PROFILE_RANK = PROFILE_ORDER ? new Map(PROFILE_ORDER.map((n, i) => [n, i])) : null;
-const AT_COMMANDS = [
-  { display: '@mention', text: '@mention', meta: 'One-time message to a profile', stage: true },
-  { display: '@focus', text: '@focus', meta: 'Switch the focused profile', stage: true },
-  { display: '@diff', text: '@diff', meta: 'Git working tree diff' },
-  { display: '@staged', text: '@staged', meta: 'Git staged diff' },
-  { display: '@file:', text: '@file:', meta: 'Attach a file' },
-  { display: '@folder:', text: '@folder:', meta: 'Attach a folder' },
-  { display: '@git:', text: '@git:', meta: 'Git log with diffs (e.g. @git:5)' },
-  { display: '@url:', text: '@url:', meta: 'Fetch web content' },
-  { display: '@session:', text: '@session:', meta: 'Reference a session' },
-];
-const AT_BACK = { display: '‹ Back', text: 'back', meta: 'Close menu', isBack: true };
 
-/** Stage-only slash commands the gateway registry does not own. */
-const STAGE_SLASH_COMMANDS = [
-  { text: '/queue', meta: 'Queue a prompt for the next turn', kind: 'local' },
-  { text: '/statusbar', meta: 'Toggle the data row [on|off|top|bottom]', kind: 'local' },
-  { text: '/quit', meta: 'Exit Stage', kind: 'local' },
-  { text: '/stop', meta: 'Interrupt the focused profile', kind: 'local' },
-];
-
-/**
- * Skill rows from a profile's `commands.catalog` reply, ranked like stock
- * Hermes browsing. Kept as the skill-only projection for callers that still
- * need it; the composer menu uses slashCatalogItems().
- */
-export function skillCatalogItems(catalog) {
-  const pairs = Array.isArray(catalog && catalog.pairs) ? catalog.pairs : [];
-  const skills = catalog && catalog.skills && typeof catalog.skills === 'object' ? catalog.skills : {};
-  return pairs
-    .filter((pair) => Array.isArray(pair) && pair[0] && skills[pair[0]])
-    .map(([key, desc]) => ({
-      text: key,
-      meta: desc || 'Skill',
-      usage: Number(skills[key].usage) || 0,
-    }))
-    .sort((a, b) => (b.usage - a.usage) || a.text.localeCompare(b.text));
-}
-
-/**
- * Full composer `/` menu: every registry command the local gateway can execute
- * through `slash.exec`, plus quick/plugin rows and skills. The catalog's
- * `commands[key].slash_exec === false` entries are dropped because Stage has no
- * local handler for them; the stage-only rows are prepended separately.
- */
-export function slashCatalogItems(catalog) {
-  const pairs = Array.isArray(catalog && catalog.pairs) ? catalog.pairs : [];
-  const skills = catalog && catalog.skills && typeof catalog.skills === 'object' ? catalog.skills : {};
-  const meta = catalog && catalog.commands && typeof catalog.commands === 'object' ? catalog.commands : {};
-  const seen = new Set();
-  const out = [];
-  const local = new Set(STAGE_SLASH_COMMANDS.map((row) => row.text));
-  for (const pair of pairs) {
-    if (!Array.isArray(pair) || !pair[0]) continue;
-    const text = String(pair[0]);
-    const normalized = text.startsWith('/') ? text : `/${text}`;
-    if (seen.has(normalized) || local.has(normalized)) continue;
-    seen.add(normalized);
-    const skill = skills[normalized] || skills[text];
-    const commandMeta = meta[normalized] || meta[text];
-    if (!skill && commandMeta && commandMeta.slash_exec === false) continue;
-    out.push({
-      text: normalized,
-      meta: pair[1] || (skill ? 'Skill' : 'Command'),
-      kind: skill ? 'skill' : 'command',
-      usage: skill ? Number(skill.usage) || 0 : 0,
-    });
-  }
-  return [...STAGE_SLASH_COMMANDS, ...out];
-}
-
-
-const MAX_ROUNDS = 3;
-const MAX_MESSAGES = 10;
 const MAX_DELTA_MESSAGES = 200;
 const MAX_DELTA_CHARS = 32000;
 const OVERSIZED_MESSAGE_CHARS = 8000;
@@ -175,7 +104,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.88.3';
+const STAGE_VERSION = '0.89.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -463,23 +392,6 @@ function displayName(p, skin, defaultAgent = '') {
   return d || t || p.name;
 }
 
-export function scrollbarLines(offset, total, visible) {
-  const vp = Math.max(0, Math.min(visible, total));
-  if (!vp) return [];
-  if (total <= vp) return Array(vp).fill('┃');
-  const thumb = Math.max(1, Math.round((vp * vp) / total));
-  const travel = Math.max(1, vp - thumb);
-  const pos = Math.max(0, Math.min(offset, total - vp));
-  const track = Math.max(1, total - vp);
-  const top = Math.max(0, Math.min(travel, Math.round((pos / track) * travel)));
-  const below = Math.max(0, vp - top - thumb);
-  return [
-    ...Array(top).fill('│'),
-    ...Array(thumb).fill('┃'),
-    ...Array(below).fill('│'),
-  ];
-}
-
 const COLOR_HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 function parseHexColor(value) {
@@ -751,10 +663,6 @@ export function lensBubbles(all, view) {
   });
 }
 
-export function isAmbientMachine(b) {
-  return Boolean(b && b.machine === true && b.peerIndicator !== true);
-}
-
 function formatPeerList(names) {
   const unique = [...new Set((Array.isArray(names) ? names : []).filter(Boolean))];
   if (!unique.length) return 'another profile';
@@ -918,186 +826,6 @@ export function resolveUserTargets(text, members) {
   }
   return out;
 }
-
-/** Left for the user and for a peer initiator; right for ordinary replies. */
-export function bubbleAlignment(b) {
-  if (!b) return 'flex-end';
-  if (isAmbientMachine(b)) return 'center';
-  if (b.speaker === 'You') return 'flex-start';
-  if (b.peerIndicator === true) return 'flex-start';
-  return b.asksPeer === true ? 'flex-start' : 'flex-end';
-}
-
-/** Centre one line inside `width`, preserving display width for wide glyphs. */
-export function centerLine(text, width) {
-  const w = stringWidth(text);
-  if (w >= width) return text;
-  const left = Math.floor((width - w) / 2);
-  return `${' '.repeat(left)}${text}${' '.repeat(width - w - left)}`;
-}
-
-/**
- * Wrap `text` to `width` and centre every line, so the row spans the full frame.
- * Exported so the layout is testable without mounting Ink.
- */
-export function machineRowLines(text, width) {
-  const frame = Math.max(8, width);
-  const clean = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
-  const lines = [];
-  for (const raw of clean.split('\n')) {
-    if (!raw.trim()) {
-      lines.push(' '.repeat(frame));
-      continue;
-    }
-    let current = '';
-    for (const word of raw.trim().split(/ +/)) {
-      const candidate = current ? `${current} ${word}` : word;
-      if (!current || stringWidth(candidate) <= frame) {
-        current = candidate;
-      } else {
-        lines.push(centerLine(current, frame));
-        current = word;
-      }
-    }
-    if (current) lines.push(centerLine(current, frame));
-  }
-  return lines.length ? lines : [' '.repeat(frame)];
-}
-
-/**
- * Approximate row budget for one bubble at a given frame width.
- * Over-estimating is safe (renders one extra bubble); under-estimating leaves a
- * gap at the top of the transcript viewport. Used to window the transcript
- * instead of laying out every stored bubble on every frame.
- */
-export function bubbleLineBudget(b, bubbleWidth, displayText = null) {
-  if (isAmbientMachine(b)) {
-    const text = displayText == null ? (b.text || '') : displayText;
-    return machineRowLines(text, Math.max(8, bubbleWidth)).length + 1;
-  }
-  const width = Math.max(8, bubbleWidth - 4);
-  const parts = Array.isArray(b.parts) && b.parts.length
-    ? b.parts
-    : [{ kind: 'text', text: displayText == null ? b.text : displayText }];
-  const lastTextIndex = parts.reduce((idx, part, i) => (part.kind === 'text' ? i : idx), -1);
-  let lines = 0;
-  parts.forEach((part, i) => {
-    if (part.kind === 'tool') { lines += 4; return; }
-    if (part.kind === 'diff') { lines += 12; return; }
-    const raw = displayText != null && i === lastTextIndex ? displayText : part.text;
-    const text = String(raw == null ? '' : raw);
-    if (!text) { lines += 1; return; }
-    for (const row of text.split('\n')) {
-      const clean = row.replace(/[ \t]+$/, '');
-      if (!clean) { lines += 1; continue; }
-      lines += Math.max(1, Math.ceil(stringWidth(clean) / width));
-    }
-  });
-  // marginTop 1 + top rule 1 + bottom rule 1 + header/stamp 1 (+ tag 1)
-  return Math.max(1, lines) + 3 + (b.tag ? 1 : 0) + 1;
-}
-
-/** Tail slice of bubbles that fits a line budget, oldest first. */
-export function tailWindow(items, lineBudget, bubbleWidth, getDisplay = () => null) {
-  const out = [];
-  let used = 0;
-  for (let i = items.length - 1; i >= 0; i -= 1) {
-    const item = items[i];
-    out.push(item);
-    used += bubbleLineBudget(item, bubbleWidth, getDisplay(item));
-    if (used >= lineBudget) break;
-  }
-  return out.reverse();
-}
-
-/**
- * Virtual transcript window: locate the slice that intersects a line offset
- * without rendering every stored bubble. Heights are precomputed once per
- * bubble; the banner is the first item.
- */
-export function virtualTranscriptWindow(items, heights, bannerHeight, topOffset, viewportHeight) {
-  const banner = Math.max(0, Number(bannerHeight) || 0);
-  const view = Math.max(1, Number(viewportHeight) || 1);
-  const totalHeight = banner + heights.reduce((sum, h) => sum + (Number(h) || 0), 0);
-  const maxScroll = Math.max(0, totalHeight - view);
-  const top = Math.max(0, Math.min(maxScroll, Number(topOffset) || 0));
-  const spans = [];
-  if (banner > 0) spans.push({ type: 'banner', start: 0, end: banner });
-  let cum = banner;
-  for (let i = 0; i < items.length; i += 1) {
-    const h = Math.max(0, Number(heights[i]) || 0);
-    spans.push({ type: 'bubble', index: i, start: cum, end: cum + h });
-    cum += h;
-  }
-  if (!spans.length) {
-    return { startBubble: 0, endBubble: -1, includeBanner: false, localOffset: 0,
-      totalHeight, maxScroll, top };
-  }
-  let si = spans.findIndex((span) => top < span.end);
-  if (si < 0) si = spans.length - 1;
-  let ei = si;
-  while (ei < spans.length && spans[ei].end < top + view) ei += 1;
-  if (ei >= spans.length) ei = spans.length - 1;
-  const includeBanner = spans[si].type === 'banner';
-  const startBubble = includeBanner ? 0 : spans[si].index;
-  const endBubble = spans[ei].type === 'bubble' ? spans[ei].index : startBubble - 1;
-  return {
-    startBubble,
-    endBubble,
-    includeBanner,
-    localOffset: Math.max(0, top - spans[si].start),
-    totalHeight,
-    maxScroll,
-    top,
-  };
-}
-
-/** Line offset of a bubble from the top of the transcript content. */
-export function bubbleOffset(heights, bannerHeight, index) {
-  let offset = Math.max(0, Number(bannerHeight) || 0);
-  for (let i = 0; i < index; i += 1) offset += Math.max(0, Number(heights[i]) || 0);
-  return offset;
-}
-
-const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** Hierarchical year > month > day > hour buckets for the STAGE timeline. */
-export function timeBuckets(items) {
-  const out = [];
-  let year = null;
-  let month = null;
-  let day = null;
-  let hour = null;
-  items.forEach((item, index) => {
-    const ms = Number(item && item.at);
-    if (!Number.isFinite(ms)) return;
-    const date = new Date(ms);
-    if (Number.isNaN(date.getTime())) return;
-    const y = date.getFullYear();
-    const m = date.getMonth();
-    const d = date.getDate();
-    const h = date.getHours();
-    if (y !== year) {
-      out.push({ level: 0, label: String(y), index, key: `y${y}` });
-      year = y; month = null; day = null; hour = null;
-    }
-    if (m !== month) {
-      out.push({ level: 1, label: MONTH_LABELS[m], index, key: `m${y}-${m}` });
-      month = m; day = null; hour = null;
-    }
-    if (d !== day) {
-      out.push({ level: 2, label: String(d).padStart(2, '0'), index, key: `d${y}-${m}-${d}` });
-      day = d; hour = null;
-    }
-    if (h !== hour) {
-      out.push({ level: 3, label: `${String(h).padStart(2, '0')}h`, index, key: `h${y}-${m}-${d}-${h}` });
-      hour = h;
-    }
-  });
-  return out;
-}
-
-
 
 export function bootPhaseLabel(phase) {
   if (phase === 'connecting') return 'connecting to the gateway';
@@ -1348,48 +1076,31 @@ export function ProfileSidebar({
   const hasAbove = scrollMode && scroll > 0;
   const hasBelow = scrollMode && scroll + actualWindow < tabs.length;
   const rowRef = React.useRef(null);
-  const rowMetrics = useBoxMetrics(rowRef);
+  const clickRows = [{ key: 'stage', start: 0, rows: RAIL_BUTTON_ROWS }];
+  let clickY = RAIL_BUTTON_ROWS + RAIL_STAGE_GAP_ROWS;
+  if (hasAbove) clickY += 1;
+  for (const item of windowItems) {
+    clickRows.push({ key: item.key, start: clickY, rows: RAIL_BUTTON_ROWS });
+    clickY += RAIL_BUTTON_ROWS;
+  }
 
   React.useEffect(() => {
     if (onVisibleProfiles) onVisibleProfiles(windowKeyList);
   }, [onVisibleProfiles, windowKeySignature]);
 
-  React.useEffect(() => {
-    if (!registerClickArea) return;
-    const node = rowRef.current;
-    if (!node) {
-      registerClickArea('sidebar', null);
-      return;
-    }
-    // useBoxMetrics reports parent-relative left/top; measureElement walks the
-    // layout tree and yields absolute frame cells, so the rail's own offset is
-    // the same coordinate space as the SGR mouse event after the 1-based to
-    // 0-based conversion.
-    const box = measureElement(node);
-    if (!box.width || !box.height) {
-      registerClickArea('sidebar', null);
-      return;
-    }
-    const rows = [{ key: 'stage', start: 0, rows: RAIL_BUTTON_ROWS }];
-    let y = RAIL_BUTTON_ROWS + RAIL_STAGE_GAP_ROWS;
-    if (hasAbove) y += 1; // marker row
-    for (const item of windowItems) {
-      rows.push({ key: item.key, start: y, rows: RAIL_BUTTON_ROWS });
-      y += RAIL_BUTTON_ROWS;
-    }
-    registerClickArea('sidebar', {
-      kind: 'sidebar',
-      left: box.x,
-      top: box.y,
-      width: box.width,
-      height: box.height,
-      rows,
+  useClickArea(rowRef, {
+    key: 'sidebar',
+    kind: 'sidebar',
+    registerClickArea,
+    build: () => ({
+      rows: clickRows,
       onScroll: (delta) => {
         manualScrollRef.current = true;
         setScroll((current) => Math.max(0, Math.min(maxScroll, current + delta)));
       },
-    });
-  }, [registerClickArea, rowMetrics.width, rowMetrics.height, rowMetrics.hasMeasured, scroll, scrollMode, actualWindow, tabs.length, hasAbove, hasBelow, windowKeySignature]);
+    }),
+    deps: [scroll, actualWindow, tabs.length, windowKeySignature],
+  });
 
   const markerRow = (glyph, count, key) => h(Text, {
     key,
@@ -1449,39 +1160,24 @@ export function ProfileSidebar({
 
 export function TranscriptScrollbar({ height, total, visible, top, registerClickArea, onScrollTo, t }) {
   const ref = React.useRef(null);
-  const metrics = useBoxMetrics(ref);
 
-  React.useEffect(() => {
-    if (!registerClickArea) return undefined;
-    const node = ref.current;
-    if (!node) { registerClickArea('transcript-scrollbar', null); return undefined; }
-    const box = measureElement(node);
-    if (!box.width || !box.height) { registerClickArea('transcript-scrollbar', null); return undefined; }
-    registerClickArea('transcript-scrollbar', {
-      kind: 'scrollbar',
-      left: box.x,
-      top: box.y,
-      width: box.width,
-      height: box.height,
+  useClickArea(ref, {
+    key: 'transcript-scrollbar',
+    kind: 'scrollbar',
+    registerClickArea,
+    build: (box) => ({
       onScrollTo: (row) => {
         const span = Math.max(1, box.height - 1);
         const fraction = Math.max(0, Math.min(1, (row - box.y) / span));
         onScrollTo(fraction);
       },
-    });
-    return () => registerClickArea('transcript-scrollbar', null);
-  }, [registerClickArea, metrics.width, metrics.height, metrics.hasMeasured, onScrollTo]);
+    }),
+    deps: [onScrollTo],
+  });
 
   const lines = scrollbarLines(top, total, visible);
   return h(Box, { ref, width: 1, height, flexShrink: 0, flexDirection: 'column' },
     lines.map((ch, i) => h(Text, { key: i, color: ch === '┃' ? (t.primary || '#FFD700') : t.muted }, ch)));
-}
-
-export function timelinePrefix(level) {
-  if (Number(level) === 0) return '';
-  if (Number(level) === 1) return '├ ';
-  if (Number(level) === 2) return '│ ├ ';
-  return '│ │ └ ';
 }
 
 export function BlankColumn({ width, height }) {
@@ -1500,7 +1196,6 @@ export function TimelineRail({
 }) {
   const [scroll, setScroll] = React.useState(0);
   const ref = React.useRef(null);
-  const metrics = useBoxMetrics(ref);
   const markerBudget = 2;
   const windowSize = Math.max(1, height - markerBudget);
   const scrollMode = buckets.length > windowSize;
@@ -1542,19 +1237,13 @@ export function TimelineRail({
     rows.push({ key: windowItems[i].key, start: y, rows: 1, bucket: scroll + i });
     y += 1;
   }
+  const bucketsKey = buckets.map((bucket) => bucket.key).join('\u001f');
 
-  React.useEffect(() => {
-    if (!registerClickArea) return undefined;
-    const node = ref.current;
-    if (!node) { registerClickArea('timeline', null); return undefined; }
-    const box = measureElement(node);
-    if (!box.width || !box.height) { registerClickArea('timeline', null); return undefined; }
-    registerClickArea('timeline', {
-      kind: 'timeline',
-      left: box.x,
-      top: box.y,
-      width: box.width,
-      height: box.height,
+  useClickArea(ref, {
+    key: 'timeline',
+    kind: 'timeline',
+    registerClickArea,
+    build: () => ({
       buckets,
       rows,
       onJump: (index) => {
@@ -1565,9 +1254,9 @@ export function TimelineRail({
         manualRef.current = true;
         setScroll((current) => Math.max(0, Math.min(maxScroll, current + delta)));
       },
-    });
-    return () => registerClickArea('timeline', null);
-  }, [registerClickArea, metrics.width, metrics.height, metrics.hasMeasured, scroll, buckets.length, actualWindow, maxScroll, activeBucket]);
+    }),
+    deps: [scroll, bucketsKey, rows.length, actualWindow, maxScroll, onJump],
+  });
 
   const marker = (glyph, count, key) => h(Text, {
     key, width: TIMELINE_WIDTH, color: t.muted, dimColor: true, wrap: 'truncate-end',
@@ -1831,14 +1520,6 @@ export function upsertToolPart(bubble, tool) {
   return { ...bubble, parts: upsertToolPartInArray(bubble && bubble.parts, tool) };
 }
 
-export function hasToolPart(bubble) {
-  return hasToolPartInArray(bubble && bubble.parts);
-}
-
-function hasDiffPart(bubble) {
-  return hasDiffPartInArray(bubble && bubble.parts);
-}
-
 function renderDiffPart(diff, t, partIndex = 0, prefix = '', cwd = '') {
   const lines = String(diff || '').split('\n');
   return h(Box, { key: `diff-part-${partIndex}`, flexDirection: 'column', marginTop: 1 }, lines.map((line, i) => {
@@ -1900,14 +1581,6 @@ function renderToolPart(part, t, partIndex = 0, ctx = {}) {
  * Local wall-clock stamp for a bubble: `YYYY-MM-DD HH:MM`.
  * Bubble `at` is epoch milliseconds (Date.now() or event created_at * 1000).
  */
-export function formatBubbleStamp(at) {
-  const ms = Number(at);
-  if (!Number.isFinite(ms)) return '';
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 /** OSC 52 clipboard payload: works through the terminal without a display server. */
 export function clipboardEscape(text) {
@@ -1932,26 +1605,6 @@ export function copyToClipboard(text) {
   return true;
 }
 
-export function sortBubblesByAt(items) {
-  return (Array.isArray(items) ? items.slice() : [])
-    .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
-}
-
-/**
- * Completed dialogue bubbles plus in-progress turns, in one timestamp order.
- * A streaming reply keeps its turn's timestamp instead of being pinned below
- * every completed bubble, so a later user message does not appear above an
- * earlier in-progress reply.
- */
-export function transcriptOrder(items) {
-  const list = Array.isArray(items) ? items : [];
-  return sortBubblesByAt(list.filter((b) => {
-    if (!b) return false;
-    if (b.done) return Boolean(b.text || hasToolPart(b) || hasDiffPart(b));
-    return true;
-  }));
-}
-
 export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick, registerClickArea, onCopy, copyText, hitOffset = 0 }) {
   const user = b.speaker === 'You';
   const machine = b.machine === true;
@@ -1959,22 +1612,14 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
   const copyKey = `copy:${b.id}`;
   const clipboardText = copyText == null ? String(b.text || '') : String(copyText);
 
-  React.useEffect(() => {
-    if (!registerClickArea) return undefined;
-    const node = copyRef.current;
-    if (!node) { registerClickArea(copyKey, null); return undefined; }
-    const box = measureElement(node);
-    if (!box.width || !box.height) { registerClickArea(copyKey, null); return undefined; }
-    registerClickArea(copyKey, {
-      kind: 'copy',
-      left: box.x,
-      top: box.y + Number(hitOffset || 0),
-      width: box.width,
-      height: box.height,
-      onCopy: () => onCopy(clipboardText),
-    });
-    return () => registerClickArea(copyKey, null);
-  }, [registerClickArea, copyKey, onCopy, clipboardText, hitOffset]);
+  useClickArea(copyRef, {
+    key: copyKey,
+    kind: 'copy',
+    registerClickArea,
+    offset: Number(hitOffset || 0),
+    build: () => ({ onCopy: () => onCopy(clipboardText) }),
+    deps: [onCopy, clipboardText],
+  });
   const parts = Array.isArray(b.parts) && b.parts.length
     ? b.parts
     : [{ kind: 'text', text: displayText == null ? b.text : displayText }];
@@ -2219,22 +1864,18 @@ export function ApprovalCard({ approval, selected, t, columns, maxCommandRows = 
   const lines = approvalCommandLines(approval, columns, maxCommandRows);
   const sel = Math.max(0, Math.min(selected, choices.length - 1));
   const choicesRef = React.useRef(null);
-  const choicesMetrics = useBoxMetrics(choicesRef);
   const areaKey = `approval:${approval.request_id}`;
-  React.useEffect(() => {
-    if (!registerClickArea || !onChoose) return;
-    registerClickArea(areaKey, choicesMetrics.hasMeasured ? {
-      kind: 'approval',
-      left: choicesMetrics.left,
-      top: choicesMetrics.top,
-      width: choicesMetrics.width,
-      height: Math.max(1, choicesMetrics.height),
+  useClickArea(choicesRef, {
+    key: areaKey,
+    kind: 'approval',
+    registerClickArea,
+    build: () => ({
       choices,
       requestId: approval.request_id,
       onChoose,
-    } : null);
-    return () => registerClickArea(areaKey, null);
-  }, [registerClickArea, onChoose, areaKey, choicesMetrics.left, choicesMetrics.top, choicesMetrics.width, choicesMetrics.height, choicesMetrics.hasMeasured, choices.length, approval.request_id]);
+    }),
+    deps: [onChoose, choices.length, approval.request_id],
+  });
   return h(Box, {
     width,
     flexShrink: 0,
@@ -2478,6 +2119,42 @@ export function useTransientNotice(setNotice, defaultMs = 3000) {
   }, [setNotice, defaultMs]);
 }
 
+/**
+ * Measure one clickable element and register its absolute hit area.
+ *
+ * The caller supplies the ref, the area shape, and a builder for callbacks.
+ * `offset` is used by transcript children when the viewport has a content
+ * offset; the hook applies it in the same place as the absolute box.
+ */
+export function useClickArea(ref, {
+  key, kind, registerClickArea, build = () => ({}), deps = [], offset = 0,
+}) {
+  const metrics = useBoxMetrics(ref);
+  React.useEffect(() => {
+    if (!registerClickArea) return undefined;
+    const node = ref.current;
+    if (!node) {
+      registerClickArea(key, null);
+      return undefined;
+    }
+    const box = measureElement(node);
+    if (!box.width || !box.height) {
+      registerClickArea(key, null);
+      return undefined;
+    }
+    registerClickArea(key, {
+      kind,
+      left: box.x,
+      top: box.y + offset,
+      width: box.width,
+      height: box.height,
+      ...build(box),
+    });
+    return () => registerClickArea(key, null);
+  }, [registerClickArea, key, kind, offset, metrics.width, metrics.height, metrics.hasMeasured, ...deps]);
+  return metrics;
+}
+
 function useHostedRoom(viewRef, getActiveProfiles = null) {
   const [bubbles, setBubbles] = React.useState(() => loadRoomState());
   const bubblesRef = React.useRef(bubbles);
@@ -2518,6 +2195,7 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
   const defaultAgentRef = React.useRef('');
   const themeRef = React.useRef(null);
   const seenRef = React.useRef(new Set());
+  const finalizedTurnsRef = React.useRef(new Set());
   const bootAtRef = React.useRef(Date.now());
   const boundedRef = React.useRef(null);
   const approvalsRef = React.useRef([]);
@@ -2679,6 +2357,8 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
           parts: structured ? parts : (text ? [{ kind: 'text', text }] : []),
         };
         if (payload.turn_id) {
+          if (finalizedTurnsRef.current.has(payload.turn_id)) continue;
+          finalizedTurnsRef.current.add(payload.turn_id);
           ops.push({ kind: 'finalize', turnId: payload.turn_id, member: m, at, payload: finalPayload });
         } else {
           appendBubble({
@@ -2779,12 +2459,14 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
       }
       if (ev.kind === 'turn.failed') {
         const m = memberFor(payload.member_id);
+        if (payload.turn_id) finalizedTurnsRef.current.add(payload.turn_id);
         appendBubble(machineBubble(`⚠ ${m ? m.name : 'member'}: ${payload.error || 'turn failed'}`, ev.event_id, at));
         if (m) { statusPatch[m.name] = 'error'; thinkPatch[m.name] = false; }
         continue;
       }
       if (ev.kind === 'turn.cancelled') {
         const m = memberFor(payload.member_id);
+        if (payload.turn_id) finalizedTurnsRef.current.add(payload.turn_id);
         appendBubble(machineBubble(`⏹ ${m ? m.name : 'member'}: cancelled — ${payload.reason || 'stopped'}`, ev.event_id, at));
         if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; }
         continue;
@@ -3151,6 +2833,10 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
         reconnectTimer = null;
         reconnect().catch((err) => {
           if (cancelled) return;
+          if (isTerminalError(err)) {
+            setNotice(`gateway bootstrap failed: ${err.message}`);
+            return;
+          }
           setNotice(`reconnect: ${err.message}`);
           scheduleReconnect();
         });
@@ -3381,7 +3067,9 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
       } catch (e) {
         if (!cancelled) {
           setOnline(false);
-          setNotice(`hosted room: ${e.message}`);
+          setNotice(isTerminalError(e)
+            ? `gateway bootstrap failed: ${e.message}`
+            : `hosted room: ${e.message}`);
         }
       }
     })();
@@ -3619,12 +3307,10 @@ function Stage() {
   const [skillCatalogState, setSkillCatalogState] = React.useState('idle');
   const [skillCatalogError, setSkillCatalogError] = React.useState('');
   const [scrollUp, setScrollUp] = React.useState(0);
-  const contentRef = React.useRef(null);
   const viewportRef = React.useRef(null);
   const bannerRef = React.useRef(null);
   const scrollMaxRef = React.useRef(0);
   const heightCacheRef = React.useRef(new Map());
-  const contentMetrics = useBoxMetrics(contentRef);
   const viewportMetrics = useBoxMetrics(viewportRef);
   const bannerMetrics = useBoxMetrics(bannerRef);
   const scrollBy = React.useCallback((delta) => {
@@ -3823,8 +3509,9 @@ function Stage() {
       app.exit();
       return;
     }
-    if (trimmed === '/statusbar' || trimmed.startsWith('/statusbar ')) {
-      const arg = (trimmed.split(/\s+/)[1] || '').toLowerCase();
+    const statusbar = parseStatusbarCommand(trimmed);
+    if (statusbar) {
+      const { arg } = statusbar;
       if (!arg) {
         setStatusBarMode(statusBarMode === 'off' ? 'bottom' : 'off');
         room.setNotice(statusBarMode === 'off' ? 'data row on' : 'data row off');
@@ -3854,17 +3541,17 @@ function Stage() {
     // /queue is a gateway session command that the gateway's viewer verdict
     // refuses on slash.exec. Stage handles the prompt form locally: the payload
     // is submitted as the member's next turn, which queues behind a live turn.
-    if (trimmed === '/queue' || trimmed.startsWith('/queue ')) {
-      const payload = trimmed.slice(6).trim();
-      if (!payload) {
+    const queueCommand = parseQueueCommand(trimmed);
+    if (queueCommand) {
+      if (!queueCommand.payload) {
         room.setNotice('usage: /queue <prompt>');
         return;
       }
-      if (/^(list|edit|rm|move|clear|add)\b/i.test(payload)) {
+      if (queueCommand.control) {
         room.setNotice('queue list/edit/rm/move/clear are not available in Stage; use the profile chat.');
         return;
       }
-      const ok = await room.submit(payload, view === 'stage' ? null : view);
+      const ok = await room.submit(queueCommand.payload, view === 'stage' ? null : view);
       if (ok) room.setNotice(view === 'stage' ? 'queued for the room' : 'queued for this profile');
       return;
     }
@@ -4437,7 +4124,6 @@ function Stage() {
     copyText,
     hitOffset,
   });
-  const measuredViewportHeight = viewportMetrics.clientHeight || viewportHeight;
   const contentViewportHeight = viewportHeight;
   const orderedTranscript = transcriptOrder(lens);
   const bannerHeight = bannerMetrics.height || 3;
@@ -4446,7 +4132,7 @@ function Stage() {
   // height is invalidated by its changing display text.
   const heights = orderedTranscript.map((b) => {
     const display = b.done ? displayBubble(b, view).text : displayTextFor(b);
-    const cacheKey = `${b.id}|${bubbleWidth}|${b.done ? 1 : 0}|${String(display).length}|${String(display).slice(0, 24)}|${String(display).slice(-24)}`;
+    const cacheKey = `${b.id}\u001f${bubbleWidth}\u001f${b.done ? 1 : 0}\u001f${String(display)}`;
     const cached = heightCacheRef.current.get(cacheKey);
     if (cached != null) return cached;
     const value = bubbleLineBudget(b, bubbleWidth, display);
@@ -4539,7 +4225,7 @@ function Stage() {
         contentOffsetY,
         justifyContent: 'flex-start',
       },
-        h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0, width: transcriptWidth },
+        h(Box, { flexDirection: 'column', flexShrink: 0, width: transcriptWidth },
           ...transcriptBubbles)),
       h(BlankColumn, { key: 'right-gap-left', width: RIGHT_GAP, height: contentViewportHeight }),
       view === 'stage' && showTimeline ? h(TimelineRail, {
@@ -4769,6 +4455,13 @@ function main() {
     process.exit(1);
   }
 }
+
+export {
+  isAmbientMachine, bubbleAlignment, centerLine, machineRowLines, bubbleLineBudget,
+  tailWindow, virtualTranscriptWindow, bubbleOffset, timeBuckets, timelinePrefix,
+  scrollbarLines, formatBubbleStamp, sortBubblesByAt, transcriptOrder, hasToolPart, hasDiffPart,
+  skillCatalogItems, slashCatalogItems,
+};
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main();

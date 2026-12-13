@@ -147,6 +147,7 @@ export class PluginRoom {
     this.stoppedThrough = 0;
     this.listeners = new Set();
     this.slashChains = new Map();
+    this.turnChains = new Map();
   }
 
   /** Observe newly appended room events without the UI polling the local log. */
@@ -454,12 +455,14 @@ export class PluginRoom {
         recent: [{ speaker: 'You', text: display }],
       };
       this.discussions.set(threadId, disc);
-      this.runMember(disc, member, 0, { promptOverride: directive.message, noPeers: true }).catch((err) => {
+      try {
+        await this.runMember(disc, member, 0, { promptOverride: directive.message, noPeers: true });
+      } catch (err) {
         this._append('member.unavailable', {
           error: `Skill turn failed: ${err.message}`,
           reason_code: 'skill_turn_failed',
         });
-      });
+      }
       return { event: userEvent, skill: directive };
     }
     // A prompt-command (/plan, /learn, /queue-style rewrite, ...) comes back as
@@ -492,12 +495,14 @@ export class PluginRoom {
           output: notice,
         }, { kind: 'stage', id: 'command' });
       }
-      this.runMember(disc, member, 0, { promptOverride: directive.message, noPeers: true }).catch((err) => {
+      try {
+        await this.runMember(disc, member, 0, { promptOverride: directive.message, noPeers: true });
+      } catch (err) {
         this._append('member.unavailable', {
           error: `Command turn failed: ${err.message}`,
           reason_code: 'command_turn_failed',
         });
-      });
+      }
       return { event: userEvent, send: directive };
     }
     const output = String(directive.output || directive.display || directive.message || '').trim();
@@ -753,7 +758,16 @@ export class PluginRoom {
     row.done = true;
   }
 
-  async runMember(disc, member, roundIndex, { promptOverride = null, noPeers = false } = {}) {
+  async runMember(disc, member, roundIndex, options = {}) {
+    // One member turn at a time per profile. This keeps a slash skill turn, a
+    // room round, and a redirected prompt from racing the same hidden session.
+    const prev = this.turnChains.get(member.profile) || Promise.resolve();
+    const next = prev.then(() => this._runMember(disc, member, roundIndex, options));
+    this.turnChains.set(member.profile, next.catch(() => {}));
+    return next;
+  }
+
+  async _runMember(disc, member, roundIndex, { promptOverride = null, noPeers = false } = {}) {
     let sessionId;
     try {
       sessionId = await this.ensureSession(member);

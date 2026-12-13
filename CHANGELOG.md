@@ -4,6 +4,32 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.89.0] - 2026-12-13
+
+### Added
+
+- A per-profile member-turn queue so a skill turn, room round, and redirected
+  prompt cannot race the same hidden session.
+- A shared click-area hook for the rail, scrollbar, timeline, approval choices,
+  and bubble copy icons.
+
+### Changed
+
+- The transcript model is split into `stage/transcript-model.mjs`; command
+  catalog and parser helpers are in `stage/commands.mjs`; roster helpers are in
+  `stage/room-members.mjs`.
+- Capacity helpers are display-only; the unused admission queue and occupancy
+  probe are removed.
+- The automation and cold-wake modules are retired; profile-feed owns feed
+  classification and the hosted room owns presence.
+
+### Fixed
+
+- Duplicate late member frames are ignored; finalized turn ids are tracked.
+- Transcript height caching keys on the full display text, avoiding collisions.
+- Click hit testing is measured in one place, replacing per-component offset
+  math.
+
 ## [0.88.3] - 2026-12-13
 
 ### Fixed

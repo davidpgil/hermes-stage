@@ -9,7 +9,7 @@ README.md              New-user guide
 docs/                  Documentation
 plugin.yaml            Plugin manifest and version
 stage/entry.mjs        Stage client
-stage/capacity.mjs     Unauth. occupancy probe and admission gates
+stage/capacity.mjs     Display-only capacity gate helpers
 stage/profile-capacity.py  Profile-scoped capacity broker (model block + scoped key via agent.secret_scope; local/LAN probe)
 stage/profile-capacity.mjs Node wrapper for the broker
 stage/host-grant.py    Host-scoped gateway ticket via documented CLI
@@ -17,7 +17,9 @@ stage/reconnect.mjs    Bounded reconnect policy
 stage/status.mjs       Status-board source resolution
 stage/rpc-retry.mjs    Retry policy for idempotent RPC reads
 stage/cron-watch.mjs   Non-LLM cron due-time watcher
-stage/automation.mjs   Automation-event classification, cron-report split, dim-note builders
+stage/room-members.mjs Frozen roster member-list helpers
+stage/commands.mjs     Composer slash and @ catalog rows
+stage/transcript-model.mjs Pure line-budget, ordering, timeline, and scrollbar math
 stage/persistence.mjs  Transcript persistence and interrupted-turn marking
 stage/status-refresh.mjs  Idle status-refresh policy
 stage/package.json     JavaScript package metadata
@@ -44,12 +46,11 @@ git diff --check
 The tests cover delta assembly, tool-part updates, approval key dispatch and answer
 routing (including the canonical `approval.respond` payload and the room driver's
 `prompt_id`/`execution_generation` projection), skin-driven acknowledgements, mention
-tokenization, and capacity admission
-(probe parsing, gate limits, FIFO queueing, and serial/parallel degradation), plus the
+tokenization, and display-only capacity gates
+(normalization, gate limits, serial/parallel), plus the
 reconnect policy (backoff, attempt budget, terminal-error classification), the status
 resolver (focused/primary/placeholder and configured-model fallback), and the RPC retry
-policy (retryable vs semantic errors, attempt budget), occupancy admission (live
-`/slots` probe plus foreign-occupancy accounting), lazy profile loading, persistence
+policy (retryable vs semantic errors, attempt budget), lazy profile loading, persistence
 (interrupted-turn marking), the idle status-refresh policy, dialog sizing
 (approval truncation and picker height budgets), the profile-scoped skill catalog
 filter and centered approval layout, the skill-turn request shape
