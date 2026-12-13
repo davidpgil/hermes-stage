@@ -4,6 +4,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.90.0] - 2026-12-13
+
+### Changed
+
+- `stage/entry.mjs` now composes the rail, status board, composer, text
+  utilities, click-area hook, and tool labels from dedicated modules.
+- The moved helpers remain re-exported from `entry.mjs` so existing tests and
+  callers keep the same surface.
+- No UI behavior change is intended in this release; the extraction is
+  mechanical.
+
 ## [0.89.0] - 2026-12-13
 
 ### Added

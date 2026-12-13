@@ -20,6 +20,12 @@ stage/cron-watch.mjs   Non-LLM cron due-time watcher
 stage/room-members.mjs Frozen roster member-list helpers
 stage/commands.mjs     Composer slash and @ catalog rows
 stage/transcript-model.mjs Pure line-budget, ordering, timeline, and scrollbar math
+stage/text-utils.mjs   Width, truncation, wrapping, and contrast helpers
+stage/click-area.mjs   Shared Ink click-area measurement hook
+stage/tool-labels.mjs  Tool-name and activity labels
+stage/rail.mjs         Profile rail, tab order, and indicators
+stage/status-board.mjs Panel bar and focused-profile data row
+stage/composer.mjs     Composer editing helpers and composer view
 stage/persistence.mjs  Transcript persistence and interrupted-turn marking
 stage/status-refresh.mjs  Idle status-refresh policy
 stage/package.json     JavaScript package metadata

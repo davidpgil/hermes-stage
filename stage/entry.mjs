@@ -19,7 +19,7 @@ import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import React from 'react';
-import { render, Box, Text, useApp, useInput, useBoxMetrics, measureElement, useWindowSize } from 'ink';
+import { render, Box, Text, useApp, useInput, useBoxMetrics, useWindowSize } from 'ink';
 import stringWidth from 'string-width';
 import {
   normalizeEndpoint, makeGate, roomMode, resolveReserved,
@@ -42,6 +42,12 @@ import {
   timeBuckets, timelinePrefix, scrollbarLines, formatBubbleStamp,
   sortBubblesByAt, transcriptOrder, hasToolPart, hasDiffPart,
 } from './transcript-model.mjs';
+import { readableColor, fitText, fitTail, trimTrailingSpaces, wrapDisplayLine, compactPreview } from './text-utils.mjs';
+import { useClickArea } from './click-area.mjs';
+import { ProfileSidebar, railMetrics, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, nextTabScroll, tabIndicator, connectingOrbGlyph, profileAvatarColor, RAIL_MEMBER_INSET, SIDEBAR_ROW_STRIDE, RAIL_STAGE_GAP_ROWS, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
+import { StagePanelBar, StatusDataRow, shortModelLabel, effortLabel, statusModelLabel, statusActivity } from './status-board.mjs';
+import { toolTrailLabel, formatToolCall, activeToolLabel } from './tool-labels.mjs';
+import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, deleteWordForward, sanitizeComposerInput } from './composer.mjs';
 
 import { startProfileFeed } from './profile-feed.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep } from './presence.mjs';
@@ -64,21 +70,6 @@ const OVERSIZED_MESSAGE_CHARS = 8000;
 const MAX_STATE_MESSAGES = 400;
 const TOOL_CALL_COLOR = '#8A8F98';
 const MENTION_COLOR = '#4DA6FF';
-const SIDEBAR_SELECTED_BG = '#262626';
-// Inactive rail cells leave background unset so they inherit the terminal
-// surface used by the transcript, composer, and panel bar.
-const PROFILE_COLORS = [
-  '#e06c75', '#e5c07b', '#98c379', '#56b6c2', '#61afef', '#c678dd',
-  '#d19a66', '#7f9cf5', '#f472b6', '#34d399', '#fbbf24', '#a78bfa',
-];
-
-/** Deterministic placeholder color for a profile's avatar box. */
-export function profileAvatarColor(name) {
-  const key = String(name || '');
-  let hash = 0;
-  for (let i = 0; i < key.length; i += 1) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
-  return PROFILE_COLORS[hash % PROFILE_COLORS.length];
-}
 
 export function acknowledgementFor(bot) {
   const branding = (bot && bot.skin && bot.skin.branding) || {};
@@ -104,7 +95,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.89.0';
+const STAGE_VERSION = '0.90.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -392,50 +383,6 @@ function displayName(p, skin, defaultAgent = '') {
   return d || t || p.name;
 }
 
-const COLOR_HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
-
-function parseHexColor(value) {
-  const match = COLOR_HEX.exec(String(value || '').trim());
-  if (!match) return null;
-  let hex = match[1];
-  if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
-  return [
-    parseInt(hex.slice(0, 2), 16),
-    parseInt(hex.slice(2, 4), 16),
-    parseInt(hex.slice(4, 6), 16),
-  ];
-}
-
-function channelLuminance(value) {
-  const c = value / 255;
-  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
-
-function luminance(rgb) {
-  return 0.2126 * channelLuminance(rgb[0]) + 0.7152 * channelLuminance(rgb[1]) + 0.0722 * channelLuminance(rgb[2]);
-}
-
-function contrastRatio(a, b) {
-  const la = luminance(a);
-  const lb = luminance(b);
-  const light = Math.max(la, lb);
-  const dark = Math.min(la, lb);
-  return (light + 0.05) / (dark + 0.05);
-}
-
-/** Keep a label readable on its own background: return the requested colour when
- *  it already clears 4.5:1, otherwise choose black or white against the background.
- *  Named or unparseable colours are passed through (Ink handles them). */
-export function readableColor(color, background) {
-  const fg = parseHexColor(color);
-  const bg = parseHexColor(background);
-  if (!fg || !bg) return color;
-  if (contrastRatio(fg, bg) >= 4.5) return color;
-  const black = contrastRatio([0, 0, 0], bg);
-  const white = contrastRatio([255, 255, 255], bg);
-  return black >= white ? '#000000' : '#ffffff';
-}
-
 function buildTheme(skin) {
   const b = (skin && skin.branding) || {};
   const c = (skin && skin.colors) || {};
@@ -587,64 +534,6 @@ function StageBanner({ columns, t, ref = null }) {
     h(Text, { color: t.primary, bold: true }, '─ HERMES STAGE ─'),
     h(Text, { color: t.muted }, 'multi-bot room'),
     h(Text, { color: t.border }, '─'.repeat(w)));
-}
-
-function graphemes(value) {
-  return Array.from(graphemeSegmenter.segment(String(value)), (part) => part.segment);
-}
-
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-
-export function trimTrailingSpaces(text) {
-  return String(text || '').split('\n').map((line) => line.replace(/[ \t]+$/, '')).join('\n');
-}
-
-export function wrapDisplayLine(line, width) {
-  const chunks = [];
-  let current = '';
-  let used = 0;
-  for (const glyph of graphemes(line)) {
-    const glyphWidth = stringWidth(glyph);
-    if (current && used + glyphWidth > width) {
-      chunks.push(current);
-      current = '';
-      used = 0;
-    }
-    current += glyph;
-    used += glyphWidth;
-  }
-  chunks.push(current);
-  return chunks;
-}
-
-export function fitTail(text, maxLines, width) {
-  const limit = Math.max(1, maxLines);
-  const col = Math.max(8, width - 4);
-  const lines = [];
-  for (const raw of String(text || '').split('\n')) {
-    const clean = raw.replace(/[ \t]+$/, '');
-    if (!clean) { lines.push(''); continue; }
-    lines.push(...wrapDisplayLine(clean, col));
-  }
-  if (lines.length <= limit) return lines.join('\n');
-  const tail = limit > 1 ? lines.slice(-(limit - 1)) : lines.slice(-1);
-  return `…\n${tail.join('\n')}`;
-}
-
-export function fitText(s, width) {
-  const text = String(s);
-  const max = Math.max(1, width);
-  if (stringWidth(text) <= max) return text;
-  const limit = Math.max(0, max - 1);
-  let out = '';
-  let used = 0;
-  for (const glyph of graphemes(text)) {
-    const glyphWidth = stringWidth(glyph);
-    if (used + glyphWidth > limit) break;
-    out += glyph;
-    used += glyphWidth;
-  }
-  return `${out}…`;
 }
 
 /**
@@ -842,7 +731,7 @@ export function bootStep(phase) {
 function BootFrame({ columns, t, notice, focusedName, total, view, rows, phase = 'ticket', elapsed = 0, tick = 0 }) {
   const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
   return h(Box, { flexDirection: 'column', paddingX: 1, height: rows, flexShrink: 0 },
-    h(StagePanelBar, { focusedName, total, view, t, columns }),
+    h(StagePanelBar, { focusedName, total, view, t, columns, version: STAGE_VERSION }),
     h(Box, { key: 'boot-banner-space', height: 1, flexShrink: 0 }),
     h(StageBanner, { columns, t }),
     h(Text, { color: t.muted }, `${spinner} starting room… [${bootStep(phase)}/3] ${bootPhaseLabel(phase)} · ${elapsed}s`),
@@ -850,314 +739,10 @@ function BootFrame({ columns, t, notice, focusedName, total, view, rows, phase =
     notice ? h(Text, { color: t.error }, notice) : null);
 }
 
-function StagePanelBar({ focusedName, total, view, t, columns }) {
-  const width = Math.max(20, Math.min(columns - 2, 100));
-  const lens = view && view !== 'stage' ? `${String(view).split(' · ')[0]} lens` : 'room';
-  const head = `Hermes Stage v${STAGE_VERSION} · ${lens} · ${total} profiles · focus `;
-  return h(Box, { width, marginBottom: 0 },
-    h(Text, { wrap: 'truncate-end', width },
-      h(Text, { color: t.primary, bold: true }, head),
-      h(Text, { color: 'yellow', bold: true }, focusedName)));
-}
-
 /**
  * Cursor movement over the tab row. The cursor is separate from the active
  * view: arrows only move the cursor, and Enter activates it.
  */
-export function nextTabCursor(profiles, current, dir) {
-  if (!profiles.length) return current;
-  if (current === 'stage') {
-    if (dir === 'left' || dir === 'up') return profiles[profiles.length - 1];
-    return profiles[0];
-  }
-  const idx = profiles.indexOf(current);
-  if (idx < 0) return current;
-  if (dir === 'up' || dir === 'down') return 'stage';
-  if (dir === 'left') return idx > 0 ? profiles[idx - 1] : current;
-  if (dir === 'right') return idx < profiles.length - 1 ? profiles[idx + 1] : current;
-  return current;
-}
-
-export function nextTabScroll(current, delta, count) {
-  if (!Number.isFinite(count) || count <= 0) return 0;
-  return Math.max(0, Math.min(count - 1, current + delta));
-}
-
-/**
- * Order profile rows for the tab row: the profile that spoke most recently is
- * leftmost. Profiles that have not spoken keep their roster order behind the
- * spoken ones, and equal timestamps keep roster order. This is a render-time
- * projection only; the room roster stays frozen.
- */
-export function orderTabsByLastSpeech(roster, bubbles) {
-  const rows = Array.isArray(roster) ? roster : [];
-  const last = new Map();
-  for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
-    if (!bubble || !bubble.speaker || bubble.speaker === 'You') continue;
-    const raw = bubble.at;
-    let at = null;
-    if (typeof raw === 'number') at = raw;
-    else if (typeof raw === 'string' && raw) {
-      const numeric = Number(raw);
-      at = Number.isFinite(numeric) ? numeric : Date.parse(raw);
-    }
-    if (!Number.isFinite(at)) continue;
-    if (!last.has(bubble.speaker) || at > last.get(bubble.speaker)) last.set(bubble.speaker, at);
-  }
-  const entries = rows.map((row, index) => ({ row, index, at: last.get(row.name) ?? null }));
-  entries.sort((a, b) => {
-    if (a.at === b.at) return a.index - b.index;
-    if (a.at === null) return 1;
-    if (b.at === null) return -1;
-    return b.at - a.at;
-  });
-  return entries.map((entry) => entry.row);
-}
-
-export function connectingOrbGlyph(tick) {
-  return tick % 2 === 0 ? '●' : '';
-}
-
-export function tabIndicator({ status = 'ready', count = 0, needsApproval = false, tick = 0, t = {} } = {}) {
-  const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
-  if (needsApproval) return { glyph: '!', color: '#2ecc71', dim: false };
-  if (count > 0) return { glyph: '●', color: '#5aa9ff', dim: false };
-  if (status === 'not-ready') return { glyph: '○', color: 'gray', dim: false };
-  if (status === 'error' || status === 'offline') {
-    return { glyph: '●', color: t.error, dim: status === 'offline' };
-  }
-  if (String(status).startsWith('queued')) {
-    return { glyph: spinner, color: '#2ecc71', dim: false };
-  }
-  if (status === 'connecting') {
-    // A connecting profile is a blinking yellow orb, not a spinner. Keep a
-    // fixed three-cell indicator so the tab row does not shift between frames.
-    return { glyph: connectingOrbGlyph(tick) ? '●  ' : '   ', color: t.primary || '#FFD700', dim: false };
-  }
-  if (status !== 'ready') {
-    return { glyph: '●', color: t.primary || '#FFD700', dim: false };
-  }
-  return { glyph: '●', color: 'gray', dim: false };
-}
-
-/**
- * Left-hand profile rail. STAGE is a room: a full-width button. Each seated
- * profile is one member of that room, so its button is indented and narrower,
- * with the right edge still aligned to the room button. A later room kind
- * (a team, for example) uses the same full-width treatment; only `kind: 'profile'`
- * indents. Every button is three rows tall and the buttons touch. Clicking any
- * row of a button selects it, including the indent gutter, so a smaller frame
- * does not shrink the hit target. Scroll markers are not clickable. The rail
- * scrolls with the keyboard cursor and with the mouse wheel when the roster
- * is taller than the terminal.
- */
-export const RAIL_MEMBER_INSET = 2;
-
-/** Room width, member width, left inset, and the gap before the transcript. */
-export function railMetrics(columns) {
-  const cols = Math.max(0, Number(columns) || 0);
-  const gap = cols >= 70 ? 3 : cols >= 50 ? 2 : 1;
-  const roomWidth = cols >= 140 ? 16 : 15;
-  const inset = RAIL_MEMBER_INSET;
-  return {
-    width: roomWidth + gap,
-    roomWidth,
-    memberWidth: roomWidth - inset,
-    inset,
-    gap,
-  };
-}
-
-export function sidebarWidthFor(columns) {
-  return railMetrics(columns).width;
-}
-
-const RAIL_BUTTON_ROWS = 3; // top border, label row, bottom border
-const RAIL_BUTTON_GAP = 0; // profile buttons touch; STAGE has its own spacer below
-export const SIDEBAR_ROW_STRIDE = RAIL_BUTTON_ROWS + RAIL_BUTTON_GAP;
-export const RAIL_STAGE_GAP_ROWS = 1;
-export const SCROLLBAR_WIDTH = 1;
-export const RIGHT_GAP = 1;
-export const TIMELINE_WIDTH = 12;
-
-/** Map a zero-based terminal row inside a registered rail area to a profile key. */
-export function sidebarItemAt(area, row) {
-  if (!area) return null;
-  const offset = Math.floor(row - Number(area.top || 0));
-  if (offset < 0) return null;
-  if (Array.isArray(area.rows)) {
-    for (const entry of area.rows) {
-      if (offset >= entry.start && offset < entry.start + entry.rows) return entry.key;
-    }
-    return null;
-  }
-  // Legacy uniform-stride areas (kept for older registrations and tests).
-  const shifted = Math.floor(offset - Number(area.topOffset || 0));
-  if (shifted < 0) return null;
-  const stride = Math.max(1, Number(area.stride) || 1);
-  const boxRows = Math.max(1, Number(area.boxRows) || stride);
-  if (shifted % stride >= boxRows) return null;
-  const index = Math.floor(shifted / stride);
-  return index >= 0 && index < area.items.length ? (area.items[index] || null) : null;
-}
-
-export function ProfileSidebar({
-  tabs, view, cursor, unread, statuses, t, columns, tick,
-  registerClickArea, approvalNames = new Set(), height = 20, onVisibleProfiles = null,
-}) {
-  const metrics = railMetrics(columns);
-  const width = metrics.width;
-  const [scroll, setScroll] = React.useState(0);
-  const items = [];
-  for (const item of tabs) {
-    const st = statuses[item.name] || (item.connected ? 'ready' : 'connecting');
-    const count = unread[item.name] || 0;
-    const indicator = tabIndicator({
-      status: st,
-      count,
-      needsApproval: approvalNames.has(item.name),
-      tick,
-      t,
-    });
-    items.push({
-      key: item.name,
-      kind: 'profile',
-      label: item.name.split(' · ')[0],
-      color: profileAvatarColor(item.profile || item.name),
-      active: view === item.name,
-      pending: view !== item.name && cursor === item.name,
-      asleep: st === 'not-ready',
-      indicator,
-    });
-  }
-  const stageItem = {
-    key: 'stage',
-    kind: 'room',
-    label: 'STAGE',
-    active: view === 'stage',
-    pending: view !== 'stage' && cursor === 'stage',
-    indicator: { glyph: view === 'stage' ? '▣' : '', color: t.muted, dim: true },
-  };
-
-  // STAGE is fixed at the top; only profile buttons scroll below its spacer.
-  const available = Math.max(
-    SIDEBAR_ROW_STRIDE,
-    height - RAIL_BUTTON_ROWS - RAIL_STAGE_GAP_ROWS - 2,
-  );
-  const windowHeight = Math.max(1, Math.floor(available / SIDEBAR_ROW_STRIDE));
-  const scrollMode = tabs.length > windowHeight;
-  const actualWindow = scrollMode ? windowHeight : tabs.length;
-  const maxScroll = Math.max(0, tabs.length - actualWindow);
-  const selectedIndex = tabs.findIndex((item) => item.name === cursor);
-  const manualScrollRef = React.useRef(false);
-
-  React.useEffect(() => {
-    manualScrollRef.current = false;
-  }, [cursor, view]);
-
-  React.useEffect(() => {
-    if (!scrollMode) {
-      manualScrollRef.current = false;
-      if (scroll !== 0) setScroll(0);
-      return;
-    }
-    if (manualScrollRef.current) {
-      if (scroll > maxScroll) setScroll(maxScroll);
-      return;
-    }
-    const idx = selectedIndex < 0 ? 0 : selectedIndex;
-    if (idx < scroll) setScroll(idx);
-    else if (idx >= scroll + actualWindow) setScroll(Math.min(maxScroll, idx - actualWindow + 1));
-  }, [scrollMode, actualWindow, selectedIndex, scroll, maxScroll]);
-
-  const windowItems = items.slice(scroll, scroll + actualWindow);
-  const windowKeyList = windowItems.map((item) => item.key);
-  const windowKeySignature = windowKeyList.join('\u001f');
-  const hasAbove = scrollMode && scroll > 0;
-  const hasBelow = scrollMode && scroll + actualWindow < tabs.length;
-  const rowRef = React.useRef(null);
-  const clickRows = [{ key: 'stage', start: 0, rows: RAIL_BUTTON_ROWS }];
-  let clickY = RAIL_BUTTON_ROWS + RAIL_STAGE_GAP_ROWS;
-  if (hasAbove) clickY += 1;
-  for (const item of windowItems) {
-    clickRows.push({ key: item.key, start: clickY, rows: RAIL_BUTTON_ROWS });
-    clickY += RAIL_BUTTON_ROWS;
-  }
-
-  React.useEffect(() => {
-    if (onVisibleProfiles) onVisibleProfiles(windowKeyList);
-  }, [onVisibleProfiles, windowKeySignature]);
-
-  useClickArea(rowRef, {
-    key: 'sidebar',
-    kind: 'sidebar',
-    registerClickArea,
-    build: () => ({
-      rows: clickRows,
-      onScroll: (delta) => {
-        manualScrollRef.current = true;
-        setScroll((current) => Math.max(0, Math.min(maxScroll, current + delta)));
-      },
-    }),
-    deps: [scroll, actualWindow, tabs.length, windowKeySignature],
-  });
-
-  const markerRow = (glyph, count, key) => h(Text, {
-    key,
-    width: metrics.roomWidth,
-    color: t.muted,
-    dimColor: true,
-    wrap: 'truncate-end',
-  }, `${glyph} ${count} more`);
-
-  const renderButton = (item, index) => {
-    const isRoom = item.kind === 'room';
-    const buttonWidth = isRoom ? metrics.roomWidth : metrics.memberWidth;
-    const labelWidth = Math.max(3, buttonWidth - (isRoom ? 6 : 8));
-    const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
-    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
-    const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
-    const activeBg = item.active ? SIDEBAR_SELECTED_BG : undefined;
-    const borderColor = item.active
-      ? (t.primary || '#FFD700')
-      : item.pending
-        ? (t.accent || '#f22c3b')
-        : item.asleep ? '#2f2f2f' : '#3f3f3f';
-    const fg = item.active
-      ? t.text
-      : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text;
-    return h(Box, {
-      key: `sidebar-${index}`,
-      width: buttonWidth,
-      marginLeft: isRoom ? 0 : metrics.inset,
-      flexShrink: 0,
-      height: RAIL_BUTTON_ROWS,
-      flexDirection: 'row',
-      borderStyle: 'round',
-      borderColor,
-      backgroundColor: activeBg,
-      borderBackgroundColor: activeBg,
-    },
-    h(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
-    isRoom ? null : h(Text, { color: item.color }, '██'),
-    h(Text, { color: fg, bold: item.active || item.pending, underline: item.pending, dimColor: item.asleep }, ` ${label}`));
-  };
-
-  return h(Box, {
-    ref: rowRef,
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    width,
-    flexShrink: 0,
-    paddingRight: metrics.gap,
-  },
-  renderButton(stageItem, 0),
-  tabs.length ? h(Box, { key: 'sidebar-stage-gap', height: RAIL_STAGE_GAP_ROWS, flexShrink: 0 }) : null,
-  hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
-  ...windowItems.map((item, i) => renderButton(item, i + 1)),
-  hasBelow ? markerRow('▼', tabs.length - scroll - actualWindow, 'sidebar-below') : null);
-}
-
 export function TranscriptScrollbar({ height, total, visible, top, registerClickArea, onScrollTo, t }) {
   const ref = React.useRef(null);
 
@@ -1275,85 +860,6 @@ export function TimelineRail({
     hasBelow ? marker('▼', buckets.length - scroll - actualWindow, 'timeline-below') : null);
 }
 
-function centeredRule(label, rule, width, leftShift = 0) {
-  const text = String(label);
-  if (text.length >= width) return text.slice(0, width);
-  const center = (width - text.length) / 2;
-  const left = Math.max(1, Math.round(center - (width / 2) * leftShift));
-  return rule.repeat(left) + text + rule.repeat(Math.max(0, width - left - text.length));
-}
-
-/** Cursor/word editing helpers shared with the stock Hermes composer keymap. */
-export function wordLeft(text, cursor) {
-  const s = String(text || '');
-  let i = Math.max(0, Math.min(cursor, s.length)) - 1;
-  while (i > 0 && /\s/.test(s[i])) i -= 1;
-  while (i > 0 && !/\s/.test(s[i - 1])) i -= 1;
-  return i;
-}
-
-export function wordRight(text, cursor) {
-  const s = String(text || '');
-  let i = Math.max(0, Math.min(cursor, s.length));
-  while (i < s.length && !/\s/.test(s[i])) i += 1;
-  while (i < s.length && /\s/.test(s[i])) i += 1;
-  return i;
-}
-
-export function lineNav(text, cursor, dir) {
-  const s = String(text || '');
-  const pos = Math.max(0, Math.min(cursor, s.length));
-  const start = s.lastIndexOf('\n', pos - 1) + 1;
-  const col = pos - start;
-  if (dir < 0) {
-    if (start === 0) return null;
-    const prevStart = s.lastIndexOf('\n', start - 2) + 1;
-    return Math.min(prevStart + col, start - 1);
-  }
-  const nextBreak = s.indexOf('\n', pos);
-  if (nextBreak < 0) return null;
-  const nextEnd = s.indexOf('\n', nextBreak + 1);
-  const lineEnd = nextEnd < 0 ? s.length : nextEnd;
-  return Math.min(nextBreak + 1 + col, lineEnd);
-}
-
-export function killToLineStart(value, cursor) {
-  const s = String(value || '');
-  const start = s.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1;
-  const from = start === cursor && cursor > 0 ? start - 1 : start;
-  return { value: s.slice(0, from) + s.slice(cursor), cursor: from };
-}
-
-export function killToLineEnd(value, cursor) {
-  const s = String(value || '');
-  const nl = s.indexOf('\n', cursor);
-  const to = nl < 0 ? s.length : nl === cursor ? nl + 1 : nl;
-  return { value: s.slice(0, cursor) + s.slice(to), cursor };
-}
-
-export function deleteWordForward(value, cursor) {
-  const s = String(value || '');
-  return { value: s.slice(0, cursor) + s.slice(wordRight(s, cursor)), cursor };
-}
-
-/** Strip bracketed-paste markers and normalise CRLF to LF. */
-export function sanitizeComposerInput(input) {
-  return String(input || '')
-    .replace(/\u001b\[(?:200|201)~/g, '')
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n');
-}
-
-function toolTrailLabel(name) {
-  const raw = String(name || 'tool');
-  return raw.split('_').filter(Boolean)
-    .map((part) => part[0].toUpperCase() + part.slice(1)).join(' ') || raw;
-}
-
-function compactPreview(value, max = 64) {
-  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
-}
-
 function roomLine(entry) {
   const name = entry.speaker === 'You' ? 'user' : entry.speaker;
   return `${name}: ${entry.text}`;
@@ -1384,50 +890,6 @@ export function boundedRoomDelta(log, from) {
     joined = `${joined.slice(0, MAX_DELTA_CHARS)} … [truncated]`;
   }
   return { text: joined, omitted };
-}
-
-function formatToolCall(name, context = '') {
-  const label = toolTrailLabel(name);
-  const preview = compactPreview(context, 64);
-  return preview ? `${label}("${preview}")` : label;
-}
-
-function formatToolLabelPayload(label) {
-  const text = String(label.text || label.name || 'tool').trim();
-  const preview = compactPreview(label.preview || '', 72);
-  const combined = preview ? `${text}  ${preview}` : text;
-  return `${String(label.emoji || '●').trim() || '●'} ${combined.slice(0, 72)}`;
-}
-
-function formatToolLabels(labels) {
-  if (!Array.isArray(labels) || !labels.length) return '';
-  const first = formatToolLabelPayload(labels[0]);
-  return labels.length > 1 ? `${first} +${labels.length - 1}` : first;
-}
-
-function activeToolLabel(toolState, now) {
-  if (!toolState) return '';
-  const items = [];
-  if (toolState.draftName) {
-    items.push({ drafting: true, name: toolState.draftName });
-  }
-  for (const tool of Object.values(toolState.active || {})) items.push(tool);
-  if (!items.length) return '';
-
-  const first = items[0];
-  let label;
-  if (first.drafting) {
-    label = `● drafting ${toolTrailLabel(first.name)}…`;
-  } else if (first.labels && first.labels.length) {
-    label = formatToolLabels(first.labels);
-  } else {
-    label = `● ${formatToolCall(first.name, first.context)}`;
-  }
-  if (!first.drafting && first.startedAt) {
-    label += ` (${(Math.max(0, now - first.startedAt) / 1000).toFixed(1)}s)`;
-  }
-  if (items.length > 1) label += ` +${items.length - 1}`;
-  return label;
 }
 
 function stripAnsi(value) {
@@ -1904,203 +1366,6 @@ export function ApprovalCard({ approval, selected, t, columns, maxCommandRows = 
     }, `${i === sel ? '▸ ' : '  '}${i + 1}. ${APPROVAL_LABELS[choice] || choice}`))));
 }
 
-function ctxBar(pct, w = 10) {
-  const p = Math.max(0, Math.min(100, Number(pct) || 0));
-  const filled = Math.round((p / 100) * w);
-  return '█'.repeat(filled) + '░'.repeat(w - filled);
-}
-
-function ctxBarColor(pct, t) {
-  if (pct == null) return t.muted;
-  if (pct >= 95) return t.error;
-  if (pct > 80) return t.error;
-  if (pct >= 50) return t.warn;
-  return t.ok;
-}
-
-export function shortModelLabel(model) {
-  return String(model || '')
-    .split('/')
-    .pop()
-    .replace(/^claude[-_]/i, '')
-    .replace(/^anthropic[-_]/i, '')
-    .replace(/[-_]/g, ' ')
-    .replace(/\b(\d+)\s+(\d+)\b/g, '$1.$2')
-    .trim();
-}
-
-export function effortLabel(effort, wire) {
-  const value = String(effort || '').trim().toLowerCase();
-  const sent = String(wire || '').trim().toLowerCase();
-  if (!value || value === 'medium' || value === 'normal' || value === 'default') return '';
-  return sent && sent !== value ? `${value}→${sent}` : value;
-}
-
-export function statusModelLabel(runtime, modelHint = '') {
-  const model = shortModelLabel((runtime && runtime.model) || modelHint || '');
-  const effort = effortLabel(runtime && runtime.reasoning_effort, runtime && runtime.reasoning_effort_wire);
-  const fast = runtime && runtime.fast ? 'fast' : '';
-  return [model || '—', effort, fast].filter(Boolean).join(' ');
-}
-
-export function statusActivity(status, { hasApproval = false, unreadCount = 0, tick = 0, t = {} } = {}) {
-  const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
-  const raw = String(status || '');
-  if (hasApproval) return { glyph: '!', label: 'approval', color: '#2ecc71' };
-  if (raw === 'error') return { glyph: '●', label: 'error', color: t.error || '#ff5555' };
-  if (unreadCount > 0) return { glyph: '●', label: 'unread', color: '#5aa9ff' };
-  if (raw.startsWith('queued')) return { glyph: spinner, label: 'queued', color: '#2ecc71' };
-  if (raw === 'not-ready' || raw === 'offline') {
-    return { glyph: '○', label: raw === 'offline' ? 'offline' : 'asleep', color: 'gray' };
-  }
-  if (raw === 'connecting') return { glyph: connectingOrbGlyph(tick), label: 'connecting', color: t.primary || '#FFD700' };
-  if (raw !== 'ready') {
-    return { glyph: '●', label: raw.replace(/…$/, ''), color: t.primary || '#FFD700' };
-  }
-  return { glyph: '●', label: 'ready', color: t.muted };
-}
-
-function formatElapsed(ms) {
-  const sec = Math.max(0, Math.floor(Number(ms) / 1000));
-  if (sec < 60) return `${sec}s`;
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ${sec % 60}s`;
-  const hr = Math.floor(min / 60);
-  return `${hr}h ${min % 60}m`;
-}
-
-function shortPath(path) {
-  const value = String(path || '').trim();
-  if (!value) return '';
-  const parts = value.split('/').filter(Boolean);
-  return parts.length > 1 ? `…/${parts[parts.length - 1]}` : value;
-}
-
-/**
- * Stock-Hermes data row: the focused profile's live model, context occupancy,
- * token totals, latency/throughput, cache hit, compressions, subagents and
- * session title, with the same progressive tail-drop rule the Ink status bar
- * uses. Absent gateway figures are omitted, never shown as fabricated zeros.
- */
-export function StatusDataRow({
-  runtime,
-  status,
-  live,
-  t,
-  columns,
-  tool,
-  unreadCount,
-  thinking,
-  queuedCount,
-  capacityInfo,
-  modelHint,
-  hasApproval,
-  focused,
-  tick,
-}) {
-  const u = (runtime && runtime.usage) || {};
-  const max = Number(u.context_max) || 0;
-  const used = Number(u.context_used) || 0;
-  const total = Number(u.total) || 0;
-  const pct = typeof u.context_percent === 'number'
-    ? Math.max(0, Math.min(100, Math.round(u.context_percent)))
-    : (max ? Math.max(0, Math.min(100, Math.round((used / max) * 100))) : null);
-  const estimated = u.context_estimated ? '~' : '';
-  const contextLabel = max
-    ? `${estimated}${compactNumber(used)}/${compactNumber(max)}`
-    : total
-      ? `${compactNumber(total)} tok`
-      : '';
-  const bar = max && pct !== null ? ctxBar(pct) : '';
-  const pctText = pct !== null ? `${estimated}${pct}%` : '';
-  const barColor = ctxBarColor(pct, t);
-  const model = shortModelLabel((runtime && runtime.model) || modelHint || '');
-  const effort = effortLabel(runtime && runtime.reasoning_effort, runtime && runtime.reasoning_effort_wire);
-  const modelLabelText = [model || '—', effort, runtime && runtime.fast ? 'fast' : ''].filter(Boolean).join(' ');
-  const activity = statusActivity(status, { hasApproval, unreadCount, tick, t });
-
-  const chunks = [];
-  chunks.push({ key: 'lead', prefix: '', text: '─ ', color: t.border });
-  chunks.push({ key: 'state', prefix: '', text: `${activity.glyph} ${activity.label}`, color: activity.color });
-  chunks.push({ key: 'model', prefix: ' │ ', text: modelLabelText, color: t.muted });
-  if (contextLabel) chunks.push({ key: 'ctx', prefix: ' │ ', text: contextLabel, color: t.muted });
-
-  const tail = [];
-  const addTail = (key, text, color, dim = false) => tail.push({ key, prefix: ' │ ', text, color, dim });
-  if (bar) addTail('bar', `[${bar}] ${pctText}`, barColor);
-  const busy = status !== 'ready' && status !== 'not-ready' && status !== 'offline' && status !== 'error';
-  const elapsedSince = busy && live && live.startedAt ? Date.now() - live.startedAt
-    : (runtime && runtime.started_at ? Date.now() - Number(runtime.started_at) * 1000 : 0);
-  if (elapsedSince > 0) addTail('duration', `◷ ${formatElapsed(elapsedSince)}`, t.muted);
-  if (typeof u.compressions === 'number' && u.compressions > 0) {
-    addTail('compressions', `cmp ${u.compressions}`, u.compressions >= 10 ? t.error : u.compressions >= 5 ? t.warn : t.muted);
-  }
-  if (typeof u.cache_hit_pct === 'number') {
-    addTail('cache', `◎ ${u.cache_hit_pct}%`, u.cache_hit_pct >= 70 ? t.ok : u.cache_hit_pct >= 40 ? t.warn : t.muted);
-  }
-  if (typeof u.avg_latency_s === 'number') addTail('latency', `◷ ${u.avg_latency_s.toFixed(1)}s`, t.muted);
-  const tpsValue = typeof u.avg_tps === 'number' && u.avg_tps > 0
-    ? u.avg_tps
-    : (live && typeof live.tps === 'number' ? live.tps : 0);
-  if (tpsValue > 0) addTail('tps', `↑ ${Math.round(tpsValue)} t/s`, t.muted);
-  if (typeof u.active_subagents === 'number' && u.active_subagents > 0) {
-    addTail('subagents', `⛓ ${u.active_subagents}`, t.muted);
-  }
-  if (total > 0) addTail('total', `Σ ${compactNumber(total)} tok`, t.muted);
-  if (capacityInfo && capacityInfo.max) {
-    addTail('capacity', `cap ${capacityInfo.max}/${capacityInfo.slots}${capacityInfo.mode === 'serial' ? ' serial' : ''}`, t.muted);
-  }
-  if (typeof u.dev_credits_spent_micros === 'number') {
-    addTail('credits', `Δ ${(u.dev_credits_spent_micros / 10000).toFixed(1)}¢`, t.accent);
-  }
-  if (thinking) addTail('thinking', '◇ Thinking…', t.muted);
-  if (tool) addTail('tool', activeToolLabel(tool, Date.now()), t.tool || t.accent);
-  if (queuedCount > 0) addTail('queued', `⏸ ${queuedCount} queued`, t.muted);
-  if (focused) addTail('focus', '◉ focus', t.warn);
-
-  const title = runtime && runtime.title && !String(runtime.title).startsWith('Group: ')
-    ? String(runtime.title)
-    : '';
-  const rightLabel = title
-    ? fitText(title, 24)
-    : [shortPath(runtime && runtime.cwd), runtime && runtime.branch ? `⎇ ${runtime.branch}` : ''].filter(Boolean).join(' ');
-  const rightWidth = rightLabel ? Math.max(6, Math.min(30, stringWidth(rightLabel) + 2)) : 0;
-  const leftWidth = Math.max(20, columns - (rightWidth ? rightWidth + 3 : 0));
-
-  const essentialsWidth = chunks.reduce((sum, c) => sum + stringWidth(c.prefix) + stringWidth(c.text), 0);
-  let budget = leftWidth - essentialsWidth;
-  const fitted = [];
-  for (const item of tail) {
-    const w = stringWidth(' │ ') + stringWidth(item.text);
-    if (budget < w) break;
-    budget -= w;
-    fitted.push(item);
-  }
-
-  const left = h(Box, { flexDirection: 'row', width: leftWidth, flexShrink: 1, overflow: 'hidden' },
-    ...chunks.flatMap((c) => [
-      c.prefix ? h(Text, { key: `${c.key}-sep`, color: t.border }, c.prefix) : null,
-      h(Text, { key: c.key, color: c.color, wrap: 'truncate-end' }, c.text),
-    ]),
-    ...fitted.flatMap((c) => [
-      h(Text, { key: `${c.key}-sep`, color: t.border }, c.prefix),
-      h(Text, { key: c.key, color: c.color, dimColor: c.dim, wrap: 'truncate-end' }, c.text),
-    ]));
-
-  return h(Box, { height: 1, width: columns, flexShrink: 0, flexDirection: 'row' },
-    left,
-    rightLabel ? h(Text, { key: 'status-sep', color: t.border }, ' ─ ') : null,
-    rightLabel ? h(Box, { width: rightWidth, flexShrink: 0 },
-      h(Text, { color: title ? t.accent : t.label, bold: !!title, wrap: 'truncate-end' }, rightLabel)) : null);
-}
-
-function compactNumber(n) {
-  const v = Number(n) || 0;
-  if (v >= 999950) return `${(v / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
-  if (v >= 999.5) return `${(v / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
-  return String(Math.round(v));
-}
-
 /**
  * Set a notice that clears itself after a short delay, but only if no newer
  * notice replaced it. Used for approval acknowledgements and mode toggles.
@@ -2117,42 +1382,6 @@ export function useTransientNotice(setNotice, defaultMs = 3000) {
       setNotice((current) => (current === text ? '' : current));
     }, ms);
   }, [setNotice, defaultMs]);
-}
-
-/**
- * Measure one clickable element and register its absolute hit area.
- *
- * The caller supplies the ref, the area shape, and a builder for callbacks.
- * `offset` is used by transcript children when the viewport has a content
- * offset; the hook applies it in the same place as the absolute box.
- */
-export function useClickArea(ref, {
-  key, kind, registerClickArea, build = () => ({}), deps = [], offset = 0,
-}) {
-  const metrics = useBoxMetrics(ref);
-  React.useEffect(() => {
-    if (!registerClickArea) return undefined;
-    const node = ref.current;
-    if (!node) {
-      registerClickArea(key, null);
-      return undefined;
-    }
-    const box = measureElement(node);
-    if (!box.width || !box.height) {
-      registerClickArea(key, null);
-      return undefined;
-    }
-    registerClickArea(key, {
-      kind,
-      left: box.x,
-      top: box.y + offset,
-      width: box.width,
-      height: box.height,
-      ...build(box),
-    });
-    return () => registerClickArea(key, null);
-  }, [registerClickArea, key, kind, offset, metrics.width, metrics.height, metrics.hasMeasured, ...deps]);
-  return metrics;
 }
 
 function useHostedRoom(viewRef, getActiveProfiles = null) {
@@ -4342,30 +3571,22 @@ function Stage() {
         ...scrollbarLines(pickerOffset, pickerRows.length, pickerItems.length).map((ch, i) =>
           h(Text, { key: i, color: ch === '┃' ? t.primary : t.muted }, ch))) : null) : null,
     room.notice ? h(Box, {}, h(Text, { color: t.muted, dimColor: true }, room.notice)) : null,
-    h(Box, { flexDirection: 'column', flexShrink: 0, width: bodyWidth },
-      h(Text, { color: t.border, dimColor: true }, composerRule),
-      composer
-        ? h(Text, { wrap: 'wrap' },
-          h(Text, { color: t.label }, `${t.promptSymbol} `),
-          h(Text, { color: t.text }, composer.slice(0, composerCursor)),
-          h(Text, { color: t.primary, inverse: true },
-            composer[composerCursor] === '\n' ? ' ' : (composer[composerCursor] || ' ')),
-          h(Text, { color: t.text },
-            composer.slice(composer[composerCursor] === '\n' ? composerCursor : composerCursor + 1)))
-        : h(Text, { wrap: 'truncate-end' },
-          h(Text, { color: t.label }, `${t.promptSymbol} `),
-          h(Text, {
-            color: 'gray',
-            italic: view !== 'stage' && !!lastLine,
-            dimColor: view !== 'stage' && !!lastLine,
-          }, view === 'stage' ? composerHint : (lastLine || composerHint))),
-      h(Text, { color: t.border, dimColor: true }, composerRule)),
+    h(ComposerView, {
+      composer,
+      composerCursor,
+      view,
+      lastLine,
+      composerHint,
+      t,
+      bodyWidth,
+      composerRule,
+    }),
     statusBarBottom,
     bottomRule);
 
   return h(Box, { flexDirection: 'column', paddingX: 1, height: rows },
     h(Box, { flexDirection: 'column', flexShrink: 0 },
-      h(StagePanelBar, { focusedName, total: room.roster.length, view, t, columns })),
+      h(StagePanelBar, { focusedName, total: room.roster.length, view, t, columns, version: STAGE_VERSION })),
     h(Box, { flexDirection: 'row', width: '100%', height: Math.max(6, rows - 1), flexShrink: 0 },
       h(ProfileSidebar, {
         tabs,
@@ -4461,6 +3682,13 @@ export {
   tailWindow, virtualTranscriptWindow, bubbleOffset, timeBuckets, timelinePrefix,
   scrollbarLines, formatBubbleStamp, sortBubblesByAt, transcriptOrder, hasToolPart, hasDiffPart,
   skillCatalogItems, slashCatalogItems,
+  readableColor, fitText, fitTail, trimTrailingSpaces, wrapDisplayLine, compactPreview,
+  profileAvatarColor, railMetrics, sidebarWidthFor, sidebarItemAt, ProfileSidebar,
+  orderTabsByLastSpeech, nextTabCursor, nextTabScroll, tabIndicator, connectingOrbGlyph,
+  RAIL_MEMBER_INSET, SIDEBAR_ROW_STRIDE, RAIL_STAGE_GAP_ROWS, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH,
+  StagePanelBar, StatusDataRow, shortModelLabel, effortLabel, statusModelLabel, statusActivity,
+  toolTrailLabel, formatToolCall, activeToolLabel,
+  ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, deleteWordForward, sanitizeComposerInput,
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

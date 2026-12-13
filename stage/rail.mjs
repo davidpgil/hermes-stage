@@ -1,0 +1,274 @@
+/** Profile rail and tab indicators for Hermes Stage. */
+import React from 'react';
+import { Box, Text } from 'ink';
+import { useClickArea } from './click-area.mjs';
+import { fitText } from './text-utils.mjs';
+
+const PROFILE_COLORS = [
+  '#e06c75', '#e5c07b', '#98c379', '#56b6c2', '#61afef', '#c678dd',
+  '#d19a66', '#7f9cf5', '#f472b6', '#34d399', '#fbbf24', '#a78bfa',
+];
+
+export function profileAvatarColor(name) {
+  const key = String(name || '');
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  return PROFILE_COLORS[hash % PROFILE_COLORS.length];
+}
+
+export function nextTabCursor(profiles, current, dir) {
+  if (!profiles.length) return current;
+  if (current === 'stage') {
+    if (dir === 'left' || dir === 'up') return profiles[profiles.length - 1];
+    return profiles[0];
+  }
+  const idx = profiles.indexOf(current);
+  if (idx < 0) return current;
+  if (dir === 'up' || dir === 'down') return 'stage';
+  if (dir === 'left') return idx > 0 ? profiles[idx - 1] : current;
+  if (dir === 'right') return idx < profiles.length - 1 ? profiles[idx + 1] : current;
+  return current;
+}
+
+export function nextTabScroll(current, delta, count) {
+  if (!Number.isFinite(count) || count <= 0) return 0;
+  return Math.max(0, Math.min(count - 1, current + delta));
+}
+
+export function orderTabsByLastSpeech(roster, bubbles) {
+  const rows = Array.isArray(roster) ? roster : [];
+  const last = new Map();
+  for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
+    if (!bubble || !bubble.speaker || bubble.speaker === 'You') continue;
+    const raw = bubble.at;
+    let at = null;
+    if (typeof raw === 'number') at = raw;
+    else if (typeof raw === 'string' && raw) {
+      const numeric = Number(raw);
+      at = Number.isFinite(numeric) ? numeric : Date.parse(raw);
+    }
+    if (!Number.isFinite(at)) continue;
+    if (!last.has(bubble.speaker) || at > last.get(bubble.speaker)) last.set(bubble.speaker, at);
+  }
+  const entries = rows.map((row, index) => ({ row, index, at: last.get(row.name) ?? null }));
+  entries.sort((a, b) => {
+    if (a.at === b.at) return a.index - b.index;
+    if (a.at === null) return 1;
+    if (b.at === null) return -1;
+    return b.at - a.at;
+  });
+  return entries.map((entry) => entry.row);
+}
+
+export function connectingOrbGlyph(tick) {
+  return tick % 2 === 0 ? '●' : '';
+}
+
+export function tabIndicator({ status = 'ready', count = 0, needsApproval = false, tick = 0, t = {} } = {}) {
+  const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
+  if (needsApproval) return { glyph: '!', color: '#2ecc71', dim: false };
+  if (count > 0) return { glyph: '●', color: '#5aa9ff', dim: false };
+  if (status === 'not-ready') return { glyph: '○', color: 'gray', dim: false };
+  if (status === 'error' || status === 'offline') {
+    return { glyph: '●', color: t.error, dim: status === 'offline' };
+  }
+  if (String(status).startsWith('queued')) {
+    return { glyph: spinner, color: '#2ecc71', dim: false };
+  }
+  if (status === 'connecting') {
+    return { glyph: connectingOrbGlyph(tick) ? '●  ' : '   ', color: t.primary || '#FFD700', dim: false };
+  }
+  if (status !== 'ready') {
+    return { glyph: '●', color: t.primary || '#FFD700', dim: false };
+  }
+  return { glyph: '●', color: 'gray', dim: false };
+}
+
+export const RAIL_MEMBER_INSET = 2;
+
+export function railMetrics(columns) {
+  const cols = Math.max(0, Number(columns) || 0);
+  const gap = cols >= 70 ? 3 : cols >= 50 ? 2 : 1;
+  const roomWidth = cols >= 140 ? 16 : 15;
+  const inset = RAIL_MEMBER_INSET;
+  return {
+    width: roomWidth + gap,
+    roomWidth,
+    memberWidth: roomWidth - inset,
+    inset,
+    gap,
+  };
+}
+
+export function sidebarWidthFor(columns) {
+  return railMetrics(columns).width;
+}
+
+const RAIL_BUTTON_ROWS = 3;
+const RAIL_BUTTON_GAP = 0;
+export const SIDEBAR_ROW_STRIDE = RAIL_BUTTON_ROWS + RAIL_BUTTON_GAP;
+export const RAIL_STAGE_GAP_ROWS = 1;
+export const SCROLLBAR_WIDTH = 1;
+export const RIGHT_GAP = 1;
+export const TIMELINE_WIDTH = 12;
+
+export function sidebarItemAt(area, row) {
+  if (!area) return null;
+  const offset = Math.floor(row - Number(area.top || 0));
+  if (offset < 0) return null;
+  if (Array.isArray(area.rows)) {
+    for (const entry of area.rows) {
+      if (offset >= entry.start && offset < entry.start + entry.rows) return entry.key;
+    }
+    return null;
+  }
+  const shifted = Math.floor(offset - Number(area.topOffset || 0));
+  if (shifted < 0) return null;
+  const stride = Math.max(1, Number(area.stride) || 1);
+  const boxRows = Math.max(1, Number(area.boxRows) || stride);
+  if (shifted % stride >= boxRows) return null;
+  const index = Math.floor(shifted / stride);
+  return index >= 0 && index < area.items.length ? (area.items[index] || null) : null;
+}
+
+export function ProfileSidebar({
+  tabs, view, cursor, unread, statuses, t, columns, tick,
+  registerClickArea, approvalNames = new Set(), height = 20, onVisibleProfiles = null,
+}) {
+  const metrics = railMetrics(columns);
+  const width = metrics.width;
+  const [scroll, setScroll] = React.useState(0);
+  const items = [];
+  for (const item of tabs) {
+    const st = statuses[item.name] || (item.connected ? 'ready' : 'connecting');
+    const count = unread[item.name] || 0;
+    const indicator = tabIndicator({ status: st, count, needsApproval: approvalNames.has(item.name), tick, t });
+    items.push({
+      key: item.name,
+      kind: 'profile',
+      label: item.name.split(' · ')[0],
+      color: profileAvatarColor(item.profile || item.name),
+      active: view === item.name,
+      pending: view !== item.name && cursor === item.name,
+      asleep: st === 'not-ready',
+      indicator,
+    });
+  }
+  const stageItem = {
+    key: 'stage',
+    kind: 'room',
+    label: 'STAGE',
+    active: view === 'stage',
+    pending: view !== 'stage' && cursor === 'stage',
+    indicator: { glyph: view === 'stage' ? '▣' : '', color: t.muted, dim: true },
+  };
+
+  const available = Math.max(
+    SIDEBAR_ROW_STRIDE,
+    height - RAIL_BUTTON_ROWS - RAIL_STAGE_GAP_ROWS - 2,
+  );
+  const windowHeight = Math.max(1, Math.floor(available / SIDEBAR_ROW_STRIDE));
+  const scrollMode = tabs.length > windowHeight;
+  const actualWindow = scrollMode ? windowHeight : tabs.length;
+  const maxScroll = Math.max(0, tabs.length - actualWindow);
+  const selectedIndex = tabs.findIndex((item) => item.name === cursor);
+  const manualScrollRef = React.useRef(false);
+
+  React.useEffect(() => {
+    manualScrollRef.current = false;
+  }, [cursor, view]);
+
+  React.useEffect(() => {
+    if (!scrollMode) {
+      manualScrollRef.current = false;
+      if (scroll !== 0) setScroll(0);
+      return;
+    }
+    if (manualScrollRef.current) {
+      if (scroll > maxScroll) setScroll(maxScroll);
+      return;
+    }
+    const idx = selectedIndex < 0 ? 0 : selectedIndex;
+    if (idx < scroll) setScroll(idx);
+    else if (idx >= scroll + actualWindow) setScroll(Math.min(maxScroll, idx - actualWindow + 1));
+  }, [scrollMode, actualWindow, selectedIndex, scroll, maxScroll]);
+
+  const windowItems = items.slice(scroll, scroll + actualWindow);
+  const windowKeyList = windowItems.map((item) => item.key);
+  const windowKeySignature = windowKeyList.join('\u001f');
+  const hasAbove = scrollMode && scroll > 0;
+  const hasBelow = scrollMode && scroll + actualWindow < tabs.length;
+  const rowRef = React.useRef(null);
+  const clickRows = [{ key: 'stage', start: 0, rows: RAIL_BUTTON_ROWS }];
+  let clickY = RAIL_BUTTON_ROWS + RAIL_STAGE_GAP_ROWS;
+  if (hasAbove) clickY += 1;
+  for (const item of windowItems) {
+    clickRows.push({ key: item.key, start: clickY, rows: RAIL_BUTTON_ROWS });
+    clickY += RAIL_BUTTON_ROWS;
+  }
+
+  React.useEffect(() => {
+    if (onVisibleProfiles) onVisibleProfiles(windowKeyList);
+  }, [onVisibleProfiles, windowKeySignature]);
+
+  useClickArea(rowRef, {
+    key: 'sidebar',
+    kind: 'sidebar',
+    registerClickArea,
+    build: () => ({
+      rows: clickRows,
+      onScroll: (delta) => {
+        manualScrollRef.current = true;
+        setScroll((current) => Math.max(0, Math.min(maxScroll, current + delta)));
+      },
+    }),
+    deps: [scroll, actualWindow, tabs.length, windowKeySignature],
+  });
+
+  const markerRow = (glyph, count, key) => React.createElement(Text, {
+    key, width: metrics.roomWidth, color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, `${glyph} ${count} more`);
+
+  const renderButton = (item, index) => {
+    const isRoom = item.kind === 'room';
+    const buttonWidth = isRoom ? metrics.roomWidth : metrics.memberWidth;
+    const labelWidth = Math.max(3, buttonWidth - (isRoom ? 6 : 8));
+    const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
+    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
+    const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
+    const activeBg = item.active ? '#262626' : undefined;
+    const borderColor = item.active
+      ? (t.primary || '#FFD700')
+      : item.pending ? (t.accent || '#f22c3b') : item.asleep ? '#2f2f2f' : '#3f3f3f';
+    const fg = item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text;
+    return React.createElement(Box, {
+      key: `sidebar-${index}`,
+      width: buttonWidth,
+      marginLeft: isRoom ? 0 : metrics.inset,
+      flexShrink: 0,
+      height: RAIL_BUTTON_ROWS,
+      flexDirection: 'row',
+      borderStyle: 'round',
+      borderColor,
+      backgroundColor: activeBg,
+      borderBackgroundColor: activeBg,
+    },
+      React.createElement(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
+      isRoom ? null : React.createElement(Text, { color: item.color }, '██'),
+      React.createElement(Text, { color: fg, bold: item.active || item.pending, underline: item.pending, dimColor: item.asleep }, ` ${label}`));
+  };
+
+  return React.createElement(Box, {
+    ref: rowRef,
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    width,
+    flexShrink: 0,
+    paddingRight: metrics.gap,
+  },
+    renderButton(stageItem, 0),
+    tabs.length ? React.createElement(Box, { key: 'sidebar-stage-gap', height: RAIL_STAGE_GAP_ROWS, flexShrink: 0 }) : null,
+    hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
+    ...windowItems.map((item, i) => renderButton(item, i + 1)),
+    hasBelow ? markerRow('▼', tabs.length - scroll - actualWindow, 'sidebar-below') : null);
+}

@@ -1,0 +1,105 @@
+/** Text width, wrapping, truncation, and contrast helpers for Stage. */
+import stringWidth from 'string-width';
+
+const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+export function graphemes(value) {
+  return Array.from(graphemeSegmenter.segment(String(value)), (part) => part.segment);
+}
+
+export function trimTrailingSpaces(text) {
+  return String(text || '').split('\n').map((line) => line.replace(/[ \t]+$/, '')).join('\n');
+}
+
+export function wrapDisplayLine(line, width) {
+  const chunks = [];
+  let current = '';
+  let used = 0;
+  for (const glyph of graphemes(line)) {
+    const glyphWidth = stringWidth(glyph);
+    if (current && used + glyphWidth > width) {
+      chunks.push(current);
+      current = '';
+      used = 0;
+    }
+    current += glyph;
+    used += glyphWidth;
+  }
+  chunks.push(current);
+  return chunks;
+}
+
+export function fitTail(text, maxLines, width) {
+  const limit = Math.max(1, maxLines);
+  const col = Math.max(8, width - 4);
+  const lines = [];
+  for (const raw of String(text || '').split('\n')) {
+    const clean = raw.replace(/[ \t]+$/, '');
+    if (!clean) { lines.push(''); continue; }
+    lines.push(...wrapDisplayLine(clean, col));
+  }
+  if (lines.length <= limit) return lines.join('\n');
+  const tail = limit > 1 ? lines.slice(-(limit - 1)) : lines.slice(-1);
+  return `…\n${tail.join('\n')}`;
+}
+
+export function fitText(s, width) {
+  const text = String(s);
+  const max = Math.max(1, width);
+  if (stringWidth(text) <= max) return text;
+  const limit = Math.max(0, max - 1);
+  let out = '';
+  let used = 0;
+  for (const glyph of graphemes(text)) {
+    const glyphWidth = stringWidth(glyph);
+    if (used + glyphWidth > limit) break;
+    out += glyph;
+    used += glyphWidth;
+  }
+  return `${out}…`;
+}
+
+export function compactPreview(value, max = 64) {
+  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+const COLOR_HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+function parseHexColor(value) {
+  const match = COLOR_HEX.exec(String(value || '').trim());
+  if (!match) return null;
+  let hex = match[1];
+  if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+  return [
+    parseInt(hex.slice(0, 2), 16),
+    parseInt(hex.slice(2, 4), 16),
+    parseInt(hex.slice(4, 6), 16),
+  ];
+}
+
+function channelLuminance(value) {
+  const c = value / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+function luminance(rgb) {
+  return 0.2126 * channelLuminance(rgb[0]) + 0.7152 * channelLuminance(rgb[1]) + 0.0722 * channelLuminance(rgb[2]);
+}
+
+function contrastRatio(a, b) {
+  const la = luminance(a);
+  const lb = luminance(b);
+  const light = Math.max(la, lb);
+  const dark = Math.min(la, lb);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+export function readableColor(color, background) {
+  const fg = parseHexColor(color);
+  const bg = parseHexColor(background);
+  if (!fg || !bg) return color;
+  if (contrastRatio(fg, bg) >= 4.5) return color;
+  const black = contrastRatio([0, 0, 0], bg);
+  const white = contrastRatio([255, 255, 255], bg);
+  return black >= white ? '#000000' : '#ffffff';
+}

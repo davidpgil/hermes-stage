@@ -1,0 +1,32 @@
+/** Shared hit-area measurement for Ink components. */
+import React from 'react';
+import { useBoxMetrics, measureElement } from 'ink';
+
+export function useClickArea(ref, {
+  key, kind, registerClickArea, build = () => ({}), deps = [], offset = 0,
+}) {
+  const metrics = useBoxMetrics(ref);
+  React.useEffect(() => {
+    if (!registerClickArea) return undefined;
+    const node = ref.current;
+    if (!node) {
+      registerClickArea(key, null);
+      return undefined;
+    }
+    const box = measureElement(node);
+    if (!box.width || !box.height) {
+      registerClickArea(key, null);
+      return undefined;
+    }
+    registerClickArea(key, {
+      kind,
+      left: box.x,
+      top: box.y + offset,
+      width: box.width,
+      height: box.height,
+      ...build(box),
+    });
+    return () => registerClickArea(key, null);
+  }, [registerClickArea, key, kind, offset, metrics.width, metrics.height, metrics.hasMeasured, ...deps]);
+  return metrics;
+}
