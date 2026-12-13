@@ -58,8 +58,9 @@ are display lenses over the same transcript, not separate private chats.
   wheel over the timeline scrolls its window. A bucket click locks the rail in
   place, so its tree columns do not shift under the pointer. The same right-rail
   layout is reserved in profile lens views, so switching views does not move the
-  scrollbar column. Stage repaints the full frame so stale Ink cells cannot
-  linger after a view or layout change.
+  scrollbar column. Stage repaints the full frame and clears and rerenders on
+  terminal resize, so stale Ink cells do not linger after a view or layout
+  change.
 - A self-improvement review summary arrives from the gateway as a `review.summary`
   frame. Stage renders it as a dim room row; the profile lens carries it when the
   summary belongs to that profile. A `skills.changed` signal refreshes an open

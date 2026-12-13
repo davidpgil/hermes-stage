@@ -175,7 +175,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.88.2';
+const STAGE_VERSION = '0.88.3';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -1482,6 +1482,17 @@ export function timelinePrefix(level) {
   if (Number(level) === 1) return '├ ';
   if (Number(level) === 2) return '│ ├ ';
   return '│ │ └ ';
+}
+
+export function BlankColumn({ width, height }) {
+  return h(Box, {
+    width,
+    height,
+    flexShrink: 0,
+    flexDirection: 'column',
+  },
+    ...Array.from({ length: Math.max(0, height) }, (_, i) =>
+      h(Text, { key: i, width }, '\u00A0'.repeat(Math.max(1, width)))));
 }
 
 export function TimelineRail({
@@ -4530,7 +4541,7 @@ function Stage() {
       },
         h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0, width: transcriptWidth },
           ...transcriptBubbles)),
-      h(Box, { key: 'right-gap-left', width: RIGHT_GAP, flexShrink: 0 }),
+      h(BlankColumn, { key: 'right-gap-left', width: RIGHT_GAP, height: contentViewportHeight }),
       view === 'stage' && showTimeline ? h(TimelineRail, {
         buckets,
         height: contentViewportHeight,
@@ -4538,16 +4549,12 @@ function Stage() {
         registerClickArea,
         onJump: jumpToBucket,
         t,
-      }) : reserveTimeline ? h(Box, {
+      }) : reserveTimeline ? h(BlankColumn, {
         key: 'timeline-placeholder',
         width: TIMELINE_WIDTH,
         height: contentViewportHeight,
-        flexShrink: 0,
-        flexDirection: 'column',
-      },
-        ...Array.from({ length: Math.max(0, contentViewportHeight) }, (_, i) =>
-          h(Text, { key: i, width: TIMELINE_WIDTH }, ' '.repeat(TIMELINE_WIDTH)))) : null,
-      h(Box, { key: 'right-gap-right', width: RIGHT_GAP, flexShrink: 0 }),
+      }) : null,
+      h(BlankColumn, { key: 'right-gap-right', width: RIGHT_GAP, height: contentViewportHeight }),
       h(TranscriptScrollbar, {
         height: contentViewportHeight,
         total: totalHeight,
@@ -4737,9 +4744,22 @@ function main() {
     try { process.stderr.write(`Hermes Stage rejected: ${err && err.message ? err.message : err}\n`); } catch {}
     cleanup(1);
   });
+  let appInstance = null;
+  let repaintTimer = null;
+  const forceRepaint = () => {
+    if (repaintTimer) clearTimeout(repaintTimer);
+    repaintTimer = setTimeout(() => {
+      repaintTimer = null;
+      try {
+        process.stdout.write('\x1b[2J\x1b[H');
+        if (appInstance) appInstance.rerender(h(Stage));
+      } catch { /* resize repaint is best-effort */ }
+    }, 50);
+  };
+  process.stdout.on('resize', forceRepaint);
   enableMouseTracking();
   try {
-    render(h(Stage), {
+    appInstance = render(h(Stage), {
       alternateScreen: true,
       incrementalRendering: false,
       exitOnCtrlC: false,

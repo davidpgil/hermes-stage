@@ -4,6 +4,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.88.3] - 2026-12-13
+
+### Fixed
+
+- Lens-view gap and timeline-placeholder cells are written as non-breaking
+  spaces, so stale timeline glyphs are overwritten instead of remaining as a
+  one-cell rail artifact.
+- Terminal resize triggers a full viewport erase and rerender. This follows the
+  documented Ink resize workaround for stale physical cells that the virtual
+  diff cannot see.
+
 ## [0.88.2] - 2026-12-13
 
 ### Fixed
