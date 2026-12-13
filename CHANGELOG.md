@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.88.1] - 2026-12-13
+
+### Fixed
+
+- The right rail keeps the same width across STAGE and profile lens views, so a
+  view switch no longer moves the scrollbar column.
+- Stage uses a full-frame repaint instead of incremental line diffing. That
+  clears stale Ink cells left by a view or layout change, including the
+  intermittent scrollbar rail segment.
+
 ## [0.88.0] - 2026-12-13
 
 ### Added
