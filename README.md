@@ -45,11 +45,12 @@ command, and the private reply body is not mirrored into Stage.
   that writes its text to the system clipboard (via OSC 52 and `xclip` when a
   display is available). The visible transcript is a virtual window ordered by
   bubble timestamp; in-progress replies share that same chronological order.
-  The `STAGE` view adds a right-hand scrollbar and a hierarchical
-  year/month/day/hour timeline; clicking a timeline bucket jumps to that point.
-  The timeline rail stays fixed after a bucket click; the wheel over it scrolls
-  its window. The same right-rail width is reserved in profile lens views so the
-  scrollbar column does not move when switching between STAGE and a lens.
+  The `STAGE` view adds a hierarchical year/month/day/hour timeline immediately
+  left of the far-right scrollbar; clicking a timeline bucket jumps to that
+  point. The timeline rail stays fixed after a bucket click; the wheel over it
+  scrolls its window. The same right-rail layout is reserved in profile lens
+  views so the scrollbar column does not move when switching between STAGE and a
+  lens.
 - Approvals surfaced as in-room cards and answered with `approval.respond`; the
   card is vertically centered in the terminal.
 - Profile-scoped `/` menu: each rail button lists executable gateway commands,
@@ -269,7 +270,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.88.1**
+Current release: **0.88.2**
 
 ## License
 

@@ -175,7 +175,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.88.1';
+const STAGE_VERSION = '0.88.2';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -3429,17 +3429,17 @@ function Stage() {
   const { columns, rows } = useWindowSize();
   const [view, setView] = React.useState('stage');
   const sidebarWidth = sidebarWidthFor(columns);
-  // Keep the right rail width identical in STAGE and profile lens views. Switching
-  // views otherwise shifts the scrollbar column and leaves stale Ink cells behind.
-  let rightRailWidth = SCROLLBAR_WIDTH + RIGHT_GAP + TIMELINE_WIDTH;
+  // Keep one right-rail layout in every view: transcript, gap, timeline
+  // (or placeholder), gap, scrollbar. The scrollbar is the far-right column, so
+  // content borders cannot be mistaken for a broken rail segment.
+  let rightRailWidth = RIGHT_GAP + TIMELINE_WIDTH + RIGHT_GAP + SCROLLBAR_WIDTH;
   let contentWidth = Math.max(20, columns - 2 - sidebarWidth - 1 - rightRailWidth);
   let bodyWidth = Math.min(96, contentWidth);
   let reserveTimeline = true;
   let showTimeline = view === 'stage';
   if (bodyWidth < 60) {
-    // A narrow terminal cannot hold the timeline; keep the scrollbar only and
-    // use the same two-column rail in every view.
-    rightRailWidth = SCROLLBAR_WIDTH + RIGHT_GAP;
+    // A narrow terminal cannot hold the timeline; keep the same gap + scrollbar.
+    rightRailWidth = RIGHT_GAP + SCROLLBAR_WIDTH;
     contentWidth = Math.max(20, columns - 2 - sidebarWidth - 1 - rightRailWidth);
     bodyWidth = Math.min(96, contentWidth);
     reserveTimeline = false;
@@ -4530,16 +4530,7 @@ function Stage() {
       },
         h(Box, { ref: contentRef, flexDirection: 'column', flexShrink: 0, width: transcriptWidth },
           ...transcriptBubbles)),
-      h(TranscriptScrollbar, {
-        height: contentViewportHeight,
-        total: totalHeight,
-        visible: contentViewportHeight,
-        top: topOffset,
-        registerClickArea,
-        onScrollTo: scrollToFraction,
-        t,
-      }),
-      h(Box, { key: 'right-gap', width: RIGHT_GAP, flexShrink: 0 }),
+      h(Box, { key: 'right-gap-left', width: RIGHT_GAP, flexShrink: 0 }),
       view === 'stage' && showTimeline ? h(TimelineRail, {
         buckets,
         height: contentViewportHeight,
@@ -4555,7 +4546,17 @@ function Stage() {
         flexDirection: 'column',
       },
         ...Array.from({ length: Math.max(0, contentViewportHeight) }, (_, i) =>
-          h(Text, { key: i, width: TIMELINE_WIDTH }, ' '.repeat(TIMELINE_WIDTH)))) : null),
+          h(Text, { key: i, width: TIMELINE_WIDTH }, ' '.repeat(TIMELINE_WIDTH)))) : null,
+      h(Box, { key: 'right-gap-right', width: RIGHT_GAP, flexShrink: 0 }),
+      h(TranscriptScrollbar, {
+        height: contentViewportHeight,
+        total: totalHeight,
+        visible: contentViewportHeight,
+        top: topOffset,
+        registerClickArea,
+        onScrollTo: scrollToFraction,
+        t,
+      })),
     approval ? h(ApprovalCard, {
       approval,
       selected: approvalSel,

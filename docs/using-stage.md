@@ -52,13 +52,14 @@ are display lenses over the same transcript, not separate private chats.
   bubbles share one timestamp order, so a streaming reply sits at its turn's
   timestamp rather than below newer completed messages. The transcript is a
   virtual window, not a full render of every stored bubble.
-- In `STAGE`, a right-hand scrollbar is clickable and draggable. A hierarchical
-  year > month > day > hour timeline sits to its right; clicking a bucket jumps
-  the transcript to that point, and the wheel over the timeline scrolls its
-  window. A bucket click locks the rail in place, so its tree columns do not
-  shift under the pointer. The same right-rail width is reserved in profile lens
-  views, so switching views does not move the scrollbar column. Stage repaints
-  the full frame so stale Ink cells cannot linger after a view or layout change.
+- In `STAGE`, the scrollbar is the far-right column and is clickable and
+  draggable. A hierarchical year > month > day > hour timeline sits immediately
+  to its left; clicking a bucket jumps the transcript to that point, and the
+  wheel over the timeline scrolls its window. A bucket click locks the rail in
+  place, so its tree columns do not shift under the pointer. The same right-rail
+  layout is reserved in profile lens views, so switching views does not move the
+  scrollbar column. Stage repaints the full frame so stale Ink cells cannot
+  linger after a view or layout change.
 - A self-improvement review summary arrives from the gateway as a `review.summary`
   frame. Stage renders it as a dim room row; the profile lens carries it when the
   summary belongs to that profile. A `skills.changed` signal refreshes an open

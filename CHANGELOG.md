@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.88.2] - 2026-12-13
+
+### Fixed
+
+- The scrollbar is now the far-right column, with the STAGE timeline immediately
+  to its left and a fixed gap on both sides. Content borders and panel icons are
+  no longer adjacent to the scrollbar and cannot read as a broken rail segment.
+- The same right-rail layout is reserved in profile lens views.
+
 ## [0.88.1] - 2026-12-13
 
 ### Fixed
