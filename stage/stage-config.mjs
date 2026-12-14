@@ -1,0 +1,40 @@
+/**
+ * Environment, roster, and path constants shared by the Stage host.
+ * Extracted verbatim from entry.mjs at v0.93.0.
+ */
+import { dirname } from 'node:path';
+import { resolveReserved } from './capacity.mjs';
+import { resolveStatusRefreshMs } from './status-refresh.mjs';
+import { DEFAULT_MAX_ATTEMPTS } from './reconnect.mjs';
+
+export const ROOT = process.env.HERMES_STAGE_ROOT || '';
+export const PY = process.env.HERMES_STAGE_PY || 'python3';
+export const DEFAULT_HOME = process.env.HERMES_STAGE_HOME || process.env.HERMES_HOME || '';
+export const ENV_PROFILES = (process.env.HERMES_STAGE_PROFILES || '').trim();
+export const PROFILE_ORDER = ENV_PROFILES
+  ? (ENV_PROFILES === 'all' ? null : ENV_PROFILES.split(',').map((s) => s.trim()).filter(Boolean))
+  : null;
+export const PROFILE_FILTER = PROFILE_ORDER ? new Set(PROFILE_ORDER) : null;
+export const PROFILE_RANK = PROFILE_ORDER ? new Map(PROFILE_ORDER.map((n, i) => [n, i])) : null;
+
+export const MAX_STATE_MESSAGES = 400;
+
+export const RPC_TIMEOUT_MS = 60000;
+export const RESERVED_SLOTS = resolveReserved(process.env.HERMES_STAGE_RESERVED_SLOTS);
+export const RECONNECT_MAX = Math.max(0, Number(process.env.HERMES_STAGE_RECONNECT_MAX) || DEFAULT_MAX_ATTEMPTS);
+export const CAPACITY_TTL_MS = 30000;
+export const BUSY_TTL_MS = 3000;
+export const BUSY_RETRY_MS = 2000;
+export const BUSY_MAX_WAIT_MS = 60000;
+export const STATUS_REFRESH_MS = resolveStatusRefreshMs(process.env.HERMES_STAGE_STATUS_REFRESH_MS);
+// `hermes stage` sets HERMES_STAGE_HOME from the active profile home, resolved by
+// hermes_constants.get_hermes_home. There is no $HOME/.hermes fallback here: a bare
+// `node entry.mjs` run without a home keeps the room in memory only.
+export const ROOM_STATE_PATH = process.env.HERMES_STAGE_ROOM_STATE
+  || (DEFAULT_HOME ? `${DEFAULT_HOME}/state/hermes-stage-room.json` : '');
+export const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
+  || (ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json` : '');
+export const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
+export const STAGE_VERSION = '0.93.0';
+
+export const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';

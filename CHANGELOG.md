@@ -4,6 +4,19 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.93.0] - 2026-12-13
+
+### Changed
+
+- Extracted the gateway grant/client, environment constants, room model, boot
+  chrome, hosted-room hook, and Stage root component from `stage/entry.mjs` into
+  `stage/gateway-client.mjs`, `stage/stage-config.mjs`, `stage/stage-model.mjs`,
+  `stage/stage-chrome.mjs`, `stage/hosted-room.mjs`, and `stage/stage-app.mjs`.
+  `entry.mjs` is now the bootstrap and test re-export surface. Definitions moved
+  verbatim; no behavior change.
+- The pre-commit version gate now reads `STAGE_VERSION` from
+  `stage/stage-config.mjs`, the new release surface.
+
 ## [0.92.0] - 2026-12-13
 
 ### Changed

@@ -8,7 +8,13 @@ This page covers repository layout, tests, release versions, and the pre-commit 
 README.md              New-user guide
 docs/                  Documentation
 plugin.yaml            Plugin manifest and version
-stage/entry.mjs        Stage client
+stage/entry.mjs        Stage bootstrap, main loop, and test re-export surface
+stage/stage-config.mjs Environment, roster, and path constants
+stage/gateway-client.mjs Gateway ticket, grant cache, and WebSocket RPC client
+stage/stage-model.mjs  Transcript persistence, skin theme, turn bubbles, lens model
+stage/stage-chrome.mjs Boot banner, feature/help panels, and boot frame
+stage/hosted-room.mjs  Hosted-room React hook (gateway, turns, presence, feed, cron)
+stage/stage-app.mjs    Stage root component (frame, rail, transcript, composer, input)
 stage/capacity.mjs     Display-only capacity gate helpers
 stage/profile-capacity.py  Profile-scoped capacity broker (model block + scoped key via agent.secret_scope; local/LAN probe)
 stage/profile-capacity.mjs Node wrapper for the broker
@@ -77,7 +83,7 @@ The release version must agree across:
 - `plugin.yaml`
 - `stage/package.json`
 - `stage/package-lock.json`
-- `stage/entry.mjs` (`STAGE_VERSION`)
+- `stage/stage-config.mjs` (`STAGE_VERSION`)
 - `README.md` (`Current release`)
 - `CHANGELOG.md` (entry for the current version)
 

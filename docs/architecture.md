@@ -7,6 +7,11 @@ not capped at six and no sharding is needed.
 
 ## Main components
 
+- **Module split** — `entry.mjs` is the bootstrap and test re-export surface.
+  `stage-config.mjs` holds environment and path constants, `gateway-client.mjs`
+  the gateway grant cache and WebSocket client, `stage-model.mjs` the room model,
+  `stage-chrome.mjs` the boot chrome, `hosted-room.mjs` the hosted-room hook, and
+  `stage-app.mjs` the Stage component.
 - **Host-scoped gateway connection** — one authenticated WebSocket connection to
   the gateway, minted by the plugin's `host-grant.py` through the documented
   `hermes gateway attach` / `hermes gateway tickets` CLI. The helper imports no

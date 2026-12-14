@@ -1,0 +1,1133 @@
+/**
+ * Hosted-room React hook: gateway connection, member turns, presence, feed,
+ * cron wakes, approvals, and the local room log.
+ * Extracted verbatim from entry.mjs at v0.93.0.
+ */
+import React from 'react';
+import { normalizeEndpoint, makeGate, roomMode } from './capacity.mjs';
+import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
+import { CronWatcher, DEFAULT_WATCH_HOLD_MS } from './cron-watch.mjs';
+import { buildRoomMembers } from './room-members.mjs';
+import { PluginRoom } from './plugin-room.mjs';
+import { startProfileFeed } from './profile-feed.mjs';
+import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
+import { probeProfileCapacity } from './profile-capacity.mjs';
+import { connectRaw } from './gateway-client.mjs';
+import { loadRoomState, saveRoomState, skinAgentName, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
+import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export function useTransientNotice(setNotice, defaultMs = 3000) {
+  const timerRef = React.useRef(null);
+  React.useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+  return React.useCallback((text, ms = defaultMs) => {
+    setNotice(text);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      setNotice((current) => (current === text ? '' : current));
+    }, ms);
+  }, [setNotice, defaultMs]);
+}
+
+export function useHostedRoom(viewRef, getActiveProfiles = null) {
+  const [bubbles, setBubbles] = React.useState(() => loadRoomState());
+  const bubblesRef = React.useRef(bubbles);
+  const setLog = React.useCallback((updater) => {
+    const next = typeof updater === 'function' ? updater(bubblesRef.current) : updater;
+    const trimmed = next.length > MAX_STATE_MESSAGES ? next.slice(-MAX_STATE_MESSAGES) : next;
+    bubblesRef.current = trimmed;
+    setBubbles(trimmed);
+  }, []);
+
+  const [statuses, setStatuses] = React.useState({});
+  const [notice, setNotice] = React.useState('');
+  const flashNotice = useTransientNotice(setNotice);
+  const [tick, setTick] = React.useState(0);
+  const [online, setOnline] = React.useState(false);
+  const [bootPhase, setBootPhase] = React.useState('ticket');
+  const [approvals, setApprovals] = React.useState([]);
+  const [runtimes, setRuntimes] = React.useState({});
+  const [liveMetrics, setLiveMetrics] = React.useState({});
+  const [unread, setUnread] = React.useState({});
+  const [queues, setQueues] = React.useState({});
+  const [skillsRevision, setSkillsRevision] = React.useState(0);
+  const [roster, setRoster] = React.useState([]);
+  const [theme, setTheme] = React.useState(null);
+  const [tools, setTools] = React.useState({});
+  const [thinking, setThinking] = React.useState({});
+  const [focusName, setFocusName] = React.useState('');
+  const [capacity, setCapacity] = React.useState({ mode: 'serial', slots: 1, ctx: 0 });
+  const gatesRef = React.useRef(new Map());
+
+  const membersRef = React.useRef(new Map());
+  const profilesRef = React.useRef([]);
+  const botsRef = React.useRef([]);
+  const rosterRef = React.useRef([]);
+  const clientRef = React.useRef(null);
+  const wsRef = React.useRef(null);
+  const timerRef = React.useRef(null);
+  const skinRef = React.useRef({});
+  const defaultAgentRef = React.useRef('');
+  const themeRef = React.useRef(null);
+  const seenRef = React.useRef(new Set());
+  const finalizedTurnsRef = React.useRef(new Set());
+  const pruneSet = (set, limit = 2000) => {
+    if (set.size <= limit) return;
+    for (const value of set) {
+      set.delete(value);
+      if (set.size <= limit) break;
+    }
+  };
+  const bootAtRef = React.useRef(Date.now());
+  const boundedRef = React.useRef(null);
+  const approvalsRef = React.useRef([]);
+  approvalsRef.current = approvals;
+  const statusesRef = React.useRef({});
+  statusesRef.current = statuses;
+  const focusNameRef = React.useRef('');
+  focusNameRef.current = focusName;
+  const deadRef = React.useRef(false);
+  const presenceRef = React.useRef({ awake: {}, holdUntil: {} });
+  const cronSeenRef = React.useRef(new Set());
+  const feedRef = React.useRef(null);
+
+  const normCron = React.useCallback((text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 400), []);
+
+  const syncPresence = React.useCallback(() => {
+    const presence = presenceRef.current;
+    const rows = rosterRef.current;
+    setRoster((prev) => {
+      const next = prev.map((r) => ({ ...r, connected: isAwake(presence, r.profile) }));
+      rosterRef.current = next;
+      return next;
+    });
+    setStatuses((prev) => {
+      const next = { ...prev };
+      for (const row of rows) {
+        const awake = isAwake(presence, row.profile);
+        if (!awake) {
+          next[row.name] = presenceStatus(false);
+        } else if (!next[row.name] || next[row.name] === 'not-ready') {
+          next[row.name] = presenceStatus(true);
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const markAwake = React.useCallback((profile, { holdMs = 0 } = {}) => {
+    if (!profile) return;
+    const presence = presenceRef.current;
+    const already = isAwake(presence, profile);
+    const oldHold = presence.holdUntil[profile] || 0;
+    if (already && holdMs === 0 && oldHold === 0) return;
+    wakePresence(presence, profile, { holdMs });
+    syncPresence();
+  }, [syncPresence]);
+
+  React.useEffect(() => {
+    const timer = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  React.useEffect(() => {
+    const t = setTimeout(() => saveRoomState(bubblesRef.current), 1000);
+    return () => clearTimeout(t);
+  }, [bubbles]);
+
+  // Hold-expiry sweep: a cron-woken member goes back to sleep once its hold
+  // elapses and it is not focused, busy, or holding an approval.
+  React.useEffect(() => {
+    const timer = setInterval(() => {
+      const locked = new Set();
+      const focused = rosterRef.current.find((r) => r.name === focusNameRef.current);
+      if (focused) locked.add(focused.profile);
+      for (const bot of botsRef.current) {
+        if (bot.primary) locked.add(bot.profile);
+        if (approvalsRef.current.some((a) => a && a.bot && a.bot.name === bot.name)) locked.add(bot.profile);
+        const st = String(statusesRef.current[bot.name] || '');
+        if (st.startsWith('streaming') || st.startsWith('waiting') || st.startsWith('queued')) locked.add(bot.profile);
+      }
+      const slept = expireSleep(presenceRef.current, { lockedProfiles: [...locked] });
+      if (slept.length) syncPresence();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [syncPresence]);
+
+  React.useEffect(() => () => {
+    deadRef.current = true;
+    if (timerRef.current) clearInterval(timerRef.current);
+    try { wsRef.current?.close(); } catch {}
+  }, []);
+
+  const memberFor = React.useCallback((memberId) => membersRef.current.get(memberId) || null, []);
+
+  const machineBubble = React.useCallback((text, eventId, at) => ({
+    id: `ev-${eventId}`,
+    speaker: '',
+    color: 'gray',
+    text: String(text),
+    done: true,
+    at: at || Date.now(),
+    role: 'bot',
+    icon: '',
+    auto: true,
+    machine: true,
+    parts: [{ kind: 'text', text: String(text) }],
+    asksPeer: false,
+  }), []);
+
+  const mentionsAny = React.useCallback((text, selfName) => {
+    const raw = String(text);
+    for (const m of membersRef.current.values()) {
+      if (m.name === selfName) continue;
+      const short = m.name.split(' · ')[0];
+      if (new RegExp(`@(${escapeRe(short)}|${escapeRe(m.profile)})\\b`, 'i').test(raw)) return true;
+    }
+    return false;
+  }, []);
+
+  const applyEvents = React.useCallback((events) => {
+    const ops = [];
+    const toolOps = [];
+    const statusPatch = {};
+    const thinkPatch = {};
+    const appendBubble = (bubble) => ops.push({ kind: 'append', bubble });
+    for (const ev of events) {
+      if (!ev || !ev.event_id || seenRef.current.has(ev.event_id)) continue;
+      seenRef.current.add(ev.event_id);
+      pruneSet(seenRef.current);
+      const at = ev.created_at ? ev.created_at * 1000 : Date.now();
+      const payload = ev.payload || {};
+      if (ev.kind === 'message.user') {
+        const text = String(payload.text || '');
+        const actor = ev.actor || {};
+        const actorId = String(actor.id || '');
+        const scheduled = actor.kind === 'user'
+          && (actorId.startsWith('cron:') || actorId.startsWith('cron-notice:'));
+        if (scheduled) {
+          // A gateway-delivered cron post: a scheduler-authored message.user.
+          // Render it as a machine row with the job tag, and remember the text so
+          // the state.db feed does not mirror the same report twice.
+          const job = String(actor.display_name || actorId.replace(/^cron(-notice)?:/, ''));
+          const key = normCron(text);
+          if (!cronSeenRef.current.has(key)) {
+            cronSeenRef.current.add(key);
+            appendBubble(machineBubble(`⚙ cron · ${job} · ${text}`, ev.event_id, at));
+          }
+          continue;
+        }
+        const targets = Array.isArray(payload.targets)
+          ? payload.targets.filter((p) => typeof p === 'string' && p)
+          : resolveUserTargets(text, [...membersRef.current.values()]);
+        // Only new messages wake cold members; replaying the log must not.
+        if (at > bootAtRef.current) {
+          for (const m of membersRef.current.values()) {
+            if (targets.includes(m.name)) markAwake(m.profile);
+          }
+        }
+        appendBubble({
+          id: `ev-${ev.event_id}`, speaker: 'You', color: 'gray', text,
+          done: true, at, role: 'user', targets, queued: false,
+        });
+        continue;
+      }
+      if (ev.kind === 'message.member') {
+        const m = memberFor(payload.member_id);
+        if (!m) continue;
+        const text = String(payload.text || '');
+        const parts = Array.isArray(payload.parts) ? payload.parts : null;
+        const structured = parts && parts.length;
+        if (!text.trim() && !structured && payload.passed !== true) continue;
+        const finalPayload = {
+          ...payload,
+          text,
+          parts: structured ? parts : (text ? [{ kind: 'text', text }] : []),
+        };
+        if (payload.turn_id) {
+          if (finalizedTurnsRef.current.has(payload.turn_id)) continue;
+          finalizedTurnsRef.current.add(payload.turn_id);
+          pruneSet(finalizedTurnsRef.current);
+          ops.push({ kind: 'finalize', turnId: payload.turn_id, member: m, at, payload: finalPayload });
+        } else {
+          appendBubble({
+            id: `ev-${ev.event_id}`, speaker: m.name, color: m.color, borderColor: m.borderColor,
+            text: payload.passed ? '(pass)' : text, done: true, at, role: 'bot', icon: m.icon,
+            parts: finalPayload.parts, asksPeer: payload.asks_peer === true || mentionsAny(text, m.name),
+            peerTargets: Array.isArray(payload.peer_targets) ? payload.peer_targets : [],
+            peerNames: Array.isArray(payload.peer_names) ? payload.peer_names : [],
+            interrupted: payload.interrupted === true,
+            passed: payload.passed === true,
+            auto: false,
+          });
+        }
+        statusPatch[m.name] = 'streaming…';
+        thinkPatch[m.name] = true;
+        toolOps.push({ kind: 'clear', memberName: m.name });
+        if (at > bootAtRef.current) {
+          markAwake(m.profile);
+          if (viewRef.current !== m.name && payload.passed !== true) {
+            setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
+          }
+        }
+        continue;
+      }
+      if (ev.kind === 'review.summary') {
+        const m = memberFor(payload.member_id);
+        const text = String(payload.text || '').trim();
+        if (!text) continue;
+        appendBubble({
+          id: `ev-${ev.event_id}`,
+          speaker: m ? m.name : '',
+          color: 'gray',
+          text,
+          done: true,
+          at,
+          role: 'bot',
+          icon: '',
+          auto: true,
+          machine: true,
+          parts: [{ kind: 'text', text }],
+          asksPeer: false,
+          tag: 'review',
+        });
+        if (m) {
+          if (at > bootAtRef.current) {
+            markAwake(m.profile);
+            if (viewRef.current !== m.name) {
+              setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
+            }
+          }
+        }
+        continue;
+      }
+      if (ev.kind === 'skills.changed') {
+        setSkillsRevision((n) => n + 1);
+        continue;
+      }
+      if (ev.kind === 'command.output') {
+        const m = memberFor(payload.member_id);
+        if (!m) continue;
+        const text = String(payload.output || '').trim();
+        const command = String(payload.command || '').trim();
+        const tag = `⚡ /${command.split(/\s+/)[0] || 'command'}`;
+        appendBubble({
+          ...machineBubble(text || `✓ /${command} done`, ev.event_id, at),
+          speaker: m.name,
+          tag,
+        });
+        continue;
+      }
+      if (ev.kind === 'turn.stream') {
+        const m = memberFor(payload.member_id);
+        if (!m || payload.turn_id == null || !payload.type) continue;
+        const streamPayload = payload.payload || payload;
+        ops.push({
+          kind: 'stream', turnId: payload.turn_id, member: m, at,
+          type: payload.type, payload: streamPayload,
+        });
+        if (payload.type === 'tool.start') {
+          toolOps.push({
+            kind: 'start',
+            memberName: m.name,
+            tool: {
+              name: streamPayload.name || 'tool',
+              context: streamPayload.context || '',
+              startedAt: at,
+              started_at: at,
+            },
+          });
+        } else if (payload.type === 'tool.complete') {
+          toolOps.push({ kind: 'clear', memberName: m.name });
+        }
+        statusPatch[m.name] = 'streaming…';
+        thinkPatch[m.name] = true;
+        if (at > bootAtRef.current) markAwake(m.profile);
+        continue;
+      }
+      if (ev.kind === 'turn.started') {
+        const m = memberFor(payload.member_id);
+        if (m) {
+          statusPatch[m.name] = 'streaming…';
+          thinkPatch[m.name] = true;
+          if (at > bootAtRef.current) markAwake(m.profile);
+        }
+        continue;
+      }
+      if (ev.kind === 'turn.settled') {
+        const m = memberFor(payload.member_id);
+        if (m) {
+          statusPatch[m.name] = payload.status === 'queued' ? 'queued…' : 'ready';
+          thinkPatch[m.name] = false;
+          toolOps.push({ kind: 'clear', memberName: m.name });
+        }
+        continue;
+      }
+      if (ev.kind === 'turn.failed') {
+        const m = memberFor(payload.member_id);
+        if (payload.turn_id) { finalizedTurnsRef.current.add(payload.turn_id); pruneSet(finalizedTurnsRef.current); }
+        appendBubble(machineBubble(`⚠ ${m ? m.name : 'member'}: ${payload.error || 'turn failed'}`, ev.event_id, at));
+        if (m) { statusPatch[m.name] = 'error'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
+        continue;
+      }
+      if (ev.kind === 'turn.cancelled') {
+        const m = memberFor(payload.member_id);
+        if (payload.turn_id) { finalizedTurnsRef.current.add(payload.turn_id); pruneSet(finalizedTurnsRef.current); }
+        appendBubble(machineBubble(`⏹ ${m ? m.name : 'member'}: cancelled — ${payload.reason || 'stopped'}`, ev.event_id, at));
+        if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
+        continue;
+      }
+      if (ev.kind === 'turn.deferred') {
+        const m = memberFor(payload.member_id);
+        appendBubble(machineBubble(`⏸ ${m ? m.name : 'member'}: deferred — ${payload.reason || 'waiting'}`, ev.event_id, at));
+        if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
+        continue;
+      }
+      if (ev.kind === 'room.activity') {
+        const status = String(payload.status || '');
+        if (status === 'bounded') {
+          boundedRef.current = payload.discussion_event_id || null;
+          appendBubble(machineBubble(`⏸ room paused after ${payload.reason_code || 'the reply budget'} — /continue to resume`, ev.event_id, at));
+        }
+        continue;
+      }
+      if (ev.kind === 'member.unavailable') {
+        const detail = payload.error || 'members could not be woken';
+        const code = payload.reason_code ? ` (${payload.reason_code})` : '';
+        appendBubble(machineBubble(`⚠ ${detail}${code}`, ev.event_id, at));
+        continue;
+      }
+      if (ev.kind === 'room.stop_requested') {
+        appendBubble(machineBubble('⏹ stop requested', ev.event_id, at));
+      }
+    }
+    if (ops.length) {
+      setLog((prev) => ops.reduce((log, op) => {
+        if (op.kind === 'append') {
+          if (log.some((b) => b.id === op.bubble.id)) return log;
+          return [...log, op.bubble];
+        }
+        if (op.kind === 'stream') return applyTurnStream(log, op);
+        if (op.kind === 'finalize') return finalizeTurnBubble(log, op);
+        return log;
+      }, prev));
+    }
+    if (Object.keys(statusPatch).length) {
+      setStatuses((prev) => ({ ...prev, ...statusPatch }));
+    }
+    if (Object.keys(thinkPatch).length) {
+      setThinking((prev) => ({ ...prev, ...thinkPatch }));
+    }
+    if (toolOps.length) {
+      setTools((prev) => {
+        const next = { ...prev };
+        for (const op of toolOps) {
+          if (op.kind === 'clear') {
+            delete next[op.memberName];
+            continue;
+          }
+          const current = next[op.memberName] && next[op.memberName].active
+            ? next[op.memberName].active
+            : {};
+          next[op.memberName] = {
+            active: { ...current, [op.tool.name]: op.tool },
+          };
+        }
+        return next;
+      });
+    }
+  }, [memberFor, machineBubble, mentionsAny, setLog, viewRef, markAwake, normCron]);
+
+  const applyState = React.useCallback((state) => {
+    if (!state || !state.driver_status) return;
+    const driver = state.driver_status;
+    const activity = Array.isArray(driver.member_activity) ? driver.member_activity : [];
+    const nextStatuses = {};
+    const nextThinking = {};
+    const nextTools = {};
+    const nextMetrics = {};
+    const nextQueues = {};
+    for (const row of activity) {
+      const m = memberFor(row.member_id);
+      if (!m) continue;
+      const rowStatus = String(row.status || 'running');
+      if (rowStatus === 'queued') {
+        nextStatuses[m.name] = 'queued…';
+        nextThinking[m.name] = false;
+        nextQueues[m.name] = (nextQueues[m.name] || 0) + 1;
+      } else if (rowStatus === 'stopping') {
+        nextStatuses[m.name] = 'stopping…';
+        nextThinking[m.name] = false;
+      } else {
+        nextStatuses[m.name] = 'streaming…';
+        nextThinking[m.name] = true;
+      }
+      markAwake(m.profile);
+      if (row.tool) nextTools[m.name] = { name: row.tool, started_at: (row.progress_at || Date.now() / 1000) * 1000 };
+      nextMetrics[m.name] = { startedAt: (row.started_at || Date.now() / 1000) * 1000, chars: 0, tps: 0 };
+    }
+    for (const b of botsRef.current) {
+      if (nextStatuses[b.name]) continue;
+      nextStatuses[b.name] = isAwake(presenceRef.current, b.profile) ? 'ready' : 'not-ready';
+    }
+    setStatuses(nextStatuses);
+    setThinking(nextThinking);
+    setTools(nextTools);
+    setQueues(nextQueues);
+    setLiveMetrics(nextMetrics);
+
+    if (state.runtime_by_profile && typeof state.runtime_by_profile === 'object') {
+      setRuntimes((prev) => {
+        const next = { ...prev };
+        for (const b of botsRef.current) {
+          const info = state.runtime_by_profile[b.profile];
+          if (!info) continue;
+          const current = next[b.name] || {};
+          const merged = { ...current, ...info };
+          if (info.usage && typeof info.usage === 'object') {
+            merged.usage = { ...(current.usage || {}), ...info.usage };
+          }
+          next[b.name] = merged;
+        }
+        return next;
+      });
+    }
+
+    const actions = Array.isArray(driver.pending_actions) ? driver.pending_actions : [];
+    const cards = actions.filter((a) => a && a.kind === 'approval' && a.request_id).map((a) => {
+      const m = memberFor(a.member_id);
+      const info = a.approval || {};
+      if (m) markAwake(m.profile);
+      return {
+        request_id: a.request_id,
+        bot: { name: m ? m.name : String(a.member_id || 'member') },
+        tool_name: info.tool_name || info.tool || '',
+        command: info.command || info.description || '',
+        choices: Array.isArray(info.choices) && info.choices.length ? info.choices : ['once', 'deny'],
+        action: a,
+      };
+    });
+    setApprovals(cards);
+  }, [memberFor, markAwake]);
+
+  const rosterKey = roster.map((r) => r.profile).join('|');
+
+  const addFeedBubble = React.useCallback((bubble) => {
+    setLog((prev) => (prev.some((b) => b.id === bubble.id) ? prev : [...prev, bubble]));
+  }, [setLog]);
+
+  const markFeedUnread = React.useCallback((name) => {
+    if (!name || viewRef.current === name) return;
+    setUnread((prev) => ({ ...prev, [name]: (prev[name] || 0) + 1 }));
+  }, [viewRef, setUnread]);
+
+  // Restore the profile-side layers the hosted room does not carry: public Bot
+  // Chat speech, cron reports, and background-process / delegation notifications.
+  React.useEffect(() => {
+    if (!rosterKey) return;
+    const feed = startProfileFeed({
+      roster,
+      addBubble: addFeedBubble,
+      markUnread: markFeedUnread,
+      onError: (profile, err) => setNotice(`${profile}: profile feed — ${err.message}`),
+      statePath: PROFILE_FEED_STATE_PATH,
+      intervalMs: PROFILE_FEED_MS,
+      activeProfiles: getActiveProfiles,
+      shouldAdd: (bubble) => {
+        if (!bubble.tag || !bubble.tag.startsWith('⚙ cron')) return true;
+        const key = normCron(bubble.text);
+        if (cronSeenRef.current.has(key)) return false;
+        cronSeenRef.current.add(key);
+        const row = rosterRef.current.find((r) => r.name === bubble.speaker);
+        if (row) markAwake(row.profile);
+        return true;
+      },
+    });
+    feedRef.current = feed;
+    return () => { feed.stop(); feedRef.current = null; };
+  }, [rosterKey, addFeedBubble, markFeedUnread, setNotice, markAwake, normCron, getActiveProfiles]);
+
+  // Due cron jobs wake their profile for the old hold window, then it sleeps again.
+  React.useEffect(() => {
+    if (!rosterKey) return;
+    const profiles = rosterRef.current
+      .filter((r) => !r.isDefault && r.home)
+      .map((r) => ({ name: r.profile, home: r.home }));
+    if (!profiles.length) return;
+    const watcher = new CronWatcher({
+      profiles,
+      onWake: async (profile) => {
+        markAwake(profile.name, { holdMs: DEFAULT_WATCH_HOLD_MS });
+      },
+      onError: (err) => setNotice(`cron watch: ${err.message}`),
+    });
+    watcher.start();
+    return () => watcher.stop();
+  }, [rosterKey, markAwake, setNotice]);
+
+  const normalizeMentions = React.useCallback((text) => {
+    let body = String(text);
+    for (const m of membersRef.current.values()) {
+      const short = m.name.split(' · ')[0];
+      const rx = new RegExp(`@(${escapeRe(short)}|${escapeRe(m.profile)})\\b`, 'gi');
+      body = body.replace(rx, `@${m.profile}`);
+    }
+    return body;
+  }, []);
+
+  const submit = React.useCallback(async (text, defaultTarget) => {
+    const client = clientRef.current;
+    if (!client) { setNotice('hosted room: not connected'); return false; }
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return false;
+    if (trimmed === '/stop') {
+      try {
+        await client.stop(newId('stop'));
+        setNotice('stop requested');
+        return true;
+      } catch (e) {
+        setNotice(`stop: ${e.message}`);
+        return false;
+      }
+    }
+    if (trimmed === '/continue') {
+      if (!boundedRef.current) { setNotice('room is not paused'); return false; }
+      try {
+        const result = await client.continueDiscussion(boundedRef.current);
+        if (!result || !result.resumed) {
+          setNotice('discussion is not paused');
+          return false;
+        }
+        boundedRef.current = null;
+        setNotice('continued');
+        return true;
+      } catch (e) {
+        setNotice(`continue: ${e.message}`);
+        return false;
+      }
+    }
+    let body = normalizeMentions(trimmed);
+    if (defaultTarget) {
+      const target = [...membersRef.current.values()].find(
+        (m) => m.name === defaultTarget || m.profile === defaultTarget);
+      if (target && !new RegExp(`@${escapeRe(target.profile)}\\b`, 'i').test(body)) {
+        body = `@${target.profile} ${body}`;
+      }
+    }
+    try {
+      const result = await client.send(body, {
+        threadId: newId('thread'),
+        eventId: newId('u'),
+      });
+      if (result && result.event) applyEvents([result.event]);
+      return true;
+    } catch (e) {
+      setNotice(`send: ${e.message}`);
+      return false;
+    }
+  }, [applyEvents, normalizeMentions]);
+
+  const loadSkillCatalog = React.useCallback(async (profile) => {
+    const client = clientRef.current;
+    if (!client) throw new Error('hosted room: not connected');
+    return client.slashCatalog(profile);
+  }, []);
+
+  const submitSkill = React.useCallback(async (profile, command, display) => {
+    const client = clientRef.current;
+    if (!client) { setNotice('hosted room: not connected'); return false; }
+    try {
+      const result = await client.submitSkill(profile, command, display);
+      if (result && result.event) applyEvents([result.event]);
+      if (result && result.skill) {
+        setNotice(`skill loaded: ${result.skill.name || command}`);
+      } else if (result && result.output) {
+        setNotice(String(result.output).split('\n')[0].slice(0, 200));
+      }
+      return true;
+    } catch (e) {
+      setNotice(`skill: ${e.message}`);
+      return false;
+    }
+  }, [applyEvents]);
+
+  const redirectProfile = React.useCallback(async (profile, text, display) => {
+    const client = clientRef.current;
+    if (!client) { setNotice('hosted room: not connected'); return 'error'; }
+    try {
+      const result = await client.redirectMember(profile, text, display);
+      if (result && result.event) applyEvents([result.event]);
+      if (result && result.redirected) {
+        setNotice(`interrupted and resumed: ${result.status}`);
+        return 'redirected';
+      }
+      if (result && result.retry) {
+        setNotice('redirect rejected; sending as the next turn');
+        return 'retry';
+      }
+      if (result && result.status !== 'inactive') {
+        setNotice(`redirect rejected: ${result.status}`);
+        return 'rejected';
+      }
+      return 'inactive';
+    } catch (e) {
+      setNotice(`redirect: ${e.message}`);
+      return 'error';
+    }
+  }, [applyEvents]);
+
+  const interruptProfile = React.useCallback(async (profile) => {
+    const client = clientRef.current;
+    if (!client) { setNotice('hosted room: not connected'); return false; }
+    try {
+      const done = await client.interruptMember(profile);
+      if (done) setNotice(`interrupted: ${profile}`);
+      return done;
+    } catch (e) {
+      setNotice(`interrupt: ${e.message}`);
+      return false;
+    }
+  }, []);
+
+  const respond = React.useCallback(async (choice, target) => {
+    const approval = target || approvalsRef.current[0];
+    if (!approval) return;
+    try {
+      await clientRef.current.approve(approval.action, choice);
+      // Optimistically remove the answered card; the poll confirms the same
+      // state from PluginRoom shortly afterwards.
+      const remaining = approvalsRef.current.filter((a) => a.request_id !== approval.request_id);
+      approvalsRef.current = remaining;
+      setApprovals(remaining);
+      flashNotice(`approval ${choice}`);
+    } catch (e) {
+      flashNotice(`approval: ${e.message}`);
+    }
+  }, [flashNotice]);
+
+  const clearUnread = React.useCallback((name) => {
+    setUnread((prev) => {
+      if (!prev[name]) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+  }, []);
+
+  const setFocus = React.useCallback((name, wake = false) => {
+    setFocusName(name);
+    if (!wake) return;
+    const row = rosterRef.current.find((r) => r.name === name || r.profile === name);
+    if (row) markAwake(row.profile);
+    setNotice(`focus: ${name}`);
+  }, [markAwake]);
+
+  const cycleFocus = React.useCallback((direction = 1) => {
+    const names = rosterRef.current.map((r) => r.name);
+    if (!names.length) return null;
+    const current = focusNameRef.current || names[0];
+    const index = names.indexOf(current);
+    const next = names[((index < 0 ? 0 : index) + direction + names.length) % names.length];
+    setFocusName(next);
+    return rosterRef.current.find((r) => r.name === next) || null;
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    let unsubscribe = null;
+    let reconnectTimer = null;
+    let reconnectAttempt = 0;
+    const onEvent = (params) => {
+      try { clientRef.current?.handleEvent(params); } catch { /* a frame must not break the room */ }
+    };
+    const reconnect = async () => {
+      if (cancelled) return;
+      const raw = await connectRaw(DEFAULT_HOME, onEvent, undefined, handleClose, (phase) => {
+        if (!cancelled) setBootPhase(phase);
+      });
+      if (cancelled) { try { raw.ws.close(); } catch {} return; }
+      wsRef.current = raw.ws;
+      skinRef.current = raw.skin || skinRef.current || {};
+      const palette = buildTheme(skinRef.current);
+      themeRef.current = palette;
+      setTheme(palette);
+      if (clientRef.current) clientRef.current.resetForReconnect(raw.rpc);
+      let reconnectNotice = 'gateway reconnected';
+      try {
+        const profs = await raw.rpc('profiles.list', { include_sessions: false });
+        const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
+        if (rows.length) {
+          const currentNames = new Set(rosterRef.current.map((r) => r.profile));
+          const gatewayNames = new Set(rows.map((p) => p.name));
+          if ([...gatewayNames].some((name) => !currentNames.has(name))
+              || [...currentNames].some((name) => !gatewayNames.has(name))) {
+            reconnectNotice = 'profiles changed; restart Stage to apply the new roster';
+          }
+          profilesRef.current = rows;
+          const byProfile = new Map(rows.map((p) => [p.name, p]));
+          const nextRoster = rosterRef.current.map((row) => {
+            const profile = byProfile.get(row.profile);
+            if (!profile) return row;
+            return {
+              ...row,
+              name: displayName(profile, skinRef.current, defaultAgentRef.current),
+              model: profile.model || row.model,
+              home: profile.path || row.home,
+              icon: profile.is_default ? profileIcon(profile, skinRef.current) : row.icon,
+              isDefault: !!profile.is_default,
+            };
+          });
+          rosterRef.current = nextRoster;
+          setRoster(nextRoster);
+          const byRoster = new Map(nextRoster.map((row) => [row.profile, row]));
+          botsRef.current = botsRef.current.map((bot) => {
+            const row = byRoster.get(bot.profile);
+            if (!row) return bot;
+            return {
+              ...bot,
+              name: row.name,
+              icon: row.icon,
+              modelHint: row.model,
+              home: row.home,
+              primary: row.isDefault,
+            };
+          });
+        }
+      } catch (err) {
+        reconnectNotice = `profiles: ${err.message}`;
+      }
+      reconnectAttempt = 0;
+      setOnline(true);
+      setNotice(reconnectNotice);
+    };
+    const scheduleReconnect = () => {
+      if (cancelled || reconnectTimer) return;
+      if (!attemptAllowed(reconnectAttempt, RECONNECT_MAX)) {
+        setNotice('gateway offline; restart Stage after the gateway is back');
+        return;
+      }
+      const delay = backoffDelay(reconnectAttempt);
+      reconnectAttempt += 1;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        reconnect().catch((err) => {
+          if (cancelled) return;
+          if (isTerminalError(err)) {
+            setNotice(`gateway bootstrap failed: ${err.message}`);
+            return;
+          }
+          setNotice(`reconnect: ${err.message}`);
+          scheduleReconnect();
+        });
+      }, delay);
+    };
+    const handleClose = (err) => {
+      if (cancelled) return;
+      setOnline(false);
+      if (!clientRef.current) {
+        setNotice(`gateway closed: ${err.message}`);
+        return;
+      }
+      setNotice(`gateway closed: ${err.message}; reconnecting…`);
+      scheduleReconnect();
+    };
+    (async () => {
+      try {
+        const raw = await connectRaw(DEFAULT_HOME, onEvent, undefined, handleClose, (phase) => {
+          if (!cancelled) setBootPhase(phase);
+        });
+        if (cancelled) { try { raw.ws.close(); } catch {} return; }
+        setBootPhase('roster');
+        wsRef.current = raw.ws;
+        skinRef.current = raw.skin || {};
+        const palette = buildTheme(skinRef.current);
+        themeRef.current = palette;
+        setTheme(palette);
+        defaultAgentRef.current = skinAgentName(skinRef.current);
+
+        const profs = await raw.rpc('profiles.list', { include_sessions: false });
+        const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
+        profilesRef.current = rows;
+
+        let selected = PROFILE_FILTER ? rows.filter((p) => PROFILE_FILTER.has(p.name)) : rows;
+        const defaultRow = rows.find((p) => p.is_default);
+        if (defaultRow && !selected.some((p) => p.is_default)) selected = [defaultRow, ...selected];
+        if (!selected.length) selected = rows.filter((p) => p.is_default);
+        selected.sort((a, b) => {
+          if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
+          if (PROFILE_RANK) {
+            const ra = PROFILE_RANK.get(a.name);
+            const rb = PROFILE_RANK.get(b.name);
+            return (ra === undefined ? 1e9 : ra) - (rb === undefined ? 1e9 : rb);
+          }
+          return 0;
+        });
+
+        const rosterEntries = selected.map((p) => ({
+          profile: p.name,
+          name: displayName(p, skinRef.current, defaultAgentRef.current),
+          isDefault: !!p.is_default,
+          icon: p.is_default ? profileIcon(p, skinRef.current) : '',
+          connected: !!p.is_default,
+          model: p.model || '',
+          home: p.path || '',
+        }));
+        rosterRef.current = rosterEntries;
+        setRoster(rosterEntries);
+
+        const botEntries = rosterEntries.map((r) => ({
+          name: r.name,
+          profile: r.profile,
+          color: palette.label,
+          borderColor: palette.bubbleBorder || palette.border,
+          icon: r.icon,
+          primary: r.isDefault,
+          modelHint: r.model,
+          endpoint: '',
+          offline: false,
+          placeholder: false,
+        }));
+        botsRef.current = botEntries;
+
+        const runtimesNext = {};
+        const statusesNext = {};
+        for (const bot of botEntries) {
+          runtimesNext[bot.name] = { model: bot.modelHint };
+          statusesNext[bot.name] = bot.primary ? 'ready' : 'not-ready';
+        }
+        setRuntimes(runtimesNext);
+        setStatuses(statusesNext);
+
+        const members = buildRoomMembers(selected, (p) => displayName(p, skinRef.current, defaultAgentRef.current));
+        const client = new PluginRoom(raw.rpc, members);
+        clientRef.current = client;
+        const { room } = await client.ensureRoom(members);
+        if (cancelled) return;
+
+        const roomMembers = Array.isArray(room.members) ? room.members : members;
+        const memberMap = new Map();
+        for (const member of roomMembers) {
+          const profile = profilesRef.current.find((p) => p.name === member.profile) || { name: member.profile };
+          const name = displayName(profile, skinRef.current, defaultAgentRef.current);
+          memberMap.set(member.member_id, {
+            memberId: member.member_id,
+            profile: member.profile,
+            handle: member.handle,
+            name,
+            color: palette.label,
+            borderColor: palette.bubbleBorder || palette.border,
+            icon: profile.is_default ? profileIcon(profile, skinRef.current) : '',
+          });
+        }
+        membersRef.current = memberMap;
+
+        // Roster/bots follow the room's frozen member order, not the profiles list.
+        const ordered = roomMembers.map((m) => memberMap.get(m.member_id)).filter(Boolean);
+        const roomRoster = ordered.map((m) => {
+          const profileRow = profilesRef.current.find((p) => p.name === m.profile) || {};
+          return {
+            profile: m.profile,
+            name: m.name,
+            isDefault: m.profile === defaultRow?.name,
+            icon: m.icon,
+            connected: m.profile === defaultRow?.name,
+            model: profileRow.model || '',
+            home: profileRow.path || '',
+          };
+        });
+        const presence = initialPresence(roomRoster);
+        presenceRef.current = presence;
+        for (const row of roomRoster) row.connected = isAwake(presence, row.profile);
+        rosterRef.current = roomRoster;
+        setRoster(roomRoster);
+        const presenceStatuses = {};
+        for (const row of roomRoster) {
+          presenceStatuses[row.name] = isAwake(presence, row.profile) ? 'ready' : 'not-ready';
+        }
+        setStatuses(presenceStatuses);
+        const roomBots = roomRoster.map((r) => ({
+          name: r.name, profile: r.profile,
+          color: palette.label, borderColor: palette.bubbleBorder || palette.border,
+          icon: r.icon, primary: r.isDefault, modelHint: r.model,
+          home: r.home, endpoint: '',
+          offline: false, placeholder: false,
+        }));
+        botsRef.current = roomBots;
+        const runtimeNext = {};
+        for (const b of roomBots) runtimeNext[b.name] = { model: b.modelHint };
+        setRuntimes(runtimeNext);
+        setFocusName(roomBots.find((b) => b.primary)?.name || roomBots[0]?.name || '');
+        setOnline(true);
+        setNotice((n) => (String(n).startsWith('hosted room:') ? '' : n));
+
+        // Persisted transcript is local; drop bubbles from profiles that are not
+        // seated in this room so an older room's speakers never leak into it.
+        const seatedNames = new Set(roomRoster.map((r) => r.name));
+        setLog((prev) => {
+          const kept = prev.filter((b) =>
+            b && (b.speaker === 'You' || b.speaker === '' || seatedNames.has(b.speaker)));
+          return kept.length === prev.length ? prev : kept;
+        });
+
+        // Capacity: a plugin-local, profile-scoped broker probes each profile's own
+        // endpoint inside that profile's home. Stage never reads config or credentials;
+        // only slots/ctx and display metadata come back.
+        (async () => {
+          const gates = new Map();
+          const modelUpdates = new Map();
+          let minSlots = Infinity;
+          let maxCtx = 0;
+          for (const bot of roomBots) {
+            const cap = await probeProfileCapacity(bot.home);
+            const endpoint = normalizeEndpoint(cap.base_url || '');
+            if (cap.model) modelUpdates.set(bot.profile, cap.model);
+            if (!endpoint) {
+              gates.set(`profile:${bot.profile}`, makeGate(1));
+              minSlots = Math.min(minSlots, 1);
+              continue;
+            }
+            bot.endpoint = endpoint;
+            if (cap.model) bot.modelHint = cap.model;
+            const slots = Math.max(1, Number(cap.slots) || 1);
+            const gate = makeGate(slots, RESERVED_SLOTS);
+            gate.endpoint = endpoint;
+            gates.set(endpoint, gate);
+            minSlots = Math.min(minSlots, slots);
+            maxCtx = Math.max(maxCtx, Number(cap.ctx) || 0);
+          }
+          if (cancelled) return;
+          gatesRef.current = gates;
+          setCapacity({
+            mode: roomMode(gates),
+            slots: Number.isFinite(minSlots) ? minSlots : 1,
+            ctx: maxCtx,
+          });
+          if (modelUpdates.size) {
+            setRoster((prev) => {
+              const next = prev.map((r) =>
+                modelUpdates.has(r.profile) ? { ...r, model: modelUpdates.get(r.profile) } : r);
+              rosterRef.current = next;
+              return next;
+            });
+            setRuntimes((prev) => {
+              const next = { ...prev };
+              for (const bot of roomBots) {
+                next[bot.name] = { ...(next[bot.name] || {}), model: bot.modelHint };
+              }
+              return next;
+            });
+          }
+        })();
+
+        const poll = async () => {
+          if (cancelled || deadRef.current) return;
+          try {
+            const { events, state } = await client.poll();
+            if (cancelled) return;
+            applyEvents(events);
+            applyState(state);
+          } catch (e) {
+            if (!cancelled) setNotice(`room: ${e.message}`);
+          }
+        };
+        await poll();
+        // Event-driven: batch bursts of gateway frames into one poll per ~60 ms.
+        // The slow poll is only a backstop.
+        let pollTimer = null;
+        unsubscribe = client.subscribe(() => {
+          if (pollTimer) return;
+          pollTimer = setTimeout(() => {
+            pollTimer = null;
+            void poll();
+          }, 60);
+        });
+        timerRef.current = setInterval(poll, 15000);
+      } catch (e) {
+        if (!cancelled) {
+          setOnline(false);
+          setNotice(isTerminalError(e)
+            ? `gateway bootstrap failed: ${e.message}`
+            : `hosted room: ${e.message}`);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      deadRef.current = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (timerRef.current) clearInterval(timerRef.current);
+      try { unsubscribe?.(); } catch {}
+      try { wsRef.current?.close(); } catch {}
+    };
+  }, [applyEvents, applyState]);
+
+  // Keep the focused profile's data row live. The gateway also streams
+  // session.info / session.usage frames, which update the same map.
+  React.useEffect(() => {
+    if (!online) return;
+    let cancelled = false;
+    const refresh = async () => {
+      if (cancelled) return;
+      const bot = botsRef.current.find((b) => b.name === focusNameRef.current);
+      if (!bot) return;
+      try {
+        await clientRef.current?.refreshRuntime(bot.profile);
+      } catch { /* the next poll retries */ }
+    };
+    void refresh();
+    const timer = setInterval(refresh, STATUS_REFRESH_MS);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [online, focusName]);
+
+  return {
+    bubbles, statuses, notice, setNotice, tick, online, submit, approvals, respond,
+    loadSkillCatalog, submitSkill,
+    redirectProfile, interruptProfile, skillsRevision,
+    bootPhase, bootAt: bootAtRef.current,
+    bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),
+    runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
+    bots: botsRef.current, tools, thinking, unread, clearUnread,
+    queues, gates: gatesRef.current, capacity,
+    refreshFeed: () => { feedRef.current?.poll?.(); },
+  };
+}
+

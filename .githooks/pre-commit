@@ -57,7 +57,7 @@ plugin_version="$(sed -n 's/^version: "\(.*\)"/\1/p' plugin.yaml | head -n 1)"
 package_version="$(node -p "require('./stage/package.json').version")"
 lock_version="$(node -p "require('./stage/package-lock.json').version")"
 lock_root_version="$(node -p "require('./stage/package-lock.json').packages[''].version")"
-entry_version="$(grep -o "STAGE_VERSION = '[^']*'" stage/entry.mjs | head -n 1 | sed "s/STAGE_VERSION = '//; s/'//")"
+entry_version="$(grep -o "STAGE_VERSION = '[^']*'" stage/stage-config.mjs | head -n 1 | sed "s/STAGE_VERSION = '//; s/'//")"
 readme_version="$(grep -o 'Current release: \*\*[^*]*\*\*' README.md | head -n 1 | sed 's/Current release: \*\*//; s/\*\*//')"
 
 check_version() {
