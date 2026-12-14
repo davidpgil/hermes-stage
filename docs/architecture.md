@@ -11,7 +11,10 @@ not capped at six and no sharding is needed.
   `stage-config.mjs` holds environment and path constants, `gateway-client.mjs`
   the gateway grant cache and WebSocket client, `stage-model.mjs` the room model,
   `stage-chrome.mjs` the boot chrome, `hosted-room.mjs` the hosted-room hook, and
-  `stage-app.mjs` the Stage component.
+  `stage-app.mjs` the Stage component. `plugin-room.mjs` delegates its event log
+  to `room-event-store.mjs`, its round loop to `discussion-scheduler.mjs`, and its
+  member turns to `turn-runner.mjs`; `room-protocol.mjs` holds the shared
+  constants and protocol helpers.
 - **Host-scoped gateway connection** — one authenticated WebSocket connection to
   the gateway, minted by the plugin's `host-grant.py` through the documented
   `hermes gateway attach` / `hermes gateway tickets` CLI. The helper imports no

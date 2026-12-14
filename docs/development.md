@@ -15,6 +15,11 @@ stage/stage-model.mjs  Transcript persistence, skin theme, turn bubbles, lens mo
 stage/stage-chrome.mjs Boot banner, feature/help panels, and boot frame
 stage/hosted-room.mjs  Hosted-room React hook (gateway, turns, presence, feed, cron)
 stage/stage-app.mjs    Stage root component (frame, rail, transcript, composer, input)
+stage/plugin-room.mjs  PluginRoom driver (sessions, approvals, dispatch)
+stage/room-protocol.mjs Room constants, runtime projections, mentions, prompt assembly
+stage/room-event-store.mjs Room sequence, cursor, bounded event log, subscribers
+stage/discussion-scheduler.mjs Round loop and bounded/stop settlement
+stage/turn-runner.mjs  Member turn serialization, admission binding, stream frames
 stage/capacity.mjs     Display-only capacity gate helpers
 stage/profile-capacity.py  Profile-scoped capacity broker (model block + scoped key via agent.secret_scope; local/LAN probe)
 stage/profile-capacity.mjs Node wrapper for the broker

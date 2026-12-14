@@ -14,122 +14,17 @@
  * plugin-owned room log, roster-sized budget, rounds, presence, and approvals.
  */
 
-export const ROOM_NAME = 'Hermes Stage Room';
-export const MAX_ROUNDS = 3;
-export const MAX_MESSAGES_FLOOR = 10;
-const DEFAULT_TIMEOUT_MS = 1800000;
-const TURN_TIMEOUT_MS = (() => {
-  const raw = Number(process.env.HERMES_STAGE_TURN_TIMEOUT_MS);
-  return Number.isFinite(raw) && raw >= 60000 ? raw : DEFAULT_TIMEOUT_MS;
-})();
-const POLL_MS = 1500;
-const TICK_MS = 200;
-const MAX_EVENTS = 2000;
-
-import {
-  appendTextPart, appendReasoningPart, upsertToolPartInArray,
-  hasToolPartInArray, finalBubbleText, ensureFinalText,
-} from './turn-parts.mjs';
-import { cleanInlineDiff, stripAnsi } from './text-utils.mjs';
+import { finalBubbleText, ensureFinalText } from './turn-parts.mjs';
 import { retryRpc } from './rpc-retry.mjs';
+import {
+  ROOM_NAME, TURN_TIMEOUT_MS, POLL_MS, TICK_MS, MAX_EVENTS,
+  pickRuntimeFields, generationOf, resolveMentions,
+} from './room-protocol.mjs';
+import { RoomEventStore } from './room-event-store.mjs';
+import { runDiscussion } from './discussion-scheduler.mjs';
+import { runMember, handleEvent } from './turn-runner.mjs';
 
-const now = () => Date.now() / 1000;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const norm = (s) => String(s || '').trim();
-const isPass = (s) => !norm(s) || /^\(?\s*pass\s*\)?\.?$/i.test(norm(s));
-
-/** Fields Stage's data row needs from session.info / session.usage; never store prompts or secrets. */
-const RUNTIME_INFO_FIELDS = [
-  'model', 'provider', 'reasoning_effort', 'reasoning_effort_wire', 'fast',
-  'cwd', 'branch', 'title', 'started_at', 'last_active_at', 'running',
-  'turn_started_at', 'execution_generation',
-];
-const RUNTIME_USAGE_FIELDS = [
-  'model', 'input', 'output', 'prompt', 'completion', 'reasoning', 'total',
-  'calls', 'compressions', 'context_used', 'context_max', 'context_percent',
-  'context_source', 'context_estimated', 'cache_hit_pct', 'cache_read',
-  'cache_write', 'avg_latency_s', 'avg_tps', 'active_subagents',
-  'dev_credits_spent_micros', 'cache_warm_until', 'plan_gauge',
-];
-
-export function pickRuntimeFields(info) {
-  const out = {};
-  for (const key of RUNTIME_INFO_FIELDS) {
-    if (info && info[key] !== undefined) out[key] = info[key];
-  }
-  if (info && info.usage && typeof info.usage === 'object') {
-    const usage = {};
-    for (const key of RUNTIME_USAGE_FIELDS) {
-      if (info.usage[key] !== undefined) usage[key] = info.usage[key];
-    }
-    out.usage = usage;
-  }
-  return out;
-}
-
-export function pickUsageFields(usage) {
-  const out = {};
-  for (const key of RUNTIME_USAGE_FIELDS) {
-    if (usage && usage[key] !== undefined) out[key] = usage[key];
-  }
-  return out;
-}
-
-/** Numeric strings are accepted; missing, empty or non-numeric stays invalid. */
-const generationOf = (value) => {
-  if (value === null || value === undefined || String(value).trim() === '') return null;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
-};
-
-/** Tokens in a user message: @handle only. There is no broadcast address. */
-export function resolveMentions(text, members) {
-  const raw = String(text || '');
-  const handles = new Map(members.map((m) => [String(m.handle || m.profile).toLowerCase(), m.profile]));
-  const out = [];
-  const seen = new Set();
-  for (const match of raw.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
-    // A handle glued to sentence punctuation (`@mieu:` / `@mieu.`) must still resolve:
-    // trim trailing separators that are not part of a profile name.
-    const h = match[1].toLowerCase().replace(/[.:]+$/, '');
-    const profile = handles.get(h);
-    if (profile && !seen.has(profile)) { seen.add(profile); out.push(profile); }
-  }
-  return out;
-}
-
-/** Peers cited by a member reply, excluding the speaker and already-heard members. */
-export function citedPeers(text, members, heard, speaker) {
-  return resolveMentions(text, members).filter((p) => p !== speaker && !heard.has(p));
-}
-
-export function budgetFor(rosterSize) {
-  return Math.max(MAX_MESSAGES_FLOOR, rosterSize * MAX_ROUNDS);
-}
-
-export const MAX_PROMPT_CHARS = 12000;
-export const MAX_RECENT_MESSAGE_CHARS = 1500;
-
-export function buildMemberPrompt({ roomName, member, members, recent, roundIndex }) {
-  const handles = members.map((m) => `@${m.handle || m.profile}`).join(', ');
-  const lines = [
-    `[Discussion: "${roomName}"] You are @${member.handle || member.profile}, one participant with ${handles} and the user.`,
-    '',
-    `Round ${roundIndex + 1}. New messages since your last turn (oldest first):`,
-  ];
-  for (const msg of recent) {
-    const text = String(msg.text || '').slice(0, MAX_RECENT_MESSAGE_CHARS);
-    lines.push(`  ${msg.speaker}: ${text}`);
-  }
-  lines.push(
-    '',
-    'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, mention them by @handle. Do not repeat points already made.',
-  );
-  const body = lines.join('\n');
-  return body.length > MAX_PROMPT_CHARS
-    ? `${body.slice(0, MAX_PROMPT_CHARS)}\n… [prompt truncated]`
-    : body;
-}
+export { buildMemberPrompt, resolveMentions, MAX_PROMPT_CHARS, MAX_RECENT_MESSAGE_CHARS } from './room-protocol.mjs';
 
 export class PluginRoom {
   constructor(rpc, members = [], {
@@ -143,9 +38,7 @@ export class PluginRoom {
     this.turnTimeoutMs = turnTimeoutMs;
     this.pollMs = pollMs;
     this.tickMs = tickMs;
-    this.seq = 0;
-    this.cursor = 0;
-    this.events = [];
+    this.store = new RoomEventStore({ roomId, maxEvents: MAX_EVENTS });
     this.sessions = new Map();
     this.sessionMembers = new Map();
     this.reasoningSessions = new Set();
@@ -158,16 +51,19 @@ export class PluginRoom {
     this.bounded = new Map();
     this.runtimes = new Map();
     this.stoppedThrough = 0;
-    this.listeners = new Set();
     this.slashChains = new Map();
     this.turnChains = new Map();
   }
 
   /** Observe newly appended room events without the UI polling the local log. */
   subscribe(listener) {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return this.store.subscribe(listener);
   }
+
+  get seq() { return this.store.seq; }
+  get cursor() { return this.store.cursor; }
+  get events() { return this.store.events; }
+  get listeners() { return this.store.listeners; }
 
   /**
    * Rebuild the room's gateway-facing state after a socket restart.
@@ -180,9 +76,7 @@ export class PluginRoom {
    */
   resetForReconnect(rpc) {
     this.rpc = rpc;
-    this.seq = 0;
-    this.cursor = 0;
-    this.events = [];
+    this.store.reset();
     this.sessions.clear();
     this.sessionMembers.clear();
     this.reasoningSessions.clear();
@@ -202,9 +96,7 @@ export class PluginRoom {
 
   /** Wake subscribers without appending a log row (an out-of-band state change). */
   _notify() {
-    for (const listener of this.listeners) {
-      try { listener(); } catch { /* a listener must not break the room */ }
-    }
+    this.store.notify();
   }
 
   _mergeRuntime(profile, patch) {
@@ -246,25 +138,7 @@ export class PluginRoom {
   }
 
   _append(kind, payload, actor = { kind: 'gateway', id: 'stage-plugin' }) {
-    this.seq += 1;
-    const event = {
-      room_id: this.roomId,
-      seq: this.seq,
-      event_id: `${kind}:${this.seq}:${Math.random().toString(36).slice(2, 10)}`,
-      kind,
-      actor,
-      authority_epoch: 1,
-      payload,
-      created_at: now(),
-    };
-    this.events.push(event);
-    if (this.events.length > MAX_EVENTS) {
-      this.events.splice(0, this.events.length - MAX_EVENTS);
-    }
-    for (const listener of this.listeners) {
-      try { listener(event); } catch { /* a listener must not break the room */ }
-    }
-    return event;
+    return this.store.append(kind, payload, actor);
   }
 
   state() {
@@ -299,9 +173,9 @@ export class PluginRoom {
     };
   }
 
-  poll(sinceSeq = this.cursor) {
-    const events = this.events.filter((e) => e.seq > sinceSeq);
-    if (events.length) this.cursor = events[events.length - 1].seq;
+  poll(sinceSeq = this.store.cursor) {
+    const events = this.store.events.filter((e) => e.seq > sinceSeq);
+    if (events.length) this.store.cursor = events[events.length - 1].seq;
     return { events, state: this.state() };
   }
 
@@ -687,505 +561,15 @@ export class PluginRoom {
     return this.members.findIndex((m) => m.profile === member.profile);
   }
 
-  appendStream(row, type, payload) {
-    this._append('turn.stream', {
-      turn_id: row.turnId,
-      member_id: row.member.member_id,
-      member_index: this.memberIndex(row.member),
-      discussion_event_id: row.discussion.eventId,
-      round_index: row.roundIndex,
-      type,
-      payload,
-    });
+  runDiscussion(disc, options = {}) {
+    return runDiscussion(this, disc, options);
   }
 
-  /**
-   * Route one gateway session frame into the room's turn stream.
-   *
-   * The frame's admission_id is the binding: it names the exact prompt this turn
-   * submitted, so a reply to another queued prompt on the same profile session
-   * cannot be attributed to this one. The room log carries the frames; the
-   * session itself stays the gateway's.
-   */
+  runMember(disc, member, roundIndex, options = {}) {
+    return runMember(this, disc, member, roundIndex, options);
+  }
+
   handleEvent(params) {
-    if (!params || typeof params !== 'object') return;
-    if (params.type === 'session.info') {
-      const member = this.sessionMembers.get(params.session_id);
-      if (member) this._mergeRuntime(member.profile, pickRuntimeFields(params.payload || {}));
-      return;
-    }
-    if (params.type === 'session.usage') {
-      const member = this.sessionMembers.get(params.session_id);
-      if (member) {
-        const payload = params.payload || {};
-        const usage = payload.usage && typeof payload.usage === 'object' ? payload.usage : payload;
-        this._mergeRuntime(member.profile, { usage: pickUsageFields(usage) });
-      }
-      return;
-    }
-    if (params.type === 'review.summary') {
-      const text = String((params.payload && params.payload.text) || '').trim();
-      if (!text) return;
-      const member = this.sessionMembers.get(params.session_id);
-      this._append('review.summary', {
-        text,
-        member_id: member ? member.member_id : '',
-        member_name: member ? member.display_name : '',
-        session_id: params.session_id || '',
-      }, { kind: 'gateway', id: 'review' });
-      return;
-    }
-    if (params.type === 'skills.changed') {
-      this._append('skills.changed', {}, { kind: 'gateway', id: 'skills' });
-      return;
-    }
-    const payload = params.payload || {};
-    const admissionId = String(params.admission_id || payload.admission_id || '');
-    const row = admissionId ? this.byAdmission.get(admissionId) : null;
-    if (!row) {
-      // A frame can race the prompt.submit reply; keep it until the receipt
-      // names its admission, then replay it in order.
-      if (this.pendingFrames.length < 200) this.pendingFrames.push(params);
-      return;
-    }
-    if (row.done || row.cancelled) return;
-    const type = String(params.type || '');
-    if (type === 'message.start') {
-      row.streamed = true;
-      row.progressAt = Date.now();
-      this.appendStream(row, 'message.start', {});
-      return;
-    }
-    if (type === 'reasoning.delta') {
-      row.streamed = true;
-      row.progressAt = Date.now();
-      row.parts = appendReasoningPart(row.parts, payload.text);
-      this.appendStream(row, type, { text: payload.text });
-      return;
-    }
-    if (type === 'message.delta' || type === 'message.interim') {
-      row.streamed = true;
-      row.progressAt = Date.now();
-      if (payload.text != null) row.parts = appendTextPart(row.parts, payload.text);
-      this.appendStream(row, type, { text: payload.text });
-      return;
-    }
-    if (type === 'tool.start') {
-      row.streamed = true;
-      row.progressAt = Date.now();
-      const tool = {
-        tool_id: payload.tool_id || payload.tool_call_id || payload.id || '',
-        name: payload.name || 'tool',
-        context: stripAnsi(payload.context || ''),
-        labels: Array.isArray(payload.labels) ? payload.labels : undefined,
-        started_at: Date.now(),
-        status: 'active',
-      };
-      row.parts = upsertToolPartInArray(row.parts, tool);
-      row.currentTool = tool.name;
-      row.status = 'running';
-      this.appendStream(row, type, payload);
-      return;
-    }
-    if (type === 'tool.complete') {
-      row.streamed = true;
-      row.progressAt = Date.now();
-      const tool = {
-        tool_id: payload.tool_id || payload.tool_call_id || payload.id || '',
-        name: payload.name || 'tool',
-        context: stripAnsi(payload.context || ''),
-        labels: Array.isArray(payload.labels) ? payload.labels : undefined,
-        duration_s: Number.isFinite(Number(payload.duration_s)) ? Number(payload.duration_s) : undefined,
-        summary: stripAnsi(payload.result_text || payload.result || payload.summary || ''),
-        status: payload.is_error ? 'error' : 'done',
-        diff: payload.inline_diff ? cleanInlineDiff(payload.inline_diff) || undefined : undefined,
-      };
-      row.parts = upsertToolPartInArray(row.parts, tool);
-      if (row.currentTool === tool.name) row.currentTool = '';
-      this.appendStream(row, type, payload);
-      return;
-    }
-    if (type === 'message.complete') {
-      this.finalizeRow(row, payload);
-    }
-  }
-
-  finalizeRow(row, payload) {
-    if (!row || row.done) return;
-    const data = payload || {};
-    const status = String(data.status || '');
-    if (!Array.isArray(row.parts)) row.parts = [];
-    if (!row.parts.some((part) => part.kind === 'reasoning')
-        && typeof data.reasoning === 'string' && data.reasoning.trim()) {
-      row.parts = appendReasoningPart(row.parts, data.reasoning);
-      this.appendStream(row, 'reasoning.delta', { text: data.reasoning });
-    }
-    const explicit = data.text != null ? data.text : data.content;
-    row.parts = ensureFinalText(row.parts, explicit);
-    const text = finalBubbleText(row.parts, explicit);
-    if (status === 'error') {
-      row.error = data.warning || data.failure_reason
-        || (data.error_surface && data.error_surface.message) || 'turn failed';
-      row.done = true;
-      return;
-    }
-    if (status === 'interrupted' && !text) {
-      row.error = data.warning || 'turn interrupted';
-      row.done = true;
-      return;
-    }
-    const passed = text ? isPass(text) : !hasToolPartInArray(row.parts);
-    row.passed = passed;
-    row.text = passed ? '(pass)' : text;
-    row.interrupted = status === 'interrupted';
-    row.outcome = data.outcome;
-    row.done = true;
-  }
-
-  async runMember(disc, member, roundIndex, options = {}) {
-    // One member turn at a time per profile. This keeps a slash skill turn, a
-    // room round, and a redirected prompt from racing the same hidden session.
-    const prev = this.turnChains.get(member.profile) || Promise.resolve();
-    const next = prev.then(() => this._runMember(disc, member, roundIndex, options));
-    this.turnChains.set(member.profile, next.catch(() => {}));
-    return next;
-  }
-
-  async _runMember(disc, member, roundIndex, { promptOverride = null, noPeers = false } = {}) {
-    let sessionId;
-    try {
-      sessionId = await this.ensureSession(member);
-    } catch (err) {
-      this._append('member.unavailable', {
-        error: `${member.display_name || member.profile}: could not create session — ${err.message}`,
-        reason_code: 'session_create_failed',
-      });
-      return false;
-    }
-
-    const opening = await this.resume(member, sessionId);
-    const baseline = Array.isArray(opening.messages) ? opening.messages.length : 0;
-    this.syncApprovals(member, sessionId, opening);
-
-    const turnId = this.turnIdFor(member, disc, roundIndex);
-    const row = {
-      turnId, member, sessionId, status: 'running', startedAt: now(), cancelled: false,
-      roundIndex, discussion: disc, parts: [], admissionId: null, generation: null,
-      done: false, passed: false, text: '', error: null, interrupted: false,
-      streamed: false, progressAt: Date.now(), currentTool: '',
-    };
-    this.active.set(turnId, row);
-    this._append('turn.started', {
-      turn_id: turnId,
-      member_id: member.member_id,
-      member_index: this.memberIndex(member),
-      round_index: roundIndex,
-      thread_id: disc.threadId,
-      discussion_event_id: disc.eventId,
-    });
-
-    const prompt = promptOverride || buildMemberPrompt({
-      roomName: this.name,
-      member,
-      members: this.members,
-      recent: disc.recent.slice(-20),
-      roundIndex,
-    });
-
-    let receipt = null;
-    try {
-      receipt = await this.rpc('prompt.submit', {
-        session_id: sessionId,
-        submission_id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${member.profile}`,
-        text: prompt,
-        profile: member.profile,
-      });
-    } catch (err) {
-      this.active.delete(turnId);
-      this._append('turn.failed', {
-        turn_id: turnId,
-        member_id: member.member_id,
-        round_index: roundIndex,
-        thread_id: disc.threadId,
-        discussion_event_id: disc.eventId,
-        error: `prompt failed: ${err.message}`,
-      });
-      return false;
-    }
-
-    row.admissionId = receipt && (receipt.admission_id || receipt.admissionId) || null;
-    row.generation = receipt && (receipt.execution_generation ?? receipt.executionGeneration) || null;
-    row.queued = receipt && receipt.status === 'queued';
-    row.status = row.queued ? 'queued' : 'running';
-    if (row.admissionId) {
-      this.byAdmission.set(row.admissionId, row);
-      const pending = this.pendingFrames.filter((frame) => (
-        frame && frame.session_id === sessionId
-        && (!frame.admission_id || frame.admission_id === row.admissionId)
-      ));
-      this.pendingFrames = this.pendingFrames.filter((frame) => !pending.includes(frame));
-      for (const frame of pending) this.handleEvent(frame);
-    }
-    this._append('turn.admitted', {
-      turn_id: turnId,
-      member_id: member.member_id,
-      discussion_event_id: disc.eventId,
-      round_index: roundIndex,
-      admission_id: row.admissionId,
-      execution_generation: row.generation,
-      queued: row.queued === true,
-    });
-
-    const deadline = Date.now() + this.turnTimeoutMs;
-    let lastPoll = 0;
-    while (!row.done) {
-      if (row.cancelled) {
-        this.active.delete(turnId);
-        if (row.admissionId) this.byAdmission.delete(row.admissionId);
-        this.dropApprovalsForSession(sessionId);
-        this._append('turn.cancelled', {
-          turn_id: turnId,
-          member_id: member.member_id,
-          member_index: this.memberIndex(member),
-          round_index: roundIndex,
-          thread_id: disc.threadId,
-          discussion_event_id: disc.eventId,
-          reason: 'member turn cancelled',
-        });
-        return false;
-      }
-      if (Date.now() >= deadline) {
-        row.error = `turn timed out after ${Math.round(this.turnTimeoutMs / 60000)} min`;
-        const generation = generationOf(row.generation);
-        const interruptParams = { session_id: sessionId, profile: member.profile };
-        if (Number.isFinite(generation)) interruptParams.execution_generation = generation;
-        try {
-          await this.rpc('session.interrupt', interruptParams);
-        } catch {
-          // the turn may already be gone
-        }
-        break;
-      }
-
-      if (Date.now() - lastPoll >= this.pollMs) {
-        lastPoll = Date.now();
-        let snapshot = null;
-        try {
-          snapshot = await this.resume(member, sessionId);
-        } catch {
-          // transient resume failure: retry on the next poll
-        }
-        if (snapshot) {
-          this.syncApprovals(member, sessionId, snapshot);
-          const waiting = [...this.approvals.values()].some((a) => a.session_id === sessionId);
-          if (!row.done) {
-            row.status = waiting ? 'waiting approval' : (row.queued ? 'queued' : 'running');
-          }
-          // A gateway without the event stream (or a lost subscription) still
-          // yields the reply from history. Only one active row per session is
-          // allowed to use this fallback: when several prompts are queued on one
-          // session, every resume returns the same latest assistant row and would
-          // otherwise be copied into every queued turn (the repeated-reply bug).
-          if (!row.done && !row.streamed && Array.isArray(snapshot.messages)) {
-            const otherActive = [...this.active.values()].some(
-              (other) => other !== row && other.sessionId === sessionId && !other.done,
-            );
-            if (!otherActive) {
-              const newMessages = snapshot.messages.slice(baseline);
-              const assistant = [...newMessages].reverse()
-                .find((m) => m.role === 'assistant' && norm(m.content));
-              if (assistant && newMessages.some((m) => m.role === 'user')) {
-                this.finalizeRow(row, { text: norm(assistant.content), status: 'complete' });
-              }
-            }
-          }
-        }
-        if (!row.done && row.admissionId) {
-          try {
-            const current = await this.rpc('prompt.receipt', {
-              session_id: sessionId,
-              profile: member.profile,
-              admission_id: row.admissionId,
-              include_result: true,
-            });
-            if (current && current.status === 'terminal') {
-              const result = current.result || {};
-              const finalText = (result.result && result.result.final_response)
-                ?? result.final_response ?? '';
-              this.finalizeRow(row, {
-                text: finalText,
-                status: current.outcome === 'cancelled' ? 'interrupted' : 'complete',
-                outcome: current.outcome,
-              });
-            }
-          } catch {
-            // receipt is a fallback; the stream is the primary path
-          }
-        }
-      }
-      await sleep(this.tickMs);
-    }
-
-    this.active.delete(turnId);
-    if (row.admissionId) this.byAdmission.delete(row.admissionId);
-    if (row.error) {
-      this.dropApprovalsForSession(sessionId);
-      this._append('turn.failed', {
-        turn_id: turnId,
-        member_id: member.member_id,
-        member_index: this.memberIndex(member),
-        round_index: roundIndex,
-        thread_id: disc.threadId,
-        discussion_event_id: disc.eventId,
-        error: row.error,
-      });
-      return false;
-    }
-
-    const passed = row.passed === true;
-    const text = passed ? '(pass)' : (row.text || '');
-    const cited = (passed || noPeers || row.interrupted) ? []
-      : citedPeers(text, this.members, disc.heard, member.profile);
-    if (!passed) {
-      disc.heard.add(member.profile);
-      disc.messages += 1;
-      disc.recent.push({ speaker: member.handle || member.profile, text });
-      for (const p of cited) disc.cited.add(p);
-    }
-    this._append('message.member', {
-      turn_id: turnId,
-      discussion_event_id: disc.eventId,
-      member_id: member.member_id,
-      member_index: this.memberIndex(member),
-      round_index: roundIndex,
-      task_id: `task-${this.seq}`,
-      text,
-      parts: row.parts,
-      passed,
-      interrupted: row.interrupted === true,
-      thread_id: disc.threadId,
-      peer_targets: cited,
-      peer_names: cited.map((p) => this.members.find((m) => m.profile === p)?.display_name || p),
-      asks_peer: cited.length > 0,
-    });
-
-    // The turn is over: re-read the prompt table so settled approvals do not linger
-    // as a stale card (the poll loop runs only while the turn is live).
-    try {
-      const finalSnapshot = await this.resume(member, sessionId);
-      this.syncApprovals(member, sessionId, finalSnapshot);
-    } catch {
-      // the session may already be gone; its approvals are dropped below
-    }
-    this.dropApprovalsForSession(sessionId);
-    this._append('turn.settled', {
-      turn_id: turnId,
-      discussion_event_id: disc.eventId,
-      member_id: member.member_id,
-      member_index: this.memberIndex(member),
-      round_index: roundIndex,
-      task_id: `task-${this.seq}`,
-      passed,
-      message_event_id: null,
-      thread_id: disc.threadId,
-      seen_through_seq: this.seq,
-    });
-    return !passed;
-  }
-
-  _finishDiscussion(disc) {
-    if (!disc) return;
-    this.discussions.delete(disc.threadId ?? disc.eventId);
-    this.discussionByEvent.delete(disc.eventId);
-    this.bounded.delete(disc.eventId);
-  }
-
-  async runDiscussion(disc, { startRound = 0, startIndex = 0 } = {}) {
-    if (!disc) return;
-    if (disc.cancelled) {
-      this._append('room.activity', {
-        discussion_event_id: disc.eventId,
-        status: 'stopped',
-        reason_code: 'stop_requested',
-        thread_id: disc.threadId,
-      });
-      this._finishDiscussion(disc);
-      return;
-    }
-    const budget = budgetFor(this.members.length);
-    let round = startRound;
-    while (round < MAX_ROUNDS) {
-      if (disc.cancelled) {
-        this._append('room.activity', {
-          discussion_event_id: disc.eventId,
-          status: 'stopped',
-          reason_code: 'stop_requested',
-          thread_id: disc.threadId,
-        });
-        this._finishDiscussion(disc);
-        return;
-      }
-      const firstIndex = round === startRound ? startIndex : 0;
-      const responders = (round === 0
-        ? disc.responders
-        : [...disc.cited].filter((p) => !disc.heard.has(p))).slice(firstIndex);
-      if (!responders.length) {
-        this._append('room.activity', {
-          discussion_event_id: disc.eventId,
-          status: 'settled',
-          reason_code: 'silent_round',
-          thread_id: disc.threadId,
-        });
-        this._finishDiscussion(disc);
-        return;
-      }
-      for (let offset = 0; offset < responders.length; offset += 1) {
-        if (disc.cancelled) {
-          this._append('room.activity', {
-            discussion_event_id: disc.eventId,
-            status: 'stopped',
-            reason_code: 'stop_requested',
-            thread_id: disc.threadId,
-          });
-          this._finishDiscussion(disc);
-          return;
-        }
-        if (disc.messages >= budget) {
-          disc.bounded = true;
-          disc.pausedRound = round;
-          disc.pausedIndex = firstIndex + offset;
-          this.bounded.set(disc.eventId, disc);
-          this._append('room.activity', {
-            discussion_event_id: disc.eventId,
-            status: 'bounded',
-            reason_code: 'max_messages',
-            thread_id: disc.threadId,
-          });
-          return;
-        }
-        const profile = responders[offset];
-        const member = this.members.find((m) => m.profile === profile);
-        if (!member) continue;
-        await this.runMember(disc, member, round);
-        if (disc.cancelled) {
-          this._append('room.activity', {
-            discussion_event_id: disc.eventId,
-            status: 'stopped',
-            reason_code: 'stop_requested',
-            thread_id: disc.threadId,
-          });
-          this._finishDiscussion(disc);
-          return;
-        }
-      }
-      round += 1;
-    }
-    this._append('room.activity', {
-      discussion_event_id: disc.eventId,
-      status: 'bounded',
-      reason_code: 'max_rounds',
-      thread_id: disc.threadId,
-    });
-    this._finishDiscussion(disc);
+    return handleEvent(this, params);
   }
 }

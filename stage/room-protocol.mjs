@@ -1,0 +1,118 @@
+/**
+ * Room protocol: constants, event types, runtime field projections, mentions,
+ * budgets, and member prompt assembly. Extracted verbatim from plugin-room.mjs
+ * at v0.94.0.
+ */
+export const ROOM_NAME = 'Hermes Stage Room';
+export const MAX_ROUNDS = 3;
+export const MAX_MESSAGES_FLOOR = 10;
+const DEFAULT_TIMEOUT_MS = 1800000;
+export const TURN_TIMEOUT_MS = (() => {
+  const raw = Number(process.env.HERMES_STAGE_TURN_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw >= 60000 ? raw : DEFAULT_TIMEOUT_MS;
+})();
+export const POLL_MS = 1500;
+export const TICK_MS = 200;
+export const MAX_EVENTS = 2000;
+
+
+
+
+
+export const now = () => Date.now() / 1000;
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const norm = (s) => String(s || '').trim();
+export const isPass = (s) => !norm(s) || /^\(?\s*pass\s*\)?\.?$/i.test(norm(s));
+
+/** Fields Stage's data row needs from session.info / session.usage; never store prompts or secrets. */
+const RUNTIME_INFO_FIELDS = [
+  'model', 'provider', 'reasoning_effort', 'reasoning_effort_wire', 'fast',
+  'cwd', 'branch', 'title', 'started_at', 'last_active_at', 'running',
+  'turn_started_at', 'execution_generation',
+];
+const RUNTIME_USAGE_FIELDS = [
+  'model', 'input', 'output', 'prompt', 'completion', 'reasoning', 'total',
+  'calls', 'compressions', 'context_used', 'context_max', 'context_percent',
+  'context_source', 'context_estimated', 'cache_hit_pct', 'cache_read',
+  'cache_write', 'avg_latency_s', 'avg_tps', 'active_subagents',
+  'dev_credits_spent_micros', 'cache_warm_until', 'plan_gauge',
+];
+
+export function pickRuntimeFields(info) {
+  const out = {};
+  for (const key of RUNTIME_INFO_FIELDS) {
+    if (info && info[key] !== undefined) out[key] = info[key];
+  }
+  if (info && info.usage && typeof info.usage === 'object') {
+    const usage = {};
+    for (const key of RUNTIME_USAGE_FIELDS) {
+      if (info.usage[key] !== undefined) usage[key] = info.usage[key];
+    }
+    out.usage = usage;
+  }
+  return out;
+}
+
+export function pickUsageFields(usage) {
+  const out = {};
+  for (const key of RUNTIME_USAGE_FIELDS) {
+    if (usage && usage[key] !== undefined) out[key] = usage[key];
+  }
+  return out;
+}
+
+/** Numeric strings are accepted; missing, empty or non-numeric stays invalid. */
+export const generationOf = (value) => {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Tokens in a user message: @handle only. There is no broadcast address. */
+export function resolveMentions(text, members) {
+  const raw = String(text || '');
+  const handles = new Map(members.map((m) => [String(m.handle || m.profile).toLowerCase(), m.profile]));
+  const out = [];
+  const seen = new Set();
+  for (const match of raw.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
+    // A handle glued to sentence punctuation (`@mieu:` / `@mieu.`) must still resolve:
+    // trim trailing separators that are not part of a profile name.
+    const h = match[1].toLowerCase().replace(/[.:]+$/, '');
+    const profile = handles.get(h);
+    if (profile && !seen.has(profile)) { seen.add(profile); out.push(profile); }
+  }
+  return out;
+}
+
+/** Peers cited by a member reply, excluding the speaker and already-heard members. */
+export function citedPeers(text, members, heard, speaker) {
+  return resolveMentions(text, members).filter((p) => p !== speaker && !heard.has(p));
+}
+
+export function budgetFor(rosterSize) {
+  return Math.max(MAX_MESSAGES_FLOOR, rosterSize * MAX_ROUNDS);
+}
+
+export const MAX_PROMPT_CHARS = 12000;
+export const MAX_RECENT_MESSAGE_CHARS = 1500;
+
+export function buildMemberPrompt({ roomName, member, members, recent, roundIndex }) {
+  const handles = members.map((m) => `@${m.handle || m.profile}`).join(', ');
+  const lines = [
+    `[Discussion: "${roomName}"] You are @${member.handle || member.profile}, one participant with ${handles} and the user.`,
+    '',
+    `Round ${roundIndex + 1}. New messages since your last turn (oldest first):`,
+  ];
+  for (const msg of recent) {
+    const text = String(msg.text || '').slice(0, MAX_RECENT_MESSAGE_CHARS);
+    lines.push(`  ${msg.speaker}: ${text}`);
+  }
+  lines.push(
+    '',
+    'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, mention them by @handle. Do not repeat points already made.',
+  );
+  const body = lines.join('\n');
+  return body.length > MAX_PROMPT_CHARS
+    ? `${body.slice(0, MAX_PROMPT_CHARS)}\n… [prompt truncated]`
+    : body;
+}

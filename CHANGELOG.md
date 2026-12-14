@@ -4,6 +4,19 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.94.0] - 2026-12-13
+
+### Changed
+
+- Split `stage/plugin-room.mjs` into `stage/room-protocol.mjs` (constants, runtime
+  field projections, mentions, budgets, and prompt assembly),
+  `stage/room-event-store.mjs` (sequence, cursor, bounded event log, subscribers),
+  `stage/discussion-scheduler.mjs` (round loop and bounded/stop settlement), and
+  `stage/turn-runner.mjs` (per-profile turn serialization, admission binding,
+  stream frames, final text, and fallback receipts). `PluginRoom` delegates to
+  these modules and keeps its public methods. Definitions moved verbatim; no
+  behavior change.
+
 ## [0.93.0] - 2026-12-13
 
 ### Changed
