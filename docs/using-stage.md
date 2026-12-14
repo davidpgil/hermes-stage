@@ -35,8 +35,9 @@ are display lenses over the same transcript, not separate private chats.
 - The composer wraps a large draft instead of clipping it. It grows to at most
   eight rows and windows around the cursor, so the character being edited is
   always visible; the transcript viewport gives up the rows instead of the
-  composer overflowing. The composer, data row, and panel bar reflow with the
-  terminal width.
+  composer overflowing. The composer, data row, and panel bar fill the body
+  width. The transcript and dialogue bubbles grow with the terminal width, and a
+  resize clears and redraws the full frame at the new width.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.

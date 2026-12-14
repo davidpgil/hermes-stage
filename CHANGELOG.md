@@ -8,6 +8,12 @@ All notable changes to Hermes Stage are documented here. The format follows
 
 ### Fixed
 
+- The transcript and dialogue bubbles grow with the terminal width. The
+  90-column bubble cap and the remaining 120/100 caps on the approval card,
+  banner help, and feature panels were removed. `useWindowSize` recomputes the
+  layout and the resize handler clears and rerenders the full frame; a live
+  resize from 80 to 120 columns redrew the transcript, composer, and data row at
+  the new width.
 - The Stage body no longer subtracts the right rail from its width twice.
   `bodyWidth` now fills the area between the profile rail and the terminal edge,
   and the transcript is that body minus the right rail. The composer, data row,

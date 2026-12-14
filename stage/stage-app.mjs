@@ -80,13 +80,15 @@ export function stageWidths(columns, view = 'stage') {
     reserveTimeline = false;
     showTimeline = false;
   }
+  const transcriptWidth = Math.max(20, bodyWidth - rightRailWidth);
   return {
     sidebarWidth,
     rightRailWidth,
     bodyWidth,
     reserveTimeline,
     showTimeline,
-    transcriptWidth: Math.max(20, bodyWidth - rightRailWidth),
+    transcriptWidth,
+    bubbleWidth: Math.max(20, transcriptWidth - 6),
   };
 }
 
@@ -96,6 +98,7 @@ function Stage() {
   const [view, setView] = React.useState('stage');
   const {
     sidebarWidth, rightRailWidth, bodyWidth, reserveTimeline, showTimeline,
+    transcriptWidth, bubbleWidth,
   } = stageWidths(columns, view);
   const viewRef = React.useRef('stage');
   const lastLensRef = React.useRef('');
@@ -958,8 +961,6 @@ function Stage() {
     insertText(value);
   });
 
-  const transcriptWidth = Math.max(20, bodyWidth - rightRailWidth);
-  const bubbleWidth = Math.max(20, Math.min(90, transcriptWidth - 6));
   const all = room.bubbles;
   const lens = lensBubbles(all, view);
   const lastResponse = view === 'stage'

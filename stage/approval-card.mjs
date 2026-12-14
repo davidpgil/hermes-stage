@@ -98,7 +98,7 @@ const APPROVAL_LABELS = {
 export const APPROVAL_CARD_CHROME_ROWS = 4;
 
 export function approvalCommandLines(approval, columns, maxLines = 6) {
-  const innerWidth = Math.max(20, Math.min(columns - 8, 100));
+  const innerWidth = Math.max(20, columns - 8);
   const command = String(approval.command || approval.description || '');
   const wrapped = wrapDisplayLine(command, innerWidth);
   const limit = Math.max(0, Math.floor(maxLines));
@@ -144,7 +144,7 @@ export function approvalLayout({ rows, approvalRows, fixedChromeRows, menuRows =
 }
 
 export function ApprovalCard({ approval, selected, t, columns, maxCommandRows = 6, registerClickArea, onChoose }) {
-  const width = Math.max(20, Math.min(columns - 2, 120));
+  const width = Math.max(20, columns - 2);
   const choices = approval.choices && approval.choices.length ? approval.choices : ['once', 'deny'];
   const lines = approvalCommandLines(approval, columns, maxCommandRows);
   const sel = Math.max(0, Math.min(selected, choices.length - 1));

@@ -42,7 +42,7 @@ const STAGE_FEATURES = [
 ];
 
 export function StageHelp({ columns, t }) {
-  const width = Math.max(20, Math.min(columns - 2, 120));
+  const width = Math.max(20, columns - 2);
   const col = Math.max(14, Math.floor((width - 6) / 2));
   const gap = Math.max(0, width - (2 * col + 6));
   const title = 'HOW TO USE';
@@ -81,7 +81,7 @@ export function StageHelp({ columns, t }) {
 }
 
 export function StageFeatures({ columns, t }) {
-  const width = Math.max(20, Math.min(columns - 2, 120));
+  const width = Math.max(20, columns - 2);
   const title = 'FEATURES';
   const topDashes = Math.max(0, width - title.length - 5);
   const textWidth = Math.max(10, width - 6);
