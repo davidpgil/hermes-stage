@@ -14,9 +14,29 @@ All notable changes to Hermes Stage are documented here. The format follows
   rules, and panel bar therefore span the terminal instead of leaving a rail-wide
   strip unused. A regression test asserts the width sums across wide and narrow
   terminals.
+- `bubbleLineBudget()` now ignores the streaming display string for done bubbles,
+  matching the renderer, which passes `null`; it also reads a top-level diff from
+  the part's `text` field. The peer-DM machine rewrite is used for the height key
+  and calculation, so the virtual window matches the frame for done bubbles with
+  diffs and peer-DM summary rows.
+- The composer reserves one display cell for the cursor block, so a draft ending
+  on a full row no longer clips the character being edited.
+- The fixed-chrome budget no longer floors the menu at eight rows or the
+  transcript viewport at three. On a short terminal with a long draft, an open
+  menu is bounded or hidden so the bottom rule and status row stay inside the
+  frame.
+- Cron wake polls the just-woken profile explicitly instead of relying only on
+  the active-profile set, which may not yet reflect the wake.
+- `stage/ticket-broker.py` restarts its `tickets --serve` child once when the
+  gateway refuses a ticket, so a gateway restart no longer leaves a stale child
+  holding the lock and forcing the full CLI fallback for up to an hour.
 - `stage/ticket-broker.py` sets a five-second read timeout on every accepted
   connection, so one same-user client cannot hold the broker open by connecting
   and never sending a request line.
+- The broker socket and lock names are shortened to avoid the `AF_UNIX` path
+  limit on long profile homes. The security doc no longer claims the existing
+  state directory is always `0700`; it notes the broker creates it `0700` only
+  when absent, while the socket itself is `0600`.
 
 ## [0.96.0] - 2026-12-14
 

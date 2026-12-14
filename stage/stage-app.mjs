@@ -340,7 +340,7 @@ function Stage() {
   // (its two rules plus every visible wrapped row), bottom rule, and an optional
   // notice row. Menu rows are budgeted separately.
   const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + composerRows + 1 + (room.notice ? 1 : 0);
-  const menuBudget = Math.max(8, rows - fixedChromeRows - 3);
+  const menuBudget = Math.max(0, rows - 1 - fixedChromeRows - 3);
   const approval = viewApproval;
   const approvalChoices = approval && approval.choices && approval.choices.length
     ? approval.choices
@@ -358,7 +358,7 @@ function Stage() {
     if (target) room.respond(choice, target);
   }, [room, approval]);
 
-  const pickerVisible = Math.max(4, Math.min(12, menuBudget - approvalRows));
+  const pickerVisible = Math.max(0, Math.min(12, menuBudget - approvalRows));
   const pickerNameMax = Math.max(4, ...pickerRows.map((option) => option.name.length));
   const pickerHasScrollbar = true;
   const pickerMenuWidth = Math.min(bodyWidth, Math.max(24, pickerNameMax + 6 + 1));
@@ -421,7 +421,7 @@ function Stage() {
     return () => { cancelled = true; };
   }, [menuKind, skillsProfile, room.loadSkillCatalog, room.setNotice, room.skillsRevision]);
 
-  const slashVisible = Math.max(1, Math.min(12, menuBudget));
+  const slashVisible = Math.max(0, Math.min(12, menuBudget));
   const slashOffset = Math.max(0, Math.min(
     slashIndex - Math.floor(slashVisible / 2),
     Math.max(0, slashItems.length - slashVisible)
@@ -1051,7 +1051,7 @@ function Stage() {
   // Fixed chrome: one version row, one scroll-hint row, the status board,
   // three composer rows, and three bottom rows. Menu rows are budgeted separately.
   const pickerRowsVisible = pickerOpen ? pickerItems.length : 0;
-  const slashRowsVisible = slashOpen && slashItems.length ? slashWindow.length : 0;
+  const slashRowsVisible = slashOpen && slashItems.length && slashVisible > 0 ? slashWindow.length : 0;
   const menuRowsVisible = pickerRowsVisible + slashRowsVisible;
   // Center the approval card's visible box in the terminal; the transcript
   // viewport absorbs the freed rows and a spacer keeps the bottom chrome at the
@@ -1090,10 +1090,12 @@ function Stage() {
   const bannerHeight = bannerMetrics.height || 3;
 
   // Precompute bubble line heights once per bubble; a streaming bubble's cached
-  // height is invalidated by its changing display text.
+  // height is invalidated by its changing display text. The shown bubble is the
+  // one the renderer actually draws, including the peer-DM machine rewrite.
   const heights = orderedTranscript.map((b) => {
-    const display = b.done ? displayBubble(b, view).text : displayTextFor(b);
-    const partsKey = (Array.isArray(b.parts) ? b.parts : []).map((part) => [
+    const shown = b.done ? displayBubble(b, view) : b;
+    const display = b.done ? shown.text : displayTextFor(b);
+    const partsKey = (Array.isArray(shown.parts) ? shown.parts : []).map((part) => [
       part.kind,
       String(part.text || '').length,
       String(part.name || ''),
@@ -1102,10 +1104,10 @@ function Stage() {
       String(part.diff || '').length,
       String(part.summary || part.result_text || '').length,
     ].join(':')).join('|');
-    const cacheKey = `${b.id}\u001f${bubbleWidth}\u001f${transcriptWidth}\u001f${b.done ? 1 : 0}\u001f${partsKey}\u001f${String(display)}`;
+    const cacheKey = `${b.id}\u001f${view}\u001f${bubbleWidth}\u001f${transcriptWidth}\u001f${b.done ? 1 : 0}\u001f${shown.machine ? 1 : 0}\u001f${shown.tag || ''}\u001f${partsKey}\u001f${String(display)}`;
     const cached = heightCacheRef.current.get(cacheKey);
     if (cached != null) return cached;
-    const value = bubbleLineBudget(b, bubbleWidth, display, transcriptWidth);
+    const value = bubbleLineBudget(shown, bubbleWidth, display, transcriptWidth);
     if (heightCacheRef.current.size > 5000) heightCacheRef.current.clear();
     heightCacheRef.current.set(cacheKey, value);
     return value;
@@ -1232,7 +1234,7 @@ function Stage() {
     approvalBottomSpacer > 0
       ? h(Box, { key: 'approval-center-spacer', height: approvalBottomSpacer, flexShrink: 0 })
       : null,
-    slashOpen && slashItems.length ? h(Box, {
+    slashOpen && slashItems.length && slashVisible > 0 ? h(Box, {
       alignSelf: 'flex-start',
       backgroundColor: t.completionBg,
       flexDirection: 'row',
@@ -1267,7 +1269,7 @@ function Stage() {
       },
         ...scrollbarLines(slashOffset, slashItems.length, slashWindow.length).map((ch, i) =>
           h(Text, { key: i, color: ch === '┃' ? t.primary : t.muted }, ch))) : null) : null,
-    pickerOpen ? h(Box, {
+    pickerOpen && pickerVisible > 0 ? h(Box, {
       alignSelf: 'flex-start',
       backgroundColor: t.completionBg,
       flexDirection: 'row',

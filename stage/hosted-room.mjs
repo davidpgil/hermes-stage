@@ -605,7 +605,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         // profile feed immediately so the wake and its report are not separated
         // by a feed interval.
         markAwake(profile.name, { holdMs: DEFAULT_WATCH_HOLD_MS + DEFAULT_WATCH_LEAD_MS });
-        feedRef.current?.poll?.();
+        feedRef.current?.poll?.(profile.name);
       },
       onError: (err) => setNotice(`cron watch: ${err.message}`),
     });

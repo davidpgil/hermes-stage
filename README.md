@@ -91,9 +91,11 @@ command, and the private reply body is not mirrored into Stage.
 - Stock composer keymap: Ctrl+A/E, Ctrl+U/K, Ctrl+W, Alt+D, Alt+B/F, Ctrl+Z/Y,
   Ctrl+P/N, Home/End, Ctrl+Backspace/Delete, Ctrl+D, and Tab-to-accept.
 - The composer wraps a large draft across terminal rows and keeps the cursor row
-  visible (up to eight rows). The composer, data row, and panel bar reflow to the
-  current terminal width; the transcript's virtual-window heights use the same
-  wrap rule as the renderer, so scrolling cannot clip a bubble frame.
+  and its cursor cell visible (up to eight rows). The composer, data row, and panel
+  bar fill the body width; the body includes the right rail and the transcript is
+  the body minus that rail. The transcript's virtual-window heights use the same
+  wrap rule as the renderer, including done bubbles with diffs, so scrolling cannot
+  clip a bubble frame.
 - `@` context references: `@diff`, `@staged`, `@file:`, `@folder:`, `@git:`,
   `@url:`, and `@session:`.
 - Failures are surfaced as notices instead of silently swallowed.
@@ -255,8 +257,10 @@ The first launch also spawns `stage/ticket-broker.py`, a warm broker that keeps
 one `hermes gateway tickets --serve` process alive for the profile home. Later
 launches get a fresh ticket over the broker's owner-only Unix socket in
 milliseconds instead of paying the Hermes CLI plugin loader again. The broker
-exits after an hour without requests; tickets are credentials and are never
-logged or written to disk.
+restarts its `tickets --serve` child once when the gateway refuses a ticket, so a
+gateway restart does not leave a stale child holding the lock. It exits after an
+hour without requests; tickets are credentials and are never logged or written to
+disk.
 
 The launcher line before Stage paints (`hermes: completing source-update
 dependencies…`) belongs to Hermes' package system, not Stage. Editing plugin files

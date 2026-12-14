@@ -86,7 +86,7 @@ export function layoutComposer(value, cursor, width, promptSymbol = '❯', maxLi
   const lines = [];
   let chars = [];
   let used = 0;
-  let capacity = Math.max(1, contentWidth - promptWidth);
+  let capacity = Math.max(1, contentWidth - promptWidth - 1);
   let found = false;
   let cursorLine = 0;
   let cursorIndex = 0;
@@ -95,7 +95,9 @@ export function layoutComposer(value, cursor, width, promptSymbol = '❯', maxLi
     lines.push({ prefix: lines.length === 0 ? prompt : '', chars });
     chars = [];
     used = 0;
-    capacity = contentWidth;
+    // Reserve one cell for the cursor block even when the draft ends on a full
+    // row; otherwise the inverse cursor is clipped by the row width.
+    capacity = Math.max(1, contentWidth - 1);
   };
 
   let offset = 0;

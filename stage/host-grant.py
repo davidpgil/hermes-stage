@@ -112,7 +112,7 @@ def mint_ticket(binary: str, env: dict[str, str]) -> tuple[int, dict | None, dic
 
 
 def broker_socket(home: str) -> str:
-    return os.path.join(home, "state", "hermes-stage-ticket-broker.sock")
+    return os.path.join(home, "state", "hs-ticket.sock")
 
 
 def mint_for_host(home: str, binary: str, env: dict[str, str]) -> tuple[int, dict | None, dict | None, str, bool]:

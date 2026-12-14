@@ -249,11 +249,15 @@ export function startProfileFeed({
     onError?.(profile, err);
   };
 
-  const poll = () => {
+  const poll = (extraProfiles = null) => {
     if (stopped) return;
     const allowed = typeof activeProfiles === 'function' ? activeProfiles() : activeProfiles;
+    const extra = extraProfiles == null
+      ? null
+      : (typeof extraProfiles === 'string' ? new Set([extraProfiles]) : new Set(extraProfiles));
     const profiles = roster.filter(
-      (r) => r && r.profile && r.home && !r.isDefault && (!allowed || allowed.has(r.profile)),
+      (r) => r && r.profile && r.home && !r.isDefault
+        && (!allowed || allowed.has(r.profile) || (extra && extra.has(r.profile))),
     );
     for (const row of profiles) {
       const profile = row.profile;

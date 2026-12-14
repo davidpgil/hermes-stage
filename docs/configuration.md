@@ -15,7 +15,7 @@ Set `HERMES_STAGE_HERMES_BIN` if the `hermes` CLI is not on `PATH`.
 
 The first launch also starts `stage/ticket-broker.py`. It keeps one
 `hermes gateway tickets --serve` child and serves later launches a fresh ticket
-over an owner-only Unix socket (`$HERMES_HOME/state/hermes-stage-ticket-broker.sock`,
+over an owner-only Unix socket (`$HERMES_HOME/state/hs-ticket.sock`,
 mode `0600`). The broker exits after an hour without requests and never logs or
 writes a ticket. If it is absent or stale, `host-grant.py` falls back to the
 documented CLI mint.

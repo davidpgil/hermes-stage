@@ -31,8 +31,8 @@ import time
 from pathlib import Path
 
 IDLE_SECONDS = 3600
-SOCKET_NAME = "hermes-stage-ticket-broker.sock"
-LOCK_NAME = "hermes-stage-ticket-broker.lock"
+SOCKET_NAME = "hs-ticket.sock"
+LOCK_NAME = "hs-ticket.lock"
 
 CLI_ENV_KEEP = {
     "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR",
@@ -87,32 +87,47 @@ class TicketChild:
                 self.instance = str(endpoint.get("instance_id") or "")
                 return
 
-    def mint(self) -> dict:
-        if not self._alive():
-            self.start()
-        self.counter += 1
-        assert self.proc is not None and self.proc.stdin is not None and self.proc.stdout is not None
-        self.proc.stdin.write(json.dumps({"id": self.counter, "purpose": "interactive"}) + "\n")
-        self.proc.stdin.flush()
-        while True:
-            line = self.proc.stdout.readline()
-            if not line:
-                raise RuntimeError("gateway ticket child exited")
+    def mint(self, attempts: int = 2) -> dict:
+        """Mint one ticket, restarting a refused child once.
+
+        A gateway restart can leave the old ``tickets --serve`` child alive but
+        unable to mint. Restarting the child then re-learning the instance keeps
+        the broker warm instead of falling back to the full CLI permanently.
+        """
+        last_error = "gateway refused the ticket"
+        for attempt in range(attempts):
             try:
-                payload = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if payload.get("id") != self.counter:
-                continue
-            if payload.get("ok") and payload.get("ticket"):
-                return {
-                    "ok": True,
-                    "ticket": payload["ticket"],
-                    "expires_in": payload.get("expires_in", 0),
-                    "instance": self.instance,
-                }
-            error = payload.get("error") or {}
-            raise RuntimeError(str(error.get("message") or error.get("code") or "refused"))
+                if not self._alive():
+                    self.start()
+                self.counter += 1
+                assert self.proc is not None and self.proc.stdin is not None and self.proc.stdout is not None
+                self.proc.stdin.write(json.dumps({"id": self.counter, "purpose": "interactive"}) + "\n")
+                self.proc.stdin.flush()
+                while True:
+                    line = self.proc.stdout.readline()
+                    if not line:
+                        raise RuntimeError("gateway ticket child exited")
+                    try:
+                        payload = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if payload.get("id") != self.counter:
+                        continue
+                    if payload.get("ok") and payload.get("ticket"):
+                        return {
+                            "ok": True,
+                            "ticket": payload["ticket"],
+                            "expires_in": payload.get("expires_in", 0),
+                            "instance": self.instance,
+                        }
+                    error = payload.get("error") or {}
+                    last_error = str(error.get("message") or error.get("code") or "refused")
+                    break
+            except Exception as exc:  # restart after a dead or wedged child
+                last_error = str(exc)
+            if attempt < attempts - 1:
+                self.stop()
+        raise RuntimeError(last_error)
 
     def stop(self) -> None:
         if self.proc is not None:

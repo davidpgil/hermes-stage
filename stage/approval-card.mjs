@@ -133,7 +133,7 @@ export function approvalLayout({ rows, approvalRows, fixedChromeRows, menuRows =
   const centered = approvalRows > 0 && centeredCardStart >= 3 && spaceAfterCenteredCard >= 0;
   const viewportHeight = approvalRows
     ? (centered ? centeredViewport : Math.max(1, rows - (fixedChromeRows + approvalRows + menuRows + 1)))
-    : Math.max(3, rows - (fixedChromeRows + menuRows));
+    : Math.max(1, rows - 1 - fixedChromeRows - menuRows);
   return {
     centered,
     viewportHeight,

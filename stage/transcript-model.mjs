@@ -87,15 +87,18 @@ export function wrappedLineCount(value, width) {
 }
 
 export function bubbleLineBudget(b, bubbleWidth, displayText = null, bodyWidth = bubbleWidth) {
+  // Done bubbles are rendered with their stored parts, not a streaming display
+  // string. Do not apply the streaming diff-hiding rule to them.
+  const shownDisplay = b && b.done ? null : displayText;
   if (isAmbientMachine(b)) {
-    const text = displayText == null ? (b.text || '') : displayText;
+    const text = shownDisplay == null ? (b.text || '') : shownDisplay;
     const metaRow = (b.tag || formatBubbleStamp(b.at)) ? 1 : 0;
     return machineRowLines(text, Math.max(8, bodyWidth)).length + metaRow + 1;
   }
   const width = Math.max(8, bubbleWidth - 2);
   const parts = Array.isArray(b.parts) && b.parts.length
     ? b.parts
-    : [{ kind: 'text', text: displayText == null ? b.text : displayText }];
+    : [{ kind: 'text', text: shownDisplay == null ? b.text : shownDisplay }];
   const lastTextIndex = parts.reduce((idx, part, i) => (part.kind === 'text' ? i : idx), -1);
   const hasDiff = parts.some((part) => part.kind === 'diff');
   let lines = 0;
@@ -108,7 +111,7 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null, bodyWidth =
       return;
     }
     if (part.kind === 'diff') {
-      lines += diffBudget(part.diff);
+      lines += diffBudget(part.text);
       return;
     }
     if (part.kind === 'reasoning') {
@@ -118,8 +121,8 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null, bodyWidth =
       return;
     }
     // A displayed diff hides every text part except the last one.
-    if (displayText != null && hasDiff && i !== lastTextIndex) return;
-    const raw = displayText != null && i === lastTextIndex ? displayText : part.text;
+    if (shownDisplay != null && hasDiff && i !== lastTextIndex) return;
+    const raw = shownDisplay != null && i === lastTextIndex ? shownDisplay : part.text;
     const text = trimTrailingSpaces(raw);
     if (!text) {
       if (hasDiff) return;
