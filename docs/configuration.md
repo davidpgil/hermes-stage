@@ -13,6 +13,13 @@ grant. No `hosted_rooms.profiles` entries are required, and the helper imports n
 Hermes internals — so a Hermes release that moves core modules does not break it.
 Set `HERMES_STAGE_HERMES_BIN` if the `hermes` CLI is not on `PATH`.
 
+The first launch also starts `stage/ticket-broker.py`. It keeps one
+`hermes gateway tickets --serve` child and serves later launches a fresh ticket
+over an owner-only Unix socket (`$HERMES_HOME/state/hermes-stage-ticket-broker.sock`,
+mode `0600`). The broker exits after an hour without requests and never logs or
+writes a ticket. If it is absent or stale, `host-grant.py` falls back to the
+documented CLI mint.
+
 Every roster profile must be served by that gateway. On the normal multiplex
 gateway, the host-scoped ticket serves every served profile, and the plugin creates
 member sessions with `session.create {profile}`.

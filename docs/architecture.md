@@ -170,6 +170,19 @@ app-level text selection is not.
 - The gateway dial target (url, protocol, ticket prefix) is cached per profile home
   in `hermes-stage-grants.json`; the gateway `instance_id` validates it, so later
   launches and reconnects mint only the host-scoped ticket.
+- A warm ticket broker (`stage/ticket-broker.py`) holds one
+  `hermes gateway tickets --serve` child for the profile home. `host-grant.py`
+  prefers the broker's owner-only Unix socket and falls back to the documented
+  CLI. On a warm broker, a launch's ticket step is milliseconds rather than a
+  new CLI plugin-loader pass; the broker exits after an hour of idle time.
+- The transcript height budget uses the same `wrap-ansi` rule Ink applies
+  (`trim: false`, `hard: true`), counts ambient metadata rows, and accounts for
+  the reasoning prefix and padding. The virtual window and scrollbar therefore
+  match the rendered frame and do not clip the bottom bubble.
+- The composer is laid out by `layoutComposer`: it wraps the draft, includes the
+  prompt on the first row, and windows at most eight rows around the cursor. The
+  composer's visible row count is part of the fixed-chrome budget, so growing a
+  draft shrinks the transcript viewport instead of pushing chrome off-screen.
 - Member turns are driven sequentially and read via `session.resume`; the roster
   size is not capped by the gateway.
 

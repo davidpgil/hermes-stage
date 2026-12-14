@@ -1,6 +1,8 @@
 /** Composer editing helpers and the composer rendering block. */
 import React from 'react';
 import { Box, Text } from 'ink';
+import stringWidth from 'string-width';
+import { graphemes } from './text-utils.mjs';
 
 const h = React.createElement;
 
@@ -64,25 +66,118 @@ export function sanitizeComposerInput(input) {
     .replace(/\r/g, '\n');
 }
 
+export const COMPOSER_MAX_LINES = 8;
+
+/**
+ * Wrap the composer text into terminal rows and locate the cursor.
+ *
+ * The prompt symbol is part of the first row, so the first row has its width
+ * less the symbol. Hard newlines start a new row. The returned window always
+ * contains the cursor row, so a large draft never hides the character being
+ * typed. The result is pure data: callers render the rows without relying on
+ * Ink's implicit wrapping.
+ */
+export function layoutComposer(value, cursor, width, promptSymbol = '❯', maxLines = COMPOSER_MAX_LINES) {
+  const text = String(value == null ? '' : value);
+  const pos = Math.max(0, Math.min(Number(cursor) || 0, text.length));
+  const prompt = `${String(promptSymbol || '❯')} `;
+  const contentWidth = Math.max(6, Number(width) || 20);
+  const promptWidth = stringWidth(prompt);
+  const lines = [];
+  let chars = [];
+  let used = 0;
+  let capacity = Math.max(1, contentWidth - promptWidth);
+  let found = false;
+  let cursorLine = 0;
+  let cursorIndex = 0;
+
+  const commit = () => {
+    lines.push({ prefix: lines.length === 0 ? prompt : '', chars });
+    chars = [];
+    used = 0;
+    capacity = contentWidth;
+  };
+
+  let offset = 0;
+  for (const glyph of graphemes(text)) {
+    const glyphWidth = stringWidth(glyph);
+    if (glyph === '\n') {
+      if (!found && pos === offset) {
+        found = true;
+        cursorLine = lines.length;
+        cursorIndex = chars.length;
+      }
+      commit();
+      offset += glyph.length;
+      continue;
+    }
+    if (used > 0 && used + glyphWidth > capacity) commit();
+    if (!found && pos >= offset && pos < offset + glyph.length) {
+      found = true;
+      cursorLine = lines.length;
+      cursorIndex = chars.length;
+    }
+    chars.push(glyph);
+    used += glyphWidth;
+    offset += glyph.length;
+  }
+  if (!found) {
+    cursorLine = lines.length;
+    cursorIndex = chars.length;
+  }
+  commit();
+
+  const totalLines = lines.length;
+  const visible = Math.max(1, Math.min(Math.max(1, Number(maxLines) || 1), totalLines));
+  const start = Math.max(0, Math.min(totalLines - visible, cursorLine - visible + 1));
+  return {
+    lines: lines.slice(start, start + visible),
+    cursorLine: cursorLine - start,
+    cursorIndex,
+    start,
+    totalLines,
+  };
+}
+
 export function ComposerView({
-  composer, composerCursor, view, lastLine, composerHint, t, bodyWidth, composerRule,
+  composer, composerCursor, view, lastLine, composerHint, t, bodyWidth, composerRule, layout = null,
 }) {
+  const rows = [];
+  if (layout && layout.lines.length) {
+    layout.lines.forEach((line, i) => {
+      const active = i === layout.cursorLine;
+      const prefix = line.prefix || '';
+      if (!prefix && !line.chars.length && !active) {
+        rows.push(h(Text, { key: `composer-row-${i}`, wrap: 'truncate-end' }, ' '));
+        return;
+      }
+      if (!active) {
+        rows.push(h(Text, { key: `composer-row-${i}`, wrap: 'truncate-end' },
+          prefix ? h(Text, { color: t.label }, prefix) : null,
+          h(Text, { color: t.text }, line.chars.join('') || ' ')));
+        return;
+      }
+      const cursorIndex = Math.max(0, Math.min(Number(layout.cursorIndex) || 0, line.chars.length));
+      const before = line.chars.slice(0, cursorIndex).join('');
+      const cursorGlyph = line.chars[cursorIndex] || ' ';
+      const after = line.chars.slice(cursorIndex + 1).join('');
+      rows.push(h(Text, { key: `composer-row-${i}`, wrap: 'truncate-end' },
+        prefix ? h(Text, { color: t.label }, prefix) : null,
+        before ? h(Text, { color: t.text }, before) : null,
+        h(Text, { color: t.primary, inverse: true }, cursorGlyph),
+        after ? h(Text, { color: t.text }, after) : null));
+    });
+  } else {
+    rows.push(h(Text, { key: 'composer-hint', wrap: 'truncate-end' },
+      h(Text, { color: t.label }, `${t.promptSymbol} `),
+      h(Text, {
+        color: 'gray',
+        italic: view !== 'stage' && !!lastLine,
+        dimColor: view !== 'stage' && !!lastLine,
+      }, view === 'stage' ? composerHint : (lastLine || composerHint))));
+  }
   return h(Box, { flexDirection: 'column', flexShrink: 0, width: bodyWidth },
     h(Text, { color: t.border, dimColor: true }, composerRule),
-    composer
-      ? h(Text, { wrap: 'wrap' },
-        h(Text, { color: t.label }, `${t.promptSymbol} `),
-        h(Text, { color: t.text }, composer.slice(0, composerCursor)),
-        h(Text, { color: t.primary, inverse: true },
-          composer[composerCursor] === '\n' ? ' ' : (composer[composerCursor] || ' ')),
-        h(Text, { color: t.text },
-          composer.slice(composer[composerCursor] === '\n' ? composerCursor : composerCursor + 1)))
-      : h(Text, { wrap: 'truncate-end' },
-        h(Text, { color: t.label }, `${t.promptSymbol} `),
-        h(Text, {
-          color: 'gray',
-          italic: view !== 'stage' && !!lastLine,
-          dimColor: view !== 'stage' && !!lastLine,
-        }, view === 'stage' ? composerHint : (lastLine || composerHint))),
+    ...rows,
     h(Text, { color: t.border, dimColor: true }, composerRule));
 }

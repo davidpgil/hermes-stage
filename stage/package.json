@@ -1,6 +1,6 @@
 {
   "name": "hermes-stage",
-  "version": "0.95.0",
+  "version": "0.96.0",
   "private": true,
   "type": "module",
   "description": "Hermes Stage - multi-speaker Ink chat host over the canonical Hermes gateway",
@@ -12,7 +12,8 @@
   "dependencies": {
     "ink": "^8.0.0",
     "react": "^19.0.0",
-    "string-width": "^8.3.0"
+    "string-width": "^8.3.0",
+    "wrap-ansi": "^10.0.2"
   },
   "engines": {
     "node": ">=22.5"

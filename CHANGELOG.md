@@ -4,6 +4,40 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.96.0] - 2026-12-14
+
+### Added
+
+- `stage/ticket-broker.py`: a warm broker that keeps one
+  `hermes gateway tickets --serve` child for the profile home and serves later
+  launches a fresh host-scoped ticket over an owner-only Unix socket. The first
+  launch starts the broker in the background; once warm, the ticket step is
+  milliseconds instead of another full Hermes CLI plugin-loader pass. The broker
+  exits after an hour of idle time and never logs or stores tickets.
+- `layoutComposer()` and a wrapped composer renderer. A large draft is wrapped
+  into rows, the window follows the cursor, and the visible composer row count is
+  part of the fixed-chrome budget so it never pushes the status row or bottom
+  rule off-screen.
+
+### Changed
+
+- The composer, data row, and panel bar now use the full content width; the
+  previous 96-column and 100-column caps were removed. The layout reflows on a
+  terminal resize.
+- Cron wake holds a profile through the scheduler lead plus the hold window and
+  polls its feed immediately, so the report is not missed between wake and the
+  next feed interval. A cron report keeps the tab visible for two more minutes.
+- The transcript height cache now keys on the transcript width as well as the
+  bubble width.
+
+### Fixed
+
+- Dialogue bubbles no longer clip while scrolling. `bubbleLineBudget()` now uses
+  the same `wrap-ansi` rule Ink applies (`trim: false`, `hard: true`), counts the
+  ambient metadata row, accounts for the reasoning prefix and the inner padding,
+  and skips hidden text parts when a diff is displayed. The virtual window
+  height and the rendered frame height now match.
+
 ## [0.95.0] - 2026-12-14
 
 ### Added

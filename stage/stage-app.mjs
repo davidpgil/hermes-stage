@@ -10,7 +10,7 @@ import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, s
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { StagePanelBar, StatusDataRow } from './status-board.mjs';
-import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput } from './composer.mjs';
+import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, layoutComposer, COMPOSER_MAX_LINES } from './composer.mjs';
 import { MemoBubble } from './bubble.mjs';
 import { copyToClipboard } from './clipboard.mjs';
 import { isEnterKey, approvalAction, approvalCardRows, approvalLayout, ApprovalCard, APPROVAL_CARD_CHROME_ROWS } from './approval-card.mjs';
@@ -70,14 +70,14 @@ function Stage() {
   // content borders cannot be mistaken for a broken rail segment.
   let rightRailWidth = RIGHT_GAP + TIMELINE_WIDTH + RIGHT_GAP + SCROLLBAR_WIDTH;
   let contentWidth = Math.max(20, columns - 2 - sidebarWidth - 1 - rightRailWidth);
-  let bodyWidth = Math.min(96, contentWidth);
+  let bodyWidth = contentWidth;
   let reserveTimeline = true;
   let showTimeline = view === 'stage';
   if (bodyWidth < 60) {
     // A narrow terminal cannot hold the timeline; keep the same gap + scrollbar.
     rightRailWidth = RIGHT_GAP + SCROLLBAR_WIDTH;
     contentWidth = Math.max(20, columns - 2 - sidebarWidth - 1 - rightRailWidth);
-    bodyWidth = Math.min(96, contentWidth);
+    bodyWidth = contentWidth;
     reserveTimeline = false;
     showTimeline = false;
   }
@@ -312,9 +312,18 @@ function Stage() {
   const pickerOptions = room.roster;
   const pickerRows = [...pickerOptions, { name: 'Back', profile: '__back__', isBack: true }];
 
-  // Fixed chrome: version row, scroll-hint row, optional data row, three composer
-  // rows, bottom rule, and an optional notice row. Menu rows are budgeted separately.
-  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + 3 + 1 + (room.notice ? 1 : 0);
+  const t = room.theme || buildTheme({});
+  const composerMaxLines = Math.max(1, Math.min(COMPOSER_MAX_LINES, rows - 11));
+  const composerLayout = composer
+    ? layoutComposer(composer, composerCursor, bodyWidth, t.promptSymbol, composerMaxLines)
+    : null;
+  const composerVisibleLines = composerLayout ? composerLayout.lines.length : 1;
+  const composerRows = composerVisibleLines + 2;
+
+  // Fixed chrome: version row, scroll-hint row, optional data row, the composer
+  // (its two rules plus every visible wrapped row), bottom rule, and an optional
+  // notice row. Menu rows are budgeted separately.
+  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + composerRows + 1 + (room.notice ? 1 : 0);
   const menuBudget = Math.max(8, rows - fixedChromeRows - 3);
   const approval = viewApproval;
   const approvalChoices = approval && approval.choices && approval.choices.length
@@ -954,7 +963,6 @@ function Stage() {
     primary: !!r.isDefault,
     connected: !!r.connected,
   }));
-  const t = room.theme || buildTheme({});
   if (columns < 41 || rows < 10) {
     return h(Box, { flexDirection: 'column', paddingX: 1, paddingY: 1 },
       h(Text, { color: t.warn || '#ffcc00', bold: true }, 'Hermes Stage needs at least 41 columns and 10 rows.'),
@@ -1078,10 +1086,10 @@ function Stage() {
       String(part.diff || '').length,
       String(part.summary || part.result_text || '').length,
     ].join(':')).join('|');
-    const cacheKey = `${b.id}\u001f${bubbleWidth}\u001f${b.done ? 1 : 0}\u001f${partsKey}\u001f${String(display)}`;
+    const cacheKey = `${b.id}\u001f${bubbleWidth}\u001f${transcriptWidth}\u001f${b.done ? 1 : 0}\u001f${partsKey}\u001f${String(display)}`;
     const cached = heightCacheRef.current.get(cacheKey);
     if (cached != null) return cached;
-    const value = bubbleLineBudget(b, bubbleWidth, display);
+    const value = bubbleLineBudget(b, bubbleWidth, display, transcriptWidth);
     if (heightCacheRef.current.size > 5000) heightCacheRef.current.clear();
     heightCacheRef.current.set(cacheKey, value);
     return value;
@@ -1297,6 +1305,7 @@ function Stage() {
       t,
       bodyWidth,
       composerRule,
+      layout: composerLayout,
     }),
     statusBarBottom,
     bottomRule);

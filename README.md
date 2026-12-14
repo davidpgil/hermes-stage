@@ -90,6 +90,10 @@ command, and the private reply body is not mirrored into Stage.
 - `/statusbar [on|off|top|bottom]` toggles or moves the data row; `/quit` exits.
 - Stock composer keymap: Ctrl+A/E, Ctrl+U/K, Ctrl+W, Alt+D, Alt+B/F, Ctrl+Z/Y,
   Ctrl+P/N, Home/End, Ctrl+Backspace/Delete, Ctrl+D, and Tab-to-accept.
+- The composer wraps a large draft across terminal rows and keeps the cursor row
+  visible (up to eight rows). The composer, data row, and panel bar reflow to the
+  current terminal width; the transcript's virtual-window heights use the same
+  wrap rule as the renderer, so scrolling cannot clip a bubble frame.
 - `@` context references: `@diff`, `@staged`, `@file:`, `@folder:`, `@git:`,
   `@url:`, and `@session:`.
 - Failures are surfaced as notices instead of silently swallowed.
@@ -194,7 +198,9 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   Ink's default Ctrl+C exit is disabled so Stage owns this clear/interrupt/exit path.
 - **Composer editing:** Ctrl+A/E, Ctrl+U/K, Ctrl+W, Alt+D, Alt+B/F, Ctrl+Z/Y,
   Ctrl+P/N, Home/End, Ctrl+Backspace/Delete, Ctrl+D, and Tab to accept an open
-  completion row.
+  completion row. A draft longer than the terminal width wraps into rows; the
+  composer grows to at most eight rows and scrolls its window so the cursor
+  being edited stays visible.
 - **`@` references:** `@diff`, `@staged`, `@file:`, `@folder:`, `@git:`, `@url:`,
   and `@session:` are passed unchanged to the profile turn.
 
@@ -245,6 +251,13 @@ directory (`hermes-stage-grants.json`). Later launches and reconnects mint only 
 host-scoped ticket; a gateway restart (changed instance) falls back to the full
 attach path.
 
+The first launch also spawns `stage/ticket-broker.py`, a warm broker that keeps
+one `hermes gateway tickets --serve` process alive for the profile home. Later
+launches get a fresh ticket over the broker's owner-only Unix socket in
+milliseconds instead of paying the Hermes CLI plugin loader again. The broker
+exits after an hour without requests; tickets are credentials and are never
+logged or written to disk.
+
 The launcher line before Stage paints (`hermes: completing source-update
 dependencies…`) belongs to Hermes' package system, not Stage. Editing plugin files
 changes PM's plugin input stamp, so the first launch after a plugin update can run
@@ -280,7 +293,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.95.0**
+Current release: **0.96.0**
 
 ## License
 

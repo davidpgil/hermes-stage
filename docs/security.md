@@ -14,6 +14,11 @@ display metadata to Stage. Stage never receives a profile credential.
   `hermes gateway attach` / `hermes gateway tickets` CLI — and a local Node process.
   The plugin imports only public plugin APIs (`hermes_constants.get_hermes_home`
   and `agent.secret_scope`); it uses no private Hermes internals.
+- After the first launch, `host-grant.py` starts `stage/ticket-broker.py`, which
+  holds one `hermes gateway tickets --serve` child for the profile home and serves
+  later launches over a Unix socket in `$HERMES_HOME/state` (`0600`, directory
+  `0700`). Tickets cross that socket only, are never logged or written to disk,
+  and the broker exits after an hour without requests.
 - Opens loopback WebSocket connections to local Hermes gateways.
 - Runs `stage/profile-capacity.py` once per profile home for the display-only capacity
   label. That helper reads only the profile's top-level `model:` block, binds the
@@ -32,8 +37,8 @@ display metadata to Stage. Stage never receives a profile credential.
   probe, and never returns it.
 - Writes the room transcript to `$HERMES_HOME/state/hermes-stage-room.json`, or to the
   path set by `HERMES_STAGE_ROOM_STATE`.
-- Uses only public npm dependencies (`ink`, `react`, `string-width`); no private Hermes
-  npm package is required.
+- Uses only public npm dependencies (`ink`, `react`, `string-width`, `wrap-ansi`);
+  no private Hermes npm package is required.
 - Contains no self-updating code.
 
 ## Trust boundaries

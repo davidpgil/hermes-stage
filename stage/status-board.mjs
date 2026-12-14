@@ -6,7 +6,7 @@ import { fitText } from './text-utils.mjs';
 import { activeToolLabel } from './tool-labels.mjs';
 
 export function StagePanelBar({ focusedName, total, view, t, columns, version }) {
-  const width = Math.max(10, Math.min(columns - 2, 100));
+  const width = Math.max(10, columns - 2);
   const lens = view && view !== 'stage' ? `${String(view).split(' · ')[0]} lens` : 'room';
   const head = `Hermes Stage v${version} · ${lens} · ${total} profiles · focus `;
   return React.createElement(Box, { width, marginBottom: 0 },

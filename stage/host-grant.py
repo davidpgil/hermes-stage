@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 
@@ -110,6 +111,59 @@ def mint_ticket(binary: str, env: dict[str, str]) -> tuple[int, dict | None, dic
     return code, last_json(out), first_hello(out), err
 
 
+def broker_socket(home: str) -> str:
+    return os.path.join(home, "state", "hermes-stage-ticket-broker.sock")
+
+
+def mint_for_host(home: str, binary: str, env: dict[str, str]) -> tuple[int, dict | None, dict | None, str, bool]:
+    """Prefer the warm broker; fall back to the documented CLI ticket call."""
+    reply = broker_request(home)
+    if reply:
+        return 0, reply, {"type": "hello", "endpoint": {"instance_id": reply.get("instance", "")}}, "", True
+    code, reply, hello, err = mint_ticket(binary, env)
+    return code, reply, hello, err, False
+
+
+def broker_request(home: str, timeout: float = 2.0) -> dict | None:
+    """Ask the warm broker for a host-scoped ticket; None when it is absent."""
+    client = None
+    try:
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.settimeout(timeout)
+        client.connect(broker_socket(home))
+        client.sendall(b'{"purpose":"interactive"}\n')
+        with client.makefile("r") as stream:
+            line = stream.readline()
+        reply = json.loads(line)
+        if reply.get("ok") and reply.get("ticket"):
+            return reply
+    except (OSError, ValueError):
+        return None
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except OSError:
+                pass
+    return None
+
+
+def spawn_broker(home: str, binary: str) -> None:
+    """Start the broker detached so the next launch skips the CLI loader."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ticket-broker.py")
+    try:
+        subprocess.Popen(
+            [sys.executable, script, "--home", home, "--binary", binary],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
+        )
+    except OSError:
+        pass
+
+
 CACHE_FLAGS = {"--url": "url", "--protocol": "protocol",
                "--prefix": "prefix", "--instance": "instance"}
 
@@ -145,7 +199,7 @@ def main() -> int:
     # gateway instance (restart, new port) refuses the cache and falls back.
     if cached["url"] and cached["protocol"] and cached["prefix"]:
         try:
-            code, reply, hello, _err = mint_ticket(binary, env)
+            code, reply, hello, _err, used_broker = mint_for_host(home, binary, env)
         except (OSError, subprocess.SubprocessError):
             return CACHE_STALE_RC
         if code != 0 or not reply or not reply.get("ok") or not reply.get("ticket"):
@@ -160,6 +214,8 @@ def main() -> int:
             "instance": instance,
             "protocols": [cached["protocol"], cached["prefix"] + reply["ticket"]],
         }))
+        if not used_broker:
+            spawn_broker(home, binary)
         return 0
 
     # 1. Ensure/start the owner and read the dial URL from the documented attach reply.
@@ -182,7 +238,7 @@ def main() -> int:
 
     # 2. Mint the host-scoped interactive ticket for the profile's owner.
     try:
-        code, reply, hello, err = mint_ticket(binary, env)
+        code, reply, hello, err, used_broker = mint_for_host(home, binary, env)
     except (OSError, subprocess.SubprocessError) as exc:
         return fail(f"tickets failed ({type(exc).__name__})")
     if code != 0 or not reply or not reply.get("ok") or not reply.get("ticket"):
@@ -202,6 +258,8 @@ def main() -> int:
         "instance": endpoint_instance(hello),
         "protocols": [protocol, prefix + reply["ticket"]],
     }))
+    if not used_broker:
+        spawn_broker(home, binary)
     return 0
 
 

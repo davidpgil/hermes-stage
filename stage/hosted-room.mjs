@@ -6,7 +6,7 @@
 import React from 'react';
 import { normalizeEndpoint, makeGate, roomMode } from './capacity.mjs';
 import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
-import { CronWatcher, DEFAULT_WATCH_HOLD_MS } from './cron-watch.mjs';
+import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS } from './cron-watch.mjs';
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
@@ -15,6 +15,11 @@ import { probeProfileCapacity } from './profile-capacity.mjs';
 import { connectRaw } from './gateway-client.mjs';
 import { loadRoomState, saveRoomState, skinAgentName, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
+
+// A cron report keeps its profile visible briefly after the report lands; the
+// wake hold alone expires relative to the scheduler lead, not the report.
+const CRON_REPORT_HOLD_MS = 120000;
+
 
 
 
@@ -578,7 +583,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         if (cronSeenRef.current.has(key)) return false;
         cronSeenRef.current.add(key);
         const row = rosterRef.current.find((r) => r.name === bubble.speaker);
-        if (row) markAwake(row.profile);
+        if (row) markAwake(row.profile, { holdMs: CRON_REPORT_HOLD_MS });
         return true;
       },
     });
@@ -596,7 +601,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     const watcher = new CronWatcher({
       profiles,
       onWake: async (profile) => {
-        markAwake(profile.name, { holdMs: DEFAULT_WATCH_HOLD_MS });
+        // Hold through the scheduler lead plus the job window, then poll the
+        // profile feed immediately so the wake and its report are not separated
+        // by a feed interval.
+        markAwake(profile.name, { holdMs: DEFAULT_WATCH_HOLD_MS + DEFAULT_WATCH_LEAD_MS });
+        feedRef.current?.poll?.();
       },
       onError: (err) => setNotice(`cron watch: ${err.message}`),
     });

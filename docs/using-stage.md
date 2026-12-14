@@ -28,6 +28,15 @@ are display lenses over the same transcript, not separate private chats.
 - Clicking a rail button activates that profile. The rail scrolls in whole
   buttons with `▲` / `▼` markers when the roster is taller than the frame; STAGE
   stays fixed at the top.
+- A mention and a due cron job both wake a sleeping profile. A cron wake holds
+  the profile through the scheduler lead plus the job window (two minutes plus
+  the hold), polls that profile's feed immediately, and keeps the tab for two
+  minutes after a cron report lands before it sleeps again.
+- The composer wraps a large draft instead of clipping it. It grows to at most
+  eight rows and windows around the cursor, so the character being edited is
+  always visible; the transcript viewport gives up the rows instead of the
+  composer overflowing. The composer, data row, and panel bar reflow with the
+  terminal width.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.

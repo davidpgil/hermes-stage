@@ -5,7 +5,8 @@
  * scrollbar geometry, and ordering. It has no React and no gateway state.
  */
 import stringWidth from 'string-width';
-import { wrapDisplayLine } from './text-utils.mjs';
+import wrapAnsi from 'wrap-ansi';
+import { wrapDisplayLine, trimTrailingSpaces } from './text-utils.mjs';
 import { hasToolPartInArray, hasDiffPartInArray } from './turn-parts.mjs';
 
 export function isAmbientMachine(b) {
@@ -67,16 +68,36 @@ function diffBudget(value) {
   return 1 + Math.min(MAX_DIFF_LINES, total) + (total > MAX_DIFF_LINES ? 1 : 0);
 }
 
-export function bubbleLineBudget(b, bubbleWidth, displayText = null) {
+/**
+ * Rows a text block occupies under the same wrap rule Ink uses (`wrap-ansi`
+ * with word wrapping and hard word breaks). Counting characters and taking
+ * ceil() undercounts word-wrapped rows, which made the virtual window shorter
+ * than the rendered transcript and clipped bubbles at the viewport edge.
+ */
+export function wrappedLineCount(value, width) {
+  const text = String(value == null ? '' : value).replace(/\r\n?/g, '\n');
+  const w = Math.max(1, Math.floor(Number(width) || 1));
+  let count = 0;
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/[ \t]+$/, '');
+    if (!line) { count += 1; continue; }
+    count += wrapAnsi(line, w, { trim: false, hard: true }).split('\n').length;
+  }
+  return Math.max(1, count);
+}
+
+export function bubbleLineBudget(b, bubbleWidth, displayText = null, bodyWidth = bubbleWidth) {
   if (isAmbientMachine(b)) {
     const text = displayText == null ? (b.text || '') : displayText;
-    return machineRowLines(text, Math.max(8, bubbleWidth)).length + 1;
+    const metaRow = (b.tag || formatBubbleStamp(b.at)) ? 1 : 0;
+    return machineRowLines(text, Math.max(8, bodyWidth)).length + metaRow + 1;
   }
-  const width = Math.max(8, bubbleWidth - 4);
+  const width = Math.max(8, bubbleWidth - 2);
   const parts = Array.isArray(b.parts) && b.parts.length
     ? b.parts
     : [{ kind: 'text', text: displayText == null ? b.text : displayText }];
   const lastTextIndex = parts.reduce((idx, part, i) => (part.kind === 'text' ? i : idx), -1);
+  const hasDiff = parts.some((part) => part.kind === 'diff');
   let lines = 0;
   parts.forEach((part, i) => {
     if (part.kind === 'tool') {
@@ -90,14 +111,22 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null) {
       lines += diffBudget(part.diff);
       return;
     }
-    const raw = displayText != null && i === lastTextIndex ? displayText : part.text;
-    const text = String(raw == null ? '' : raw);
-    if (!text) { lines += 1; return; }
-    for (const row of text.split('\n')) {
-      const clean = row.replace(/[ \t]+$/, '');
-      if (!clean) { lines += 1; continue; }
-      lines += Math.max(1, Math.ceil(stringWidth(clean) / width));
+    if (part.kind === 'reasoning') {
+      const reasoning = trimTrailingSpaces(part.text);
+      if (!reasoning) return;
+      lines += wrappedLineCount(`💭 ${reasoning}`, width);
+      return;
     }
+    // A displayed diff hides every text part except the last one.
+    if (displayText != null && hasDiff && i !== lastTextIndex) return;
+    const raw = displayText != null && i === lastTextIndex ? displayText : part.text;
+    const text = trimTrailingSpaces(raw);
+    if (!text) {
+      if (hasDiff) return;
+      lines += 1;
+      return;
+    }
+    lines += wrappedLineCount(text, width);
   });
   return Math.max(1, lines) + 3 + (b.tag ? 1 : 0) + 1;
 }
