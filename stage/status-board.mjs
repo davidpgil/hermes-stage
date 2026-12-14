@@ -6,7 +6,7 @@ import { fitText } from './text-utils.mjs';
 import { activeToolLabel } from './tool-labels.mjs';
 
 export function StagePanelBar({ focusedName, total, view, t, columns, version }) {
-  const width = Math.max(20, Math.min(columns - 2, 100));
+  const width = Math.max(10, Math.min(columns - 2, 100));
   const lens = view && view !== 'stage' ? `${String(view).split(' · ')[0]} lens` : 'room';
   const head = `Hermes Stage v${version} · ${lens} · ${total} profiles · focus `;
   return React.createElement(Box, { width, marginBottom: 0 },
@@ -144,8 +144,12 @@ export function StatusDataRow({
   const addTail = (key, text, color, dim = false) => tail.push({ key, prefix: ' │ ', text, color, dim });
   if (bar) addTail('bar', `[${bar}] ${pctText}`, barColor);
   const busy = status !== 'ready' && status !== 'not-ready' && status !== 'offline' && status !== 'error';
-  const elapsedSince = busy && live && live.startedAt ? Date.now() - live.startedAt
-    : (runtime && runtime.started_at ? Date.now() - Number(runtime.started_at) * 1000 : 0);
+  let elapsedSince = 0;
+  if (busy) {
+    elapsedSince = live && live.startedAt
+      ? Date.now() - live.startedAt
+      : (runtime && runtime.started_at ? Date.now() - Number(runtime.started_at) * 1000 : 0);
+  }
   if (elapsedSince > 0) addTail('duration', `◷ ${formatElapsed(elapsedSince)}`, t.muted);
   if (typeof u.compressions === 'number' && u.compressions > 0) {
     addTail('compressions', `cmp ${u.compressions}`, u.compressions >= 10 ? t.error : u.compressions >= 5 ? t.warn : t.muted);
@@ -179,8 +183,11 @@ export function StatusDataRow({
   const rightLabel = title
     ? fitText(title, 24)
     : [shortPath(runtime && runtime.cwd), runtime && runtime.branch ? `⎇ ${runtime.branch}` : ''].filter(Boolean).join(' ');
-  const rightWidth = rightLabel ? Math.max(6, Math.min(30, stringWidth(rightLabel) + 2)) : 0;
-  const leftWidth = Math.max(20, columns - (rightWidth ? rightWidth + 3 : 0));
+  const rightWidth = rightLabel
+    ? Math.max(0, Math.min(30, Math.max(0, columns - 20), stringWidth(rightLabel) + 2))
+    : 0;
+  const showRight = Boolean(rightLabel && rightWidth > 0);
+  const leftWidth = Math.max(10, columns - (showRight ? rightWidth + 3 : 0));
 
   const essentialsWidth = chunks.reduce((sum, c) => sum + stringWidth(c.prefix) + stringWidth(c.text), 0);
   let budget = leftWidth - essentialsWidth;
@@ -204,7 +211,7 @@ export function StatusDataRow({
 
   return React.createElement(Box, { height: 1, width: columns, flexShrink: 0, flexDirection: 'row' },
     left,
-    rightLabel ? React.createElement(Text, { key: 'status-sep', color: t.border }, ' ─ ') : null,
-    rightLabel ? React.createElement(Box, { width: rightWidth, flexShrink: 0 },
+    showRight ? React.createElement(Text, { key: 'status-sep', color: t.border }, ' ─ ') : null,
+    showRight ? React.createElement(Box, { width: rightWidth, flexShrink: 0 },
       React.createElement(Text, { color: title ? t.accent : t.label, bold: !!title, wrap: 'truncate-end' }, rightLabel)) : null);
 }

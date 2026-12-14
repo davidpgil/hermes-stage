@@ -14,7 +14,7 @@
  * Views: the all-caps STAGE tab is the full room; every profile tab, including the default profile, is a lens over the same log.
  * React.createElement only - no JSX build step.
  */
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -40,9 +40,9 @@ import {
   isAmbientMachine, bubbleAlignment, centerLine, machineRowLines,
   bubbleLineBudget, tailWindow, virtualTranscriptWindow, bubbleOffset,
   timeBuckets, timelinePrefix, scrollbarLines, formatBubbleStamp,
-  sortBubblesByAt, transcriptOrder, hasToolPart, hasDiffPart,
+  sortBubblesByAt, transcriptOrder, hasToolPart, hasDiffPart, MAX_DIFF_LINES,
 } from './transcript-model.mjs';
-import { readableColor, fitText, fitTail, trimTrailingSpaces, wrapDisplayLine, compactPreview } from './text-utils.mjs';
+import { readableColor, fitText, fitTail, trimTrailingSpaces, wrapDisplayLine, compactPreview, stripAnsi, cleanInlineDiff } from './text-utils.mjs';
 import { useClickArea } from './click-area.mjs';
 import { ProfileSidebar, railMetrics, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, nextTabScroll, tabIndicator, connectingOrbGlyph, profileAvatarColor, RAIL_MEMBER_INSET, SIDEBAR_ROW_STRIDE, RAIL_STAGE_GAP_ROWS, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { StagePanelBar, StatusDataRow, shortModelLabel, effortLabel, statusModelLabel, statusActivity } from './status-board.mjs';
@@ -50,7 +50,7 @@ import { toolTrailLabel, formatToolCall, activeToolLabel } from './tool-labels.m
 import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, deleteWordForward, sanitizeComposerInput } from './composer.mjs';
 
 import { startProfileFeed } from './profile-feed.mjs';
-import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep } from './presence.mjs';
+import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacity } from './profile-capacity.mjs';
 
 const h = React.createElement;
@@ -64,9 +64,6 @@ const PROFILE_ORDER = ENV_PROFILES
 const PROFILE_FILTER = PROFILE_ORDER ? new Set(PROFILE_ORDER) : null;
 const PROFILE_RANK = PROFILE_ORDER ? new Map(PROFILE_ORDER.map((n, i) => [n, i])) : null;
 
-const MAX_DELTA_MESSAGES = 200;
-const MAX_DELTA_CHARS = 32000;
-const OVERSIZED_MESSAGE_CHARS = 8000;
 const MAX_STATE_MESSAGES = 400;
 const TOOL_CALL_COLOR = '#8A8F98';
 const MENTION_COLOR = '#4DA6FF';
@@ -95,7 +92,7 @@ const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
 const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
 const DIFF_ADDED_BG = '#14532d';
 const DIFF_REMOVED_BG = '#7f1d1d';
-const STAGE_VERSION = '0.90.0';
+const STAGE_VERSION = '0.91.0';
 
 const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -781,7 +778,7 @@ export function TimelineRail({
 }) {
   const [scroll, setScroll] = React.useState(0);
   const ref = React.useRef(null);
-  const markerBudget = 2;
+  const markerBudget = height >= 4 ? 2 : 0;
   const windowSize = Math.max(1, height - markerBudget);
   const scrollMode = buckets.length > windowSize;
   const maxScroll = Math.max(0, scrollMode ? buckets.length - 1 : 0);
@@ -812,8 +809,8 @@ export function TimelineRail({
     setScroll(Math.max(0, Math.min(maxScroll, anchor)));
   }, [scrollMode, actualWindow, activeBucket, buckets.length, scroll, maxScroll]);
 
-  const hasAbove = scrollMode && scroll > 0;
-  const hasBelow = scrollMode && scroll + actualWindow < buckets.length;
+  const hasAbove = markerBudget > 0 && scrollMode && scroll > 0;
+  const hasBelow = markerBudget > 0 && scrollMode && scroll + actualWindow < buckets.length;
   const windowItems = buckets.slice(scroll, scroll + actualWindow);
   const rows = [];
   let y = 0;
@@ -858,49 +855,6 @@ export function TimelineRail({
       wrap: 'truncate-end',
     }, `${timelinePrefix(bucket.level)}${bucket.label}`)),
     hasBelow ? marker('▼', buckets.length - scroll - actualWindow, 'timeline-below') : null);
-}
-
-function roomLine(entry) {
-  const name = entry.speaker === 'You' ? 'user' : entry.speaker;
-  return `${name}: ${entry.text}`;
-}
-
-export function boundedRoomDelta(log, from) {
-  const start = Math.max(0, from || 0);
-  let entries = log.slice(start).filter((b) => !b.private);
-  let omitted = 0;
-  if (entries.length > MAX_DELTA_MESSAGES) {
-    omitted += entries.length - MAX_DELTA_MESSAGES;
-    entries = entries.slice(-MAX_DELTA_MESSAGES);
-  }
-  const lines = entries.map((b) => {
-    let line = roomLine(b);
-    if (line.length > OVERSIZED_MESSAGE_CHARS) {
-      line = `${line.slice(0, OVERSIZED_MESSAGE_CHARS)} … [truncated]`;
-    }
-    return line;
-  });
-  let joined = lines.join('\n');
-  while (joined.length > MAX_DELTA_CHARS && lines.length > 1) {
-    lines.shift();
-    omitted += 1;
-    joined = lines.join('\n');
-  }
-  if (joined.length > MAX_DELTA_CHARS) {
-    joined = `${joined.slice(0, MAX_DELTA_CHARS)} … [truncated]`;
-  }
-  return { text: joined, omitted };
-}
-
-function stripAnsi(value) {
-  return String(value || '')
-    .replace(/\u001b\[[0-9;?]*[ -\/]*[@-~]/g, '')
-    .replace(/\u001b\][^\u0007]*(\u0007|\u001b\\)/g, '');
-}
-
-function cleanInlineDiff(raw) {
-  const text = stripAnsi(raw).trim();
-  return text.replace(/^\s*┊[^\n]*\n?/, '').trim();
 }
 
 const DIFF_FILE_RE = /^a\/(.+?) → b\/(.+)$/m;
@@ -983,9 +937,11 @@ export function upsertToolPart(bubble, tool) {
 }
 
 function renderDiffPart(diff, t, partIndex = 0, prefix = '', cwd = '') {
-  const lines = String(diff || '').split('\n');
-  return h(Box, { key: `diff-part-${partIndex}`, flexDirection: 'column', marginTop: 1 }, lines.map((line, i) => {
-    const clean = line.replace(/[ \t]+$/, '');
+  const allLines = String(diff || '').replace(/\r\n?/g, '\n').split('\n');
+  const lines = allLines.slice(0, MAX_DIFF_LINES);
+  const omitted = allLines.length - lines.length;
+  const rendered = lines.map((line, i) => {
+    const clean = stripAnsi(line).replace(/[ \t]+$/, '');
     const fileLabel = diffFileLabel(clean, cwd);
     if (fileLabel) {
       return h(Text, {
@@ -1005,14 +961,23 @@ function renderDiffPart(diff, t, partIndex = 0, prefix = '', cwd = '') {
       dimColor: !add && !del && !hunk && clean.startsWith(' '),
       wrap: 'truncate-end',
     }, prefix + (clean || ' '));
-  }));
+  });
+  if (omitted > 0) {
+    rendered.push(h(Text, {
+      key: `diff-${partIndex}-omitted`,
+      color: t.muted,
+      dimColor: true,
+      wrap: 'truncate-end',
+    }, prefix + `… ${omitted} more diff line${omitted === 1 ? '' : 's'}`));
+  }
+  return h(Box, { key: `diff-part-${partIndex}`, flexDirection: 'column', marginTop: 1 }, rendered);
 }
 
 function renderToolPart(part, t, partIndex = 0, ctx = {}) {
   const name = toolTrailLabel(part.name || 'tool');
   const cwd = ctx.cwd || '';
-  const context = compactPreview(part.context || part.args_text || '', 80);
-  const summary = compactPreview(part.summary || part.result_text || '', 180);
+  const context = compactPreview(stripAnsi(part.context || part.args_text || ''), 80);
+  const summary = compactPreview(stripAnsi(part.summary || part.result_text || ''), 180);
   const status = String(part.status || (part.duration_s != null ? 'done' : 'active'));
   const duration = typeof part.duration_s === 'number' ? ` ${part.duration_s.toFixed(1)}s` : '';
   const mark = status === 'waiting_approval' ? ' …' : status === 'timed_out' || status === 'error' ? ' ✗' : status === 'done' ? ' ✓' : ' …';
@@ -1053,18 +1018,24 @@ export function clipboardEscape(text) {
 export function copyToClipboard(text) {
   const value = String(text ?? '');
   if (!value) return false;
+  let sent = false;
   try {
     process.stdout.write(clipboardEscape(value));
+    sent = true;
   } catch {
     // stdout may be closed during shutdown; xclip below still covers a local terminal.
   }
   try {
-    const child = execFile('xclip', ['-selection', 'clipboard'], { timeout: 3000 }, () => {});
-    child.stdin?.end(value);
+    execFileSync('xclip', ['-selection', 'clipboard'], {
+      input: value,
+      timeout: 3000,
+      stdio: 'ignore',
+    });
+    sent = true;
   } catch {
     // No xclip/display: OSC 52 is the remaining path.
   }
-  return true;
+  return sent;
 }
 
 export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick, registerClickArea, onCopy, copyText, hitOffset = 0 }) {
@@ -1404,6 +1375,7 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
   const [runtimes, setRuntimes] = React.useState({});
   const [liveMetrics, setLiveMetrics] = React.useState({});
   const [unread, setUnread] = React.useState({});
+  const [queues, setQueues] = React.useState({});
   const [skillsRevision, setSkillsRevision] = React.useState(0);
   const [roster, setRoster] = React.useState([]);
   const [theme, setTheme] = React.useState(null);
@@ -1425,6 +1397,13 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
   const themeRef = React.useRef(null);
   const seenRef = React.useRef(new Set());
   const finalizedTurnsRef = React.useRef(new Set());
+  const pruneSet = (set, limit = 2000) => {
+    if (set.size <= limit) return;
+    for (const value of set) {
+      set.delete(value);
+      if (set.size <= limit) break;
+    }
+  };
   const bootAtRef = React.useRef(Date.now());
   const boundedRef = React.useRef(null);
   const approvalsRef = React.useRef([]);
@@ -1451,8 +1430,12 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
     setStatuses((prev) => {
       const next = { ...prev };
       for (const row of rows) {
-        if (!isAwake(presence, row.profile)) next[row.name] = 'not-ready';
-        else if (next[row.name] === 'not-ready') next[row.name] = 'ready';
+        const awake = isAwake(presence, row.profile);
+        if (!awake) {
+          next[row.name] = presenceStatus(false);
+        } else if (!next[row.name] || next[row.name] === 'not-ready') {
+          next[row.name] = presenceStatus(true);
+        }
       }
       return next;
     });
@@ -1532,12 +1515,14 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
 
   const applyEvents = React.useCallback((events) => {
     const ops = [];
+    const toolOps = [];
     const statusPatch = {};
     const thinkPatch = {};
     const appendBubble = (bubble) => ops.push({ kind: 'append', bubble });
     for (const ev of events) {
       if (!ev || !ev.event_id || seenRef.current.has(ev.event_id)) continue;
       seenRef.current.add(ev.event_id);
+      pruneSet(seenRef.current);
       const at = ev.created_at ? ev.created_at * 1000 : Date.now();
       const payload = ev.payload || {};
       if (ev.kind === 'message.user') {
@@ -1588,6 +1573,7 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
         if (payload.turn_id) {
           if (finalizedTurnsRef.current.has(payload.turn_id)) continue;
           finalizedTurnsRef.current.add(payload.turn_id);
+          pruneSet(finalizedTurnsRef.current);
           ops.push({ kind: 'finalize', turnId: payload.turn_id, member: m, at, payload: finalPayload });
         } else {
           appendBubble({
@@ -1603,6 +1589,7 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
         }
         statusPatch[m.name] = 'streaming…';
         thinkPatch[m.name] = true;
+        toolOps.push({ kind: 'clear', memberName: m.name });
         if (at > bootAtRef.current) {
           markAwake(m.profile);
           if (viewRef.current !== m.name && payload.passed !== true) {
@@ -1660,10 +1647,25 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
       if (ev.kind === 'turn.stream') {
         const m = memberFor(payload.member_id);
         if (!m || payload.turn_id == null || !payload.type) continue;
+        const streamPayload = payload.payload || payload;
         ops.push({
           kind: 'stream', turnId: payload.turn_id, member: m, at,
-          type: payload.type, payload: payload.payload || payload,
+          type: payload.type, payload: streamPayload,
         });
+        if (payload.type === 'tool.start') {
+          toolOps.push({
+            kind: 'start',
+            memberName: m.name,
+            tool: {
+              name: streamPayload.name || 'tool',
+              context: streamPayload.context || '',
+              startedAt: at,
+              started_at: at,
+            },
+          });
+        } else if (payload.type === 'tool.complete') {
+          toolOps.push({ kind: 'clear', memberName: m.name });
+        }
         statusPatch[m.name] = 'streaming…';
         thinkPatch[m.name] = true;
         if (at > bootAtRef.current) markAwake(m.profile);
@@ -1683,27 +1685,28 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
         if (m) {
           statusPatch[m.name] = payload.status === 'queued' ? 'queued…' : 'ready';
           thinkPatch[m.name] = false;
+          toolOps.push({ kind: 'clear', memberName: m.name });
         }
         continue;
       }
       if (ev.kind === 'turn.failed') {
         const m = memberFor(payload.member_id);
-        if (payload.turn_id) finalizedTurnsRef.current.add(payload.turn_id);
+        if (payload.turn_id) { finalizedTurnsRef.current.add(payload.turn_id); pruneSet(finalizedTurnsRef.current); }
         appendBubble(machineBubble(`⚠ ${m ? m.name : 'member'}: ${payload.error || 'turn failed'}`, ev.event_id, at));
-        if (m) { statusPatch[m.name] = 'error'; thinkPatch[m.name] = false; }
+        if (m) { statusPatch[m.name] = 'error'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
         continue;
       }
       if (ev.kind === 'turn.cancelled') {
         const m = memberFor(payload.member_id);
-        if (payload.turn_id) finalizedTurnsRef.current.add(payload.turn_id);
+        if (payload.turn_id) { finalizedTurnsRef.current.add(payload.turn_id); pruneSet(finalizedTurnsRef.current); }
         appendBubble(machineBubble(`⏹ ${m ? m.name : 'member'}: cancelled — ${payload.reason || 'stopped'}`, ev.event_id, at));
-        if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; }
+        if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
         continue;
       }
       if (ev.kind === 'turn.deferred') {
         const m = memberFor(payload.member_id);
         appendBubble(machineBubble(`⏸ ${m ? m.name : 'member'}: deferred — ${payload.reason || 'waiting'}`, ev.event_id, at));
-        if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; }
+        if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
         continue;
       }
       if (ev.kind === 'room.activity') {
@@ -1741,6 +1744,24 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
     if (Object.keys(thinkPatch).length) {
       setThinking((prev) => ({ ...prev, ...thinkPatch }));
     }
+    if (toolOps.length) {
+      setTools((prev) => {
+        const next = { ...prev };
+        for (const op of toolOps) {
+          if (op.kind === 'clear') {
+            delete next[op.memberName];
+            continue;
+          }
+          const current = next[op.memberName] && next[op.memberName].active
+            ? next[op.memberName].active
+            : {};
+          next[op.memberName] = {
+            active: { ...current, [op.tool.name]: op.tool },
+          };
+        }
+        return next;
+      });
+    }
   }, [memberFor, machineBubble, mentionsAny, setLog, viewRef, markAwake, normCron]);
 
   const applyState = React.useCallback((state) => {
@@ -1751,6 +1772,7 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
     const nextThinking = {};
     const nextTools = {};
     const nextMetrics = {};
+    const nextQueues = {};
     for (const row of activity) {
       const m = memberFor(row.member_id);
       if (!m) continue;
@@ -1758,6 +1780,7 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
       if (rowStatus === 'queued') {
         nextStatuses[m.name] = 'queued…';
         nextThinking[m.name] = false;
+        nextQueues[m.name] = (nextQueues[m.name] || 0) + 1;
       } else if (rowStatus === 'stopping') {
         nextStatuses[m.name] = 'stopping…';
         nextThinking[m.name] = false;
@@ -1776,6 +1799,7 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
     setStatuses(nextStatuses);
     setThinking(nextThinking);
     setTools(nextTools);
+    setQueues(nextQueues);
     setLiveMetrics(nextMetrics);
 
     if (state.runtime_by_profile && typeof state.runtime_by_profile === 'object') {
@@ -1895,7 +1919,11 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
     if (trimmed === '/continue') {
       if (!boundedRef.current) { setNotice('room is not paused'); return false; }
       try {
-        await client.continueDiscussion(boundedRef.current);
+        const result = await client.continueDiscussion(boundedRef.current);
+        if (!result || !result.resumed) {
+          setNotice('discussion is not paused');
+          return false;
+        }
         boundedRef.current = null;
         setNotice('continued');
         return true;
@@ -2045,14 +2073,62 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
       });
       if (cancelled) { try { raw.ws.close(); } catch {} return; }
       wsRef.current = raw.ws;
-      if (clientRef.current) clientRef.current.rpc = raw.rpc;
+      skinRef.current = raw.skin || skinRef.current || {};
+      const palette = buildTheme(skinRef.current);
+      themeRef.current = palette;
+      setTheme(palette);
+      if (clientRef.current) clientRef.current.resetForReconnect(raw.rpc);
+      let reconnectNotice = 'gateway reconnected';
+      try {
+        const profs = await raw.rpc('profiles.list', { include_sessions: false });
+        const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
+        if (rows.length) {
+          const currentNames = new Set(rosterRef.current.map((r) => r.profile));
+          const gatewayNames = new Set(rows.map((p) => p.name));
+          if ([...gatewayNames].some((name) => !currentNames.has(name))
+              || [...currentNames].some((name) => !gatewayNames.has(name))) {
+            reconnectNotice = 'profiles changed; restart Stage to apply the new roster';
+          }
+          profilesRef.current = rows;
+          const byProfile = new Map(rows.map((p) => [p.name, p]));
+          const nextRoster = rosterRef.current.map((row) => {
+            const profile = byProfile.get(row.profile);
+            if (!profile) return row;
+            return {
+              ...row,
+              name: displayName(profile, skinRef.current, defaultAgentRef.current),
+              model: profile.model || row.model,
+              home: profile.path || row.home,
+              icon: profile.is_default ? profileIcon(profile, skinRef.current) : row.icon,
+              isDefault: !!profile.is_default,
+            };
+          });
+          rosterRef.current = nextRoster;
+          setRoster(nextRoster);
+          const byRoster = new Map(nextRoster.map((row) => [row.profile, row]));
+          botsRef.current = botsRef.current.map((bot) => {
+            const row = byRoster.get(bot.profile);
+            if (!row) return bot;
+            return {
+              ...bot,
+              name: row.name,
+              icon: row.icon,
+              modelHint: row.model,
+              home: row.home,
+              primary: row.isDefault,
+            };
+          });
+        }
+      } catch (err) {
+        reconnectNotice = `profiles: ${err.message}`;
+      }
       reconnectAttempt = 0;
       setOnline(true);
-      setNotice('gateway reconnected');
+      setNotice(reconnectNotice);
     };
     const scheduleReconnect = () => {
       if (cancelled || reconnectTimer) return;
-      if (!attemptAllowed(reconnectAttempt)) {
+      if (!attemptAllowed(reconnectAttempt, RECONNECT_MAX)) {
         setNotice('gateway offline; restart Stage after the gateway is back');
         return;
       }
@@ -2269,7 +2345,6 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
           }
         })();
 
-        client.seq = Math.max(0, (room.next_seq || 1) - 300);
         const poll = async () => {
           if (cancelled || deadRef.current) return;
           try {
@@ -2338,7 +2413,7 @@ function useHostedRoom(viewRef, getActiveProfiles = null) {
     bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     bots: botsRef.current, tools, thinking, unread, clearUnread,
-    queues: {}, pending: {}, gates: gatesRef.current, capacity,
+    queues, gates: gatesRef.current, capacity,
     refreshFeed: () => { feedRef.current?.poll?.(); },
   };
 }
@@ -2416,7 +2491,6 @@ function Stage() {
   const [tabCursor, setTabCursor] = React.useState('stage');
   const tabCursorRef = React.useRef('stage');
   tabCursorRef.current = tabCursor;
-  const flashStageNotice = useTransientNotice(room.setNotice, 4000);
   const copyBubble = React.useCallback((text) => {
     const ok = copyToClipboard(text);
     room.setNotice(ok ? 'copied bubble' : 'copy failed');
@@ -2689,7 +2763,7 @@ function Stage() {
     return () => { cancelled = true; };
   }, [menuKind, skillsProfile, room.loadSkillCatalog, room.setNotice, room.skillsRevision]);
 
-  const slashVisible = 12;
+  const slashVisible = Math.max(1, Math.min(12, menuBudget));
   const slashOffset = Math.max(0, Math.min(
     slashIndex - Math.floor(slashVisible / 2),
     Math.max(0, slashItems.length - slashVisible)
@@ -2921,11 +2995,9 @@ function Stage() {
   }, [view, tabRoster, switchView]);
 
   const moveView = React.useCallback((dir) => {
-    const list = ['stage', ...tabRoster.map((r) => r.name)];
-    if (list.length <= 1) return false;
-    const idx = Math.max(0, list.indexOf(tabCursorRef.current));
-    const delta = dir === 'up' || dir === 'left' ? -1 : 1;
-    const next = list[(idx + delta + list.length) % list.length];
+    const profiles = tabRoster.map((r) => r.name);
+    if (!profiles.length) return false;
+    const next = nextTabCursor(profiles, tabCursorRef.current, dir);
     if (next === tabCursorRef.current) return false;
     // Arrow keys move only the rail cursor. The active lens and transcript stay
     // put until Enter (or a click) activates the cursor.
@@ -3250,6 +3322,11 @@ function Stage() {
     connected: !!r.connected,
   }));
   const t = room.theme || buildTheme({});
+  if (columns < 41 || rows < 10) {
+    return h(Box, { flexDirection: 'column', paddingX: 1, paddingY: 1 },
+      h(Text, { color: t.warn || '#ffcc00', bold: true }, 'Hermes Stage needs at least 41 columns and 10 rows.'),
+      h(Text, { color: t.muted }, `Current terminal: ${columns} columns by ${rows} rows. Resize to continue.`));
+  }
   if (!room.online) {
     // The default profile is the only profile the first paint waits for; show the banner instead of a blank page.
     return h(BootFrame, {
@@ -3280,9 +3357,7 @@ function Stage() {
   const statusCapacity = statusGate
     ? { max: statusGate.max, slots: statusGate.slots, mode: statusGate.max <= 1 ? 'serial' : 'parallel' }
     : null;
-  const statusQueued = statusBot
-    ? (room.queues[statusBot.name] || 0) + Math.max(0, (room.pending[statusBot.name] || 0) - 1)
-    : 0;
+  const statusQueued = statusBot ? (room.queues[statusBot.name] || 0) : 0;
   const statusRuntime = statusBot
     ? (statusBot.placeholder
       ? { model: statusBot.modelHint }
@@ -3361,7 +3436,16 @@ function Stage() {
   // height is invalidated by its changing display text.
   const heights = orderedTranscript.map((b) => {
     const display = b.done ? displayBubble(b, view).text : displayTextFor(b);
-    const cacheKey = `${b.id}\u001f${bubbleWidth}\u001f${b.done ? 1 : 0}\u001f${String(display)}`;
+    const partsKey = (Array.isArray(b.parts) ? b.parts : []).map((part) => [
+      part.kind,
+      String(part.text || '').length,
+      String(part.name || ''),
+      String(part.tool_id || part.id || ''),
+      String(part.status || ''),
+      String(part.diff || '').length,
+      String(part.summary || part.result_text || '').length,
+    ].join(':')).join('|');
+    const cacheKey = `${b.id}\u001f${bubbleWidth}\u001f${b.done ? 1 : 0}\u001f${partsKey}\u001f${String(display)}`;
     const cached = heightCacheRef.current.get(cacheKey);
     if (cached != null) return cached;
     const value = bubbleLineBudget(b, bubbleWidth, display);

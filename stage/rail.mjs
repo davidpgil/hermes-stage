@@ -219,7 +219,7 @@ export function ProfileSidebar({
       rows: clickRows,
       onScroll: (delta) => {
         manualScrollRef.current = true;
-        setScroll((current) => Math.max(0, Math.min(maxScroll, current + delta)));
+        setScroll((current) => nextTabScroll(current, delta, maxScroll + 1));
       },
     }),
     deps: [scroll, actualWindow, tabs.length, windowKeySignature],

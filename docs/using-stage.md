@@ -122,8 +122,8 @@ does not apply, and no sharding is used.
 ## Selecting text
 
 Terminal mouse tracking is always on so clicks reach Stage. Native terminal
-drag selection is not available in this mode. App-level text selection and copy
-are planned but not implemented.
+drag selection is not available in this mode. Per-bubble `⧉` copy is implemented;
+arbitrary app-level text selection is not.
 
 ## Mentions and alignment
 
@@ -152,7 +152,8 @@ its reply/round budget.
 Approvals are read from each member's `session.resume` snapshot: its `prompts`
 table carries the gateway's generation-bound approval, including `prompt_id` and
 `execution_generation`. A card answers with the canonical `approval.respond` key
-set — `session_id`, `execution_generation`, `prompt_id`, `choice` — because
+set — `session_id`, `execution_generation`, `prompt_id`, `choice` — plus the
+optional `profile` routing field, because
 `request_id` is not a canonical key and the gateway refuses it. The generation is
 coerced with `Number(...)`, so a numeric-string generation is accepted while a
 missing or non-numeric one is refused. A successful answer removes the card from

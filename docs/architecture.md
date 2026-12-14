@@ -71,7 +71,7 @@ not capped at six and no sharding is needed.
 - **Approvals** — each member poll reads `session.resume`, whose `prompts` table
   carries `prompt_id` and `execution_generation`; the card answers with the
   canonical `approval.respond` key set (`session_id`, `execution_generation`,
-  `prompt_id`, `choice`). The generation is coerced with `Number(...)`, so a
+  `prompt_id`, `choice`) plus the optional `profile` routing field. The generation is coerced with `Number(...)`, so a
   numeric string is accepted and a missing or non-numeric value is refused. The
   approval selection is ref-backed, and arrow sequences in the same input read
   are counted before Enter, so a chunked Down+Enter selects the highlighted
@@ -81,8 +81,8 @@ not capped at six and no sharding is needed.
   a successful answer the hosted hook removes the card optimistically and flashes
   a short notice; the next poll confirms the same state. `approval.pending` is
   not needed for the generation-bound wait.
-- **Stop / continue** — `/stop` calls `session.interrupt` for active sessions;
-  `/continue` clears a bounded pause.
+- **Stop / continue** — `/stop` cancels the discussion and interrupts active
+  sessions; `/continue` resumes a bounded discussion with a fresh budget.
 - **Screen-budgeted dialogs** — approval and profile-picker rows are deducted from
   the transcript viewport. The approval command wraps to the available card width;
   the picker scrolls. An approval card is centered vertically: its visible box
@@ -133,8 +133,8 @@ instead of being pinned below newer completed bubbles. Bubble headers carry the 
 
 Terminal mouse tracking is always on so rail buttons and approval choices are
 clickable. Native terminal drag selection
-is therefore not available. App-level text selection and copy are a future feature,
-not yet implemented; there is no runtime toggle.
+is therefore not available. Per-bubble `⧉` copy is implemented; arbitrary
+app-level text selection is not.
 
 ## Performance
 

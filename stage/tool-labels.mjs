@@ -26,13 +26,14 @@ export function formatToolLabels(labels) {
   return labels.length > 1 ? `${first} +${labels.length - 1}` : first;
 }
 
-export function activeToolLabel(toolState, now) {
+export function activeToolLabel(toolState, now = Date.now()) {
   if (!toolState) return '';
   const items = [];
   if (toolState.draftName) {
     items.push({ drafting: true, name: toolState.draftName });
   }
   for (const tool of Object.values(toolState.active || {})) items.push(tool);
+  if (toolState.name && !toolState.active) items.push(toolState);
   if (!items.length) return '';
 
   const first = items[0];
@@ -44,8 +45,9 @@ export function activeToolLabel(toolState, now) {
   } else {
     label = `● ${formatToolCall(first.name, first.context)}`;
   }
-  if (!first.drafting && first.startedAt) {
-    label += ` (${(Math.max(0, now - first.startedAt) / 1000).toFixed(1)}s)`;
+  const startedAt = Number(first.startedAt ?? first.started_at);
+  if (!first.drafting && Number.isFinite(startedAt)) {
+    label += ` (${(Math.max(0, now - startedAt) / 1000).toFixed(1)}s)`;
   }
   if (items.length > 1) label += ` +${items.length - 1}`;
   return label;

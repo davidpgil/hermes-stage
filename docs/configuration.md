@@ -51,8 +51,8 @@ of profiles.
 ## Terminal mouse mode
 
 Terminal mouse tracking is always on so rail buttons and approval choices are
-clickable. Native terminal drag selection is therefore not available. App-level
-text selection and copy are planned but not implemented.
+clickable. Native terminal drag selection is therefore not available. Per-bubble
+copy is implemented; arbitrary app-level text selection is not.
 
 ## Profile skins
 
@@ -112,11 +112,11 @@ stream; the driver reads each completed turn with `session.resume`.
 - **Mouse clicks** activate rail buttons and approval choices. The mouse wheel
   over the rail scrolls the profile window by one profile without moving the
   cursor; elsewhere it scrolls the transcript. Tracking is always on, so native
-  terminal drag selection is not available; app-level text selection and copy
-  are a future feature, not implemented.
+  terminal drag selection is not available; per-bubble copy is implemented, while
+  arbitrary app-level text selection is not.
 - `/statusbar [on|off|top|bottom]` toggles or moves the focused data row.
-- `/stop` — `session.interrupt` for active member sessions.
-- `/continue` — clears a bounded pause.
+- `/stop` — cancels the discussion and interrupts active member sessions.
+- `/continue` — resumes a bounded discussion with a fresh budget.
 - Approvals — read from `session.resume` prompts per member session (each card
   carries `prompt_id` and `execution_generation`), answered with canonical
   `approval.respond`; the card is shown only in that member's lens.

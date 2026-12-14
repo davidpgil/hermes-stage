@@ -5,6 +5,7 @@
  * scrollbar geometry, and ordering. It has no React and no gateway state.
  */
 import stringWidth from 'string-width';
+import { wrapDisplayLine } from './text-utils.mjs';
 import { hasToolPartInArray, hasDiffPartInArray } from './turn-parts.mjs';
 
 export function isAmbientMachine(b) {
@@ -37,6 +38,13 @@ export function machineRowLines(text, width) {
     }
     let current = '';
     for (const word of raw.trim().split(/ +/)) {
+      if (stringWidth(word) > frame) {
+        if (current) { lines.push(centerLine(current, frame)); current = ''; }
+        for (const piece of wrapDisplayLine(word, frame)) {
+          if (piece) lines.push(centerLine(piece, frame));
+        }
+        continue;
+      }
       const candidate = current ? `${current} ${word}` : word;
       if (!current || stringWidth(candidate) <= frame) current = candidate;
       else { lines.push(centerLine(current, frame)); current = word; }
@@ -44,6 +52,19 @@ export function machineRowLines(text, width) {
     if (current) lines.push(centerLine(current, frame));
   }
   return lines.length ? lines : [' '.repeat(frame)];
+}
+
+export const MAX_DIFF_LINES = 12;
+
+function diffLinesOf(value) {
+  const text = String(value == null ? '' : value).replace(/\r\n?/g, '\n');
+  return text ? text.split('\n').length : 0;
+}
+
+function diffBudget(value) {
+  const total = diffLinesOf(value);
+  if (!total) return 0;
+  return 1 + Math.min(MAX_DIFF_LINES, total) + (total > MAX_DIFF_LINES ? 1 : 0);
 }
 
 export function bubbleLineBudget(b, bubbleWidth, displayText = null) {
@@ -58,8 +79,17 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null) {
   const lastTextIndex = parts.reduce((idx, part, i) => (part.kind === 'text' ? i : idx), -1);
   let lines = 0;
   parts.forEach((part, i) => {
-    if (part.kind === 'tool') { lines += 4; return; }
-    if (part.kind === 'diff') { lines += 12; return; }
+    if (part.kind === 'tool') {
+      let toolLines = 1;
+      if (part.summary || part.result_text) toolLines += 1;
+      if (part.diff) toolLines += diffBudget(part.diff);
+      lines += toolLines;
+      return;
+    }
+    if (part.kind === 'diff') {
+      lines += diffBudget(part.diff);
+      return;
+    }
     const raw = displayText != null && i === lastTextIndex ? displayText : part.text;
     const text = String(raw == null ? '' : raw);
     if (!text) { lines += 1; return; }

@@ -86,7 +86,7 @@ command, and the private reply body is not mirrored into Stage.
   shows the current startup step and elapsed seconds.
 - Fast restarts: the gateway dial target is reused after the first successful
   attach, so later launches mint only the host-scoped ticket.
-- `/stop` interrupts active member sessions; `/continue` clears a bounded pause.
+- `/stop` cancels the discussion and interrupts active member sessions; `/continue` resumes a bounded discussion with a fresh budget.
 - `/statusbar [on|off|top|bottom]` toggles or moves the data row; `/quit` exits.
 - Stock composer keymap: Ctrl+A/E, Ctrl+U/K, Ctrl+W, Alt+D, Alt+B/F, Ctrl+Z/Y,
   Ctrl+P/N, Home/End, Ctrl+Backspace/Delete, Ctrl+D, and Tab-to-accept.
@@ -175,9 +175,9 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   profile-chat-only.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the data row. **`/quit`**
   exits.
-- **`/stop`** interrupts the room's active member sessions. In a profile lens it
+- **`/stop`** cancels the discussion and interrupts the room's active member sessions. In a profile lens it
   interrupts only that profile.
-- **`/continue`** clears a bounded pause.
+- **`/continue`** resumes a bounded discussion with a fresh budget.
 - **Ctrl+C** clears a non-empty draft; with an empty composer it interrupts the
   busy profile in the current lens, or exits when no profile turn is live. Sending
   text in a profile lens while that profile responds redirects its live turn.
@@ -270,7 +270,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.90.0**
+Current release: **0.91.0**
 
 ## License
 

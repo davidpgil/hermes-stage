@@ -15,10 +15,3 @@ export function resolveStatusRefreshMs(value, fallback = DEFAULT_STATUS_REFRESH_
   if (!Number.isFinite(n) || n <= 0) return fallback;
   return Math.min(MAX_STATUS_REFRESH_MS, Math.max(MIN_STATUS_REFRESH_MS, Math.floor(n)));
 }
-
-export function shouldRefreshRuntime(bot, status) {
-  if (!bot || bot.placeholder || bot.offline) return false;
-  if (!bot.sessionId || typeof bot.rpc !== 'function') return false;
-  if (status && !['ready', 'error', 'not-ready'].includes(status)) return false;
-  return true;
-}

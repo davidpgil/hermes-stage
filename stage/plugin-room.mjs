@@ -24,11 +24,13 @@ const TURN_TIMEOUT_MS = (() => {
 })();
 const POLL_MS = 1500;
 const TICK_MS = 200;
+const MAX_EVENTS = 2000;
 
 import {
   appendTextPart, appendReasoningPart, upsertToolPartInArray,
   hasToolPartInArray, finalBubbleText, ensureFinalText,
 } from './turn-parts.mjs';
+import { cleanInlineDiff, stripAnsi } from './text-utils.mjs';
 import { retryRpc } from './rpc-retry.mjs';
 
 const now = () => Date.now() / 1000;
@@ -105,6 +107,9 @@ export function budgetFor(rosterSize) {
   return Math.max(MAX_MESSAGES_FLOOR, rosterSize * MAX_ROUNDS);
 }
 
+export const MAX_PROMPT_CHARS = 12000;
+export const MAX_RECENT_MESSAGE_CHARS = 1500;
+
 export function buildMemberPrompt({ roomName, member, members, recent, roundIndex }) {
   const handles = members.map((m) => `@${m.handle || m.profile}`).join(', ');
   const lines = [
@@ -112,12 +117,18 @@ export function buildMemberPrompt({ roomName, member, members, recent, roundInde
     '',
     `Round ${roundIndex + 1}. New messages since your last turn (oldest first):`,
   ];
-  for (const msg of recent) lines.push(`  ${msg.speaker}: ${msg.text}`);
+  for (const msg of recent) {
+    const text = String(msg.text || '').slice(0, MAX_RECENT_MESSAGE_CHARS);
+    lines.push(`  ${msg.speaker}: ${text}`);
+  }
   lines.push(
     '',
     'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, mention them by @handle. Do not repeat points already made.',
   );
-  return lines.join('\n');
+  const body = lines.join('\n');
+  return body.length > MAX_PROMPT_CHARS
+    ? `${body.slice(0, MAX_PROMPT_CHARS)}\n… [prompt truncated]`
+    : body;
 }
 
 export class PluginRoom {
@@ -143,6 +154,8 @@ export class PluginRoom {
     this.pendingFrames = [];
     this.approvals = new Map();
     this.discussions = new Map();
+    this.discussionByEvent = new Map();
+    this.bounded = new Map();
     this.runtimes = new Map();
     this.stoppedThrough = 0;
     this.listeners = new Set();
@@ -154,6 +167,37 @@ export class PluginRoom {
   subscribe(listener) {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
+  }
+
+  /**
+   * Rebuild the room's gateway-facing state after a socket restart.
+   *
+   * Gateway session ids are not durable across a restart. Keeping the old ids
+   * makes ensureSession reuse a session that no longer exists, so the next
+   * member turn fails. The local transcript belongs to the UI and is not cleared
+   * here. The caller must reload the profile roster separately when the gateway's
+   * profile set may have changed.
+   */
+  resetForReconnect(rpc) {
+    this.rpc = rpc;
+    this.seq = 0;
+    this.cursor = 0;
+    this.events = [];
+    this.sessions.clear();
+    this.sessionMembers.clear();
+    this.reasoningSessions.clear();
+    this.active.clear();
+    this.byAdmission.clear();
+    this.pendingFrames = [];
+    this.approvals.clear();
+    this.discussions.clear();
+    this.discussionByEvent.clear();
+    this.bounded.clear();
+    this.runtimes.clear();
+    this.stoppedThrough = 0;
+    this.slashChains.clear();
+    this.turnChains.clear();
+    this._notify();
   }
 
   /** Wake subscribers without appending a log row (an out-of-band state change). */
@@ -214,6 +258,9 @@ export class PluginRoom {
       created_at: now(),
     };
     this.events.push(event);
+    if (this.events.length > MAX_EVENTS) {
+      this.events.splice(0, this.events.length - MAX_EVENTS);
+    }
     for (const listener of this.listeners) {
       try { listener(event); } catch { /* a listener must not break the room */ }
     }
@@ -338,7 +385,15 @@ export class PluginRoom {
   }
 
   async stop(cancelId) {
-    this.stoppedThrough = this.seq + 1;
+    this.stoppedThrough = this.seq;
+    for (const disc of new Set([
+      ...this.discussions.values(),
+      ...this.discussionByEvent.values(),
+      ...this.bounded.values(),
+    ])) {
+      disc.cancelled = true;
+    }
+    this.bounded.clear();
     const ev = this._append('room.stop_requested', { cancel_id: cancelId });
     for (const row of this.active.values()) {
       row.cancelled = true;
@@ -355,9 +410,34 @@ export class PluginRoom {
     return ev;
   }
 
-  async continueDiscussion() {
-    this._append('room.activity', { status: 'settled', reason_code: 'continued', discussion_event_id: '' });
-    return {};
+  async continueDiscussion(eventId) {
+    const disc = this.bounded.get(eventId)
+      || this.discussionByEvent.get(eventId)
+      || this.discussions.get(eventId);
+    if (!disc) throw new Error('discussion is not paused or does not exist');
+    if (disc.cancelled) throw new Error('discussion was stopped');
+    if (!disc.bounded) return {};
+    const resumeRound = disc.pausedRound || 0;
+    const resumeIndex = disc.pausedIndex || 0;
+    disc.bounded = false;
+    disc.cancelled = false;
+    disc.messages = 0;
+    disc.pausedRound = 0;
+    disc.pausedIndex = 0;
+    this.bounded.delete(eventId);
+    this._append('room.activity', {
+      status: 'continued',
+      reason_code: 'continued',
+      discussion_event_id: eventId,
+      thread_id: disc.threadId,
+    });
+    this.runDiscussion(disc, { startRound: resumeRound, startIndex: resumeIndex }).catch((err) => {
+      this._append('member.unavailable', {
+        error: `Discussion resume failed: ${err.message}`,
+        reason_code: 'discussion_resume_failed',
+      });
+    });
+    return { resumed: true, eventId, round: resumeRound, index: resumeIndex };
   }
 
   async approve(action, choice) {
@@ -371,8 +451,9 @@ export class PluginRoom {
     if (!Number.isFinite(generation)) {
       throw new Error('approval is missing its execution generation');
     }
-    // The canonical contract is the closed key set {session_id, execution_generation,
-    // prompt_id, choice}; `request_id` is refused as an unknown key.
+    // The canonical contract is session_id, execution_generation, prompt_id and
+    // choice. `profile` is an optional routing field used by named-profile
+    // gateways; `request_id` is refused as an unknown key.
     await this.rpc('approval.respond', {
       session_id: found.session_id,
       profile: found.profile,
@@ -398,7 +479,8 @@ export class PluginRoom {
       messages: 0,
       recent: [{ speaker: 'You', text }],
     };
-    this.discussions.set(threadId, disc);
+    this.discussions.set(threadId ?? disc.eventId, disc);
+    this.discussionByEvent.set(disc.eventId, disc);
     this.runDiscussion(disc).catch((err) => {
       this._append('member.unavailable', {
         error: `Discussion failed: ${err.message}`,
@@ -455,6 +537,7 @@ export class PluginRoom {
         recent: [{ speaker: 'You', text: display }],
       };
       this.discussions.set(threadId, disc);
+      this.discussionByEvent.set(disc.eventId, disc);
       try {
         await this.runMember(disc, member, 0, { promptOverride: directive.message, noPeers: true });
       } catch (err) {
@@ -485,6 +568,7 @@ export class PluginRoom {
         recent: [{ speaker: 'You', text: shown }],
       };
       this.discussions.set(threadId, disc);
+      this.discussionByEvent.set(disc.eventId, disc);
       const notice = String(directive.notice || '').trim();
       if (notice) {
         this._append('command.output', {
@@ -692,7 +776,7 @@ export class PluginRoom {
       const tool = {
         tool_id: payload.tool_id || payload.tool_call_id || payload.id || '',
         name: payload.name || 'tool',
-        context: payload.context || '',
+        context: stripAnsi(payload.context || ''),
         labels: Array.isArray(payload.labels) ? payload.labels : undefined,
         started_at: Date.now(),
         status: 'active',
@@ -709,12 +793,12 @@ export class PluginRoom {
       const tool = {
         tool_id: payload.tool_id || payload.tool_call_id || payload.id || '',
         name: payload.name || 'tool',
-        context: payload.context || '',
+        context: stripAnsi(payload.context || ''),
         labels: Array.isArray(payload.labels) ? payload.labels : undefined,
         duration_s: Number.isFinite(Number(payload.duration_s)) ? Number(payload.duration_s) : undefined,
-        summary: payload.result_text || payload.result || payload.summary || '',
+        summary: stripAnsi(payload.result_text || payload.result || payload.summary || ''),
         status: payload.is_error ? 'error' : 'done',
-        diff: payload.inline_diff || undefined,
+        diff: payload.inline_diff ? cleanInlineDiff(payload.inline_diff) || undefined : undefined,
       };
       row.parts = upsertToolPartInArray(row.parts, tool);
       if (row.currentTool === tool.name) row.currentTool = '';
@@ -1009,13 +1093,42 @@ export class PluginRoom {
     return !passed;
   }
 
-  async runDiscussion(disc) {
+  _finishDiscussion(disc) {
+    if (!disc) return;
+    this.discussions.delete(disc.threadId ?? disc.eventId);
+    this.discussionByEvent.delete(disc.eventId);
+    this.bounded.delete(disc.eventId);
+  }
+
+  async runDiscussion(disc, { startRound = 0, startIndex = 0 } = {}) {
+    if (!disc) return;
+    if (disc.cancelled) {
+      this._append('room.activity', {
+        discussion_event_id: disc.eventId,
+        status: 'stopped',
+        reason_code: 'stop_requested',
+        thread_id: disc.threadId,
+      });
+      this._finishDiscussion(disc);
+      return;
+    }
     const budget = budgetFor(this.members.length);
-    let round = 0;
+    let round = startRound;
     while (round < MAX_ROUNDS) {
-      const responders = round === 0
+      if (disc.cancelled) {
+        this._append('room.activity', {
+          discussion_event_id: disc.eventId,
+          status: 'stopped',
+          reason_code: 'stop_requested',
+          thread_id: disc.threadId,
+        });
+        this._finishDiscussion(disc);
+        return;
+      }
+      const firstIndex = round === startRound ? startIndex : 0;
+      const responders = (round === 0
         ? disc.responders
-        : [...disc.cited].filter((p) => !disc.heard.has(p));
+        : [...disc.cited].filter((p) => !disc.heard.has(p))).slice(firstIndex);
       if (!responders.length) {
         this._append('room.activity', {
           discussion_event_id: disc.eventId,
@@ -1023,10 +1136,25 @@ export class PluginRoom {
           reason_code: 'silent_round',
           thread_id: disc.threadId,
         });
+        this._finishDiscussion(disc);
         return;
       }
-      for (const profile of responders) {
+      for (let offset = 0; offset < responders.length; offset += 1) {
+        if (disc.cancelled) {
+          this._append('room.activity', {
+            discussion_event_id: disc.eventId,
+            status: 'stopped',
+            reason_code: 'stop_requested',
+            thread_id: disc.threadId,
+          });
+          this._finishDiscussion(disc);
+          return;
+        }
         if (disc.messages >= budget) {
+          disc.bounded = true;
+          disc.pausedRound = round;
+          disc.pausedIndex = firstIndex + offset;
+          this.bounded.set(disc.eventId, disc);
           this._append('room.activity', {
             discussion_event_id: disc.eventId,
             status: 'bounded',
@@ -1035,9 +1163,20 @@ export class PluginRoom {
           });
           return;
         }
+        const profile = responders[offset];
         const member = this.members.find((m) => m.profile === profile);
         if (!member) continue;
         await this.runMember(disc, member, round);
+        if (disc.cancelled) {
+          this._append('room.activity', {
+            discussion_event_id: disc.eventId,
+            status: 'stopped',
+            reason_code: 'stop_requested',
+            thread_id: disc.threadId,
+          });
+          this._finishDiscussion(disc);
+          return;
+        }
       }
       round += 1;
     }
@@ -1047,5 +1186,6 @@ export class PluginRoom {
       reason_code: 'max_rounds',
       thread_id: disc.threadId,
     });
+    this._finishDiscussion(disc);
   }
 }

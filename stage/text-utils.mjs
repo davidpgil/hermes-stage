@@ -59,6 +59,17 @@ export function fitText(s, width) {
   return `${out}…`;
 }
 
+export function stripAnsi(value) {
+  return String(value || '')
+    .replace(/\u001b\[[0-9;?]*[ -\/]*[@-~]/g, '')
+    .replace(/\u001b\][^\u0007]*(\u0007|\u001b\\)/g, '');
+}
+
+export function cleanInlineDiff(raw) {
+  const text = stripAnsi(raw).trim();
+  return text.replace(/^\s*┊[^\n]*\n?/, '').trim();
+}
+
 export function compactPreview(value, max = 64) {
   return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 }

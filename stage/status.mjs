@@ -36,8 +36,3 @@ export function resolveStatusSource(bots, roster, focusName) {
     modelHint: row.model || '',
   };
 }
-
-export function modelForDisplay(runtime, bot) {
-  const raw = (runtime && runtime.model) || (bot && bot.modelHint) || '';
-  return raw ? raw.replace(/^.*\//, '') : '—';
-}

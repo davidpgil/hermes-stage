@@ -4,6 +4,41 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.91.0] - 2026-12-13
+
+### Fixed
+
+- `/stop` now cancels the discussion and prevents later responders from starting
+  instead of only interrupting the currently active turn.
+- `/continue` resumes a bounded discussion from its paused round and responder
+  with one fresh message budget.
+- Reconnect now clears stale gateway sessions, active turns, approvals,
+  discussions, pending frames and turn chains. The roster metadata is refreshed
+  after a restart; a changed profile set asks for a Stage restart.
+- Tool and diff cards now have accurate line budgets, a capped diff display with
+  an omitted-lines marker, and a height cache keyed by bubble parts.
+- Tool activity state is normalized from the stage and stream shapes, with
+  stale tools cleared at settle or failure.
+- Tool summaries and inline diffs are stripped of ANSI before storage.
+- The status row now suppresses session-age duration when the profile is idle,
+  and the queue count is derived from queued activity rows.
+- The room event log is bounded, settled discussions are pruned, seen and
+  finalized turn ids are capped, and member prompts have a total character cap.
+- Small terminals are guarded before layout, and the timeline, menu, rail and
+  status row shrink safely.
+- Copy reports failure when neither OSC 52 nor `xclip` succeeds.
+- `HERMES_STAGE_RECONNECT_MAX` now controls the retry limit.
+
+### Removed
+
+- Dead `boundedRoomDelta`, `shouldRefreshRuntime` and `modelForDisplay` helpers.
+
+### Changed
+
+- Approval documentation now records the optional `profile` routing field.
+- Per-bubble copy is documented as implemented; arbitrary app-level text
+  selection remains unimplemented.
+
 ## [0.90.0] - 2026-12-13
 
 ### Changed
