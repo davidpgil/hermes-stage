@@ -60,27 +60,43 @@ const h = React.createElement;
 
 
 
+/**
+ * Widths for the Stage body. `bodyWidth` is the full row area to the right of
+ * the profile rail, including the right rail itself, so the composer and data
+ * row span the terminal; the transcript is the body minus the right rail.
+ *
+ * A narrow terminal drops the timeline and keeps only the gap plus scrollbar.
+ */
+export function stageWidths(columns, view = 'stage') {
+  const sidebarWidth = sidebarWidthFor(columns);
+  const fullWidth = Math.max(20, columns - 2 - sidebarWidth);
+  let rightRailWidth = RIGHT_GAP + TIMELINE_WIDTH + RIGHT_GAP + SCROLLBAR_WIDTH;
+  const bodyWidth = fullWidth;
+  let reserveTimeline = true;
+  let showTimeline = view === 'stage';
+  if (bodyWidth - rightRailWidth < 60) {
+    // A narrow terminal cannot hold the timeline; keep the same gap + scrollbar.
+    rightRailWidth = RIGHT_GAP + SCROLLBAR_WIDTH;
+    reserveTimeline = false;
+    showTimeline = false;
+  }
+  return {
+    sidebarWidth,
+    rightRailWidth,
+    bodyWidth,
+    reserveTimeline,
+    showTimeline,
+    transcriptWidth: Math.max(20, bodyWidth - rightRailWidth),
+  };
+}
+
 function Stage() {
   const app = useApp();
   const { columns, rows } = useWindowSize();
   const [view, setView] = React.useState('stage');
-  const sidebarWidth = sidebarWidthFor(columns);
-  // Keep one right-rail layout in every view: transcript, gap, timeline
-  // (or placeholder), gap, scrollbar. The scrollbar is the far-right column, so
-  // content borders cannot be mistaken for a broken rail segment.
-  let rightRailWidth = RIGHT_GAP + TIMELINE_WIDTH + RIGHT_GAP + SCROLLBAR_WIDTH;
-  let contentWidth = Math.max(20, columns - 2 - sidebarWidth - 1 - rightRailWidth);
-  let bodyWidth = contentWidth;
-  let reserveTimeline = true;
-  let showTimeline = view === 'stage';
-  if (bodyWidth < 60) {
-    // A narrow terminal cannot hold the timeline; keep the same gap + scrollbar.
-    rightRailWidth = RIGHT_GAP + SCROLLBAR_WIDTH;
-    contentWidth = Math.max(20, columns - 2 - sidebarWidth - 1 - rightRailWidth);
-    bodyWidth = contentWidth;
-    reserveTimeline = false;
-    showTimeline = false;
-  }
+  const {
+    sidebarWidth, rightRailWidth, bodyWidth, reserveTimeline, showTimeline,
+  } = stageWidths(columns, view);
   const viewRef = React.useRef('stage');
   const lastLensRef = React.useRef('');
   viewRef.current = view;

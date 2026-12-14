@@ -4,6 +4,20 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.96.1] - 2026-12-14
+
+### Fixed
+
+- The Stage body no longer subtracts the right rail from its width twice.
+  `bodyWidth` now fills the area between the profile rail and the terminal edge,
+  and the transcript is that body minus the right rail. The composer, data row,
+  rules, and panel bar therefore span the terminal instead of leaving a rail-wide
+  strip unused. A regression test asserts the width sums across wide and narrow
+  terminals.
+- `stage/ticket-broker.py` sets a five-second read timeout on every accepted
+  connection, so one same-user client cannot hold the broker open by connecting
+  and never sending a request line.
+
 ## [0.96.0] - 2026-12-14
 
 ### Added

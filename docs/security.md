@@ -16,9 +16,10 @@ display metadata to Stage. Stage never receives a profile credential.
   and `agent.secret_scope`); it uses no private Hermes internals.
 - After the first launch, `host-grant.py` starts `stage/ticket-broker.py`, which
   holds one `hermes gateway tickets --serve` child for the profile home and serves
-  later launches over a Unix socket in `$HERMES_HOME/state` (`0600`, directory
-  `0700`). Tickets cross that socket only, are never logged or written to disk,
-  and the broker exits after an hour without requests.
+  later launches over a Unix socket in `$HERMES_HOME/state` (`0600`; the broker
+  creates that directory `0700` when absent). Tickets cross that socket only, are
+  never logged or written to disk, and the broker exits after an hour without
+  requests.
 - Opens loopback WebSocket connections to local Hermes gateways.
 - Runs `stage/profile-capacity.py` once per profile home for the display-only capacity
   label. That helper reads only the profile's top-level `model:` block, binds the

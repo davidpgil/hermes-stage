@@ -199,6 +199,9 @@ def main() -> int:
                 continue
             last_request = time.time()
             with conn:
+                # A same-user client must not be able to hold the broker open by
+                # connecting and never sending a request line.
+                conn.settimeout(5.0)
                 try:
                     request = conn.makefile("r").readline()
                     if not request.strip():
