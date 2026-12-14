@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.92.0] - 2026-12-13
+
+### Changed
+
+- Extracted the dialogue bubble, approval card, scrollbar/timeline/blank columns,
+  and clipboard helpers from `stage/entry.mjs` into `stage/bubble.mjs`,
+  `stage/approval-card.mjs`, `stage/scroll-columns.mjs`, and
+  `stage/clipboard.mjs`. Definitions moved verbatim; `entry.mjs` re-exports the
+  helper names local tests import. No behavior change.
+
 ## [0.91.0] - 2026-12-13
 
 ### Fixed

@@ -26,6 +26,10 @@ stage/tool-labels.mjs  Tool-name and activity labels
 stage/rail.mjs         Profile rail, tab order, and indicators
 stage/status-board.mjs Panel bar and focused-profile data row
 stage/composer.mjs     Composer editing helpers and composer view
+stage/bubble.mjs      Dialogue bubble, mentions, tool cards, and inline diffs
+stage/approval-card.mjs Approval card, key handling, and screen-budget layout
+stage/scroll-columns.mjs Scrollbar, blank spacer, and timeline rail
+stage/clipboard.mjs   OSC 52 and xclip clipboard helpers
 stage/persistence.mjs  Transcript persistence and interrupted-turn marking
 stage/status-refresh.mjs  Idle status-refresh policy
 stage/package.json     JavaScript package metadata
