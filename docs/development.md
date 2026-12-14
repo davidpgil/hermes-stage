@@ -45,6 +45,7 @@ stage/persistence.mjs  Transcript persistence and interrupted-turn marking
 stage/status-refresh.mjs  Idle status-refresh policy
 stage/package.json     JavaScript package metadata
 scripts/               Installation, reset, hook, and PR-text helpers
+scripts/hermes-stage   Fast launcher that skips the Hermes CLI plugin loader
 scripts/pr-text-gate.sh Public-surface check for PR body/comment text
 .githooks/pre-commit   Tracked sanitization/docs gate
 .githooks/commit-msg   Refuses private markers in commit messages

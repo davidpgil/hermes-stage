@@ -7,6 +7,11 @@ not capped at six and no sharding is needed.
 
 ## Main components
 
+- **Fast launcher** — `scripts/hermes-stage` resolves the profile home, install
+  root, Stage environment, and Node path, then execs the Ink host directly. It
+  skips the Hermes CLI plugin loader but does not disable profile plugins; the
+  gateway still loads them for member turns and serves `commands.catalog` and
+  `slash.exec`.
 - **Module split** — `entry.mjs` is the bootstrap and test re-export surface.
   `stage-config.mjs` holds environment and path constants, `gateway-client.mjs`
   the gateway grant cache and WebSocket client, `stage-model.mjs` the room model,

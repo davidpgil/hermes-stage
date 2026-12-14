@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Fast Hermes Stage launcher.
+
+Skips the Hermes CLI plugin loader, which is the dominant startup cost, and
+execs the Stage Ink host directly. It does not disable plugins: member turns are
+served by the gateway, which loads each profile's plugins. `commands.catalog`
+and `slash.exec` remain available; only the CLI-side `hermes stage` command
+registration is skipped.
+
+Usage:
+    scripts/hermes-stage [--profile NAME] [--home PATH] [--dry-run]
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+STAGE_DIR = PLUGIN_ROOT / "stage"
+STAGE_ENTRY = STAGE_DIR / "entry.mjs"
+
+STAGE_ENV_KEEP = {
+    "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR",
+    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+    "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
+    "HERMES_INSTALL_DIR", "NODE_PATH", "NODE_OPTIONS", "PYTHONPATH",
+    "HERMES_STAGE_HERMES_BIN",
+}
+
+
+def base_home() -> Path:
+    return Path(os.environ.get("HERMES_REAL_HOME") or Path.home()) / ".hermes"
+
+
+def resolve_profile(name: str | None, home: str | None) -> Path:
+    if home:
+        return Path(home).expanduser()
+    if name:
+        if name == "default":
+            return base_home()
+        candidate = base_home() / "profiles" / name
+        if not candidate.exists():
+            raise SystemExit(
+                f"hermes-stage: profile '{name}' not found at {candidate}"
+            )
+        return candidate
+    env = os.environ.get("HERMES_STAGE_HOME") or os.environ.get("HERMES_HOME")
+    return Path(env) if env else base_home()
+
+
+def install_root() -> Path | None:
+    candidates: list[Path] = []
+    for env in ("HERMES_STAGE_ROOT", "HERMES_INSTALL_DIR"):
+        value = os.environ.get(env)
+        if value:
+            candidates.append(Path(value))
+    launcher = shutil.which("hermes")
+    if launcher:
+        candidates.extend(Path(launcher).resolve().parents)
+    candidates.append(base_home() / "hermes-agent")
+
+    seen: set[Path] = set()
+    for candidate in candidates:
+        try:
+            candidate = candidate.resolve()
+        except OSError:
+            continue
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        if (candidate / "ui-tui" / "dist" / "scripts" / "gateway_bootstrap.py").exists():
+            return candidate
+    return None
+
+
+def stage_env(home: Path, root: Path) -> dict[str, str]:
+    env = {
+        key: value for key, value in os.environ.items()
+        if key in STAGE_ENV_KEEP or key.startswith("HERMES_STAGE_")
+    }
+    env["HERMES_STAGE_ROOT"] = str(root)
+    env["HERMES_STAGE_PY"] = sys.executable
+    env["HERMES_STAGE_PYTHONPATH"] = os.pathsep.join(
+        str(path) for path in sys.path
+        if path and ("site-packages" in str(path) or str(path) == str(root))
+    )
+    env["HERMES_STAGE_HOME"] = str(home)
+    env["HERMES_HOME"] = str(home)
+    return env
+
+
+def node_version(node: str) -> str:
+    probe = subprocess.run(
+        [node, "--version"], capture_output=True, text=True, timeout=5,
+    )
+    return probe.stdout.strip()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Launch Hermes Stage without the Hermes CLI plugin loader.",
+    )
+    parser.add_argument("--profile", default=None, help="profile name (default profile uses ~/.hermes)")
+    parser.add_argument("--home", default=None, help="explicit profile home path")
+    parser.add_argument("--dry-run", action="store_true", help="print resolved paths")
+    args = parser.parse_args()
+
+    if args.profile and args.home:
+        parser.error("--profile and --home are mutually exclusive")
+
+    home = resolve_profile(args.profile, args.home)
+    root = install_root()
+    node = shutil.which("node")
+
+    if args.dry_run:
+        print(f"stage_dir:   {STAGE_DIR}")
+        print(f"entry:       {STAGE_ENTRY} (exists={STAGE_ENTRY.exists()})")
+        print(f"install:     {root}")
+        print(f"python:      {sys.executable}")
+        print(f"node:        {node}")
+        print(f"profile:     {home}")
+        if root:
+            env = stage_env(home, root)
+            print(f"stage_py:    {env['HERMES_STAGE_PY']}")
+            print(f"stage_path:  {env['HERMES_STAGE_PYTHONPATH']}")
+        else:
+            print("stage_py:    unresolved (install root not found)")
+        return 0
+
+    if root is None:
+        print(
+            "Hermes Stage: could not locate the Hermes install "
+            "(ui-tui gateway bootstrap). Set HERMES_STAGE_ROOT.",
+            file=sys.stderr,
+        )
+        return 4
+    if not STAGE_ENTRY.exists():
+        print(f"Hermes Stage: entrypoint missing: {STAGE_ENTRY}", file=sys.stderr)
+        return 3
+    if not node:
+        print("Hermes Stage: `node` not found on PATH (Node 22+ required).", file=sys.stderr)
+        return 2
+    try:
+        version = node_version(node)
+        major = int(version.lstrip("v").split(".")[0])
+    except Exception:
+        print("Hermes Stage: could not determine the Node version.", file=sys.stderr)
+        return 2
+    if major < 22:
+        print(f"Hermes Stage: Node 22+ required (found {version or 'unknown'}).", file=sys.stderr)
+        return 2
+    if not (STAGE_DIR / "node_modules" / "ink").exists():
+        print(
+            "Hermes Stage: stage dependencies are not installed.\n"
+            f"Run: cd {STAGE_DIR} && npm install --no-audit --no-fund",
+            file=sys.stderr,
+        )
+        return 5
+
+    env = stage_env(home, root)
+    print("Hermes Stage: starting room…", flush=True)
+    os.execve(node, [node, str(STAGE_ENTRY)], env)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -124,6 +124,16 @@ hermes plugins enable hermes-stage
 hermes stage
 ```
 
+For a faster launch that skips the Hermes CLI plugin loader:
+
+```sh
+~/.hermes/plugins/hermes-stage/scripts/hermes-stage --profile default
+```
+
+Profile plugins remain available through the gateway; the launcher skips only the
+CLI-side plugin loader and command registration. Use `--profile <name>` for a
+named profile, or omit it to use the current `HERMES_STAGE_HOME`/`HERMES_HOME`.
+
 The default profile is always first. Other profiles are included from
 `profiles.list`; no profile names are hardcoded.
 
@@ -270,7 +280,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.94.0**
+Current release: **0.95.0**
 
 ## License
 

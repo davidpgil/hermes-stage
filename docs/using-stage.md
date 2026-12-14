@@ -55,12 +55,14 @@ are display lenses over the same transcript, not separate private chats.
 - In `STAGE`, the scrollbar is the far-right column and is clickable and
   draggable. A hierarchical year > month > day > hour timeline sits immediately
   to its left; clicking a bucket jumps the transcript to that point, and the
-  wheel over the timeline scrolls its window. A bucket click locks the rail in
-  place, so its tree columns do not shift under the pointer. The same right-rail
-  layout is reserved in profile lens views, so switching views does not move the
-  scrollbar column. Stage repaints the full frame and clears and rerenders on
-  terminal resize, so stale Ink cells do not linger after a view or layout
-  change.
+  wheel over the timeline scrolls its window. The current year and month are
+  pinned at the top of the rail, so the context does not disappear when the
+  day/hour window is at the bottom; the pinned header rows are clickable. A
+  bucket click locks the rail in place, so its tree columns do not shift under
+  the pointer. The same right-rail layout is reserved in profile lens views, so
+  switching views does not move the scrollbar column. Stage repaints the full
+  frame and clears and rerenders on terminal resize, so stale Ink cells do not
+  linger after a view or layout change.
 - A self-improvement review summary arrives from the gateway as a `review.summary`
   frame. Stage renders it as a dim room row; the profile lens carries it when the
   summary belongs to that profile. A `skills.changed` signal refreshes an open

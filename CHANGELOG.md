@@ -4,6 +4,25 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.95.0] - 2026-12-14
+
+### Added
+
+- `scripts/hermes-stage` fast launcher. It resolves the profile home, install
+  root, and Stage environment, prints one startup line, and execs the Ink host
+  directly. It skips the Hermes CLI plugin loader, which was the dominant startup
+  cost. Profile plugins are not disabled: member turns are served by the gateway,
+  which loads each profile's plugins, so `commands.catalog` and `slash.exec`
+  remain available.
+- A pinned year/month header in the STAGE timeline. The current year and month
+  remain visible at the top of the rail while the day/hour window scrolls below.
+
+### Fixed
+
+- The timeline no longer loses its year and month context when the transcript is
+  at the bottom and the bucket window starts at a recent day or hour.
+- The pinned header rows are clickable and jump to the year or month bucket.
+
 ## [0.94.0] - 2026-12-13
 
 ### Changed

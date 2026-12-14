@@ -201,6 +201,28 @@ export function timelinePrefix(level) {
   return '│ │ └ ';
 }
 
+/** Nearest year and month buckets at or before the active bucket. */
+export function timelineContext(buckets, activeBucket) {
+  if (!Array.isArray(buckets) || !buckets.length) {
+    return { yearIndex: -1, monthIndex: -1, yearLabel: '', monthLabel: '' };
+  }
+  const idx = Math.max(0, Math.min(buckets.length - 1, Number(activeBucket) || 0));
+  let yearIndex = -1;
+  let monthIndex = -1;
+  for (let i = idx; i >= 0; i -= 1) {
+    if (buckets[i].level === 0) { yearIndex = i; break; }
+  }
+  for (let i = idx; i >= 0; i -= 1) {
+    if (buckets[i].level === 1) { monthIndex = i; break; }
+  }
+  return {
+    yearIndex,
+    monthIndex,
+    yearLabel: yearIndex >= 0 ? buckets[yearIndex].label : '',
+    monthLabel: monthIndex >= 0 ? buckets[monthIndex].label : '',
+  };
+}
+
 export function scrollbarLines(offset, total, visible) {
   const vp = Math.max(0, Math.min(visible, total));
   if (!vp) return [];

@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { Box, Text } from 'ink';
-import { scrollbarLines, timelinePrefix } from './transcript-model.mjs';
+import { scrollbarLines, timelinePrefix, timelineContext } from './transcript-model.mjs';
 import { useClickArea } from './click-area.mjs';
 import { TIMELINE_WIDTH } from './rail.mjs';
 
@@ -48,12 +48,19 @@ export function TimelineRail({
 }) {
   const [scroll, setScroll] = React.useState(0);
   const ref = React.useRef(null);
+  const context = timelineContext(buckets, activeBucket);
+  const headerRows = context.yearLabel ? (context.monthLabel ? 2 : 1) : 0;
   const markerBudget = height >= 4 ? 2 : 0;
-  const windowSize = Math.max(1, height - markerBudget);
+  const windowSize = Math.max(1, height - headerRows - markerBudget);
   const scrollMode = buckets.length > windowSize;
   const maxScroll = Math.max(0, scrollMode ? buckets.length - 1 : 0);
+  const rawStart = scroll;
+  const headerEnd = headerRows
+    ? Math.max(context.yearIndex, context.monthIndex) + 1
+    : 0;
+  const windowStart = rawStart === 0 && headerRows ? Math.max(rawStart, headerEnd) : rawStart;
   const actualWindow = buckets.length
-    ? Math.max(0, Math.min(windowSize, buckets.length - scroll))
+    ? Math.max(0, Math.min(windowSize, buckets.length - windowStart))
     : 0;
   const manualRef = React.useRef(false);
 
@@ -79,14 +86,22 @@ export function TimelineRail({
     setScroll(Math.max(0, Math.min(maxScroll, anchor)));
   }, [scrollMode, actualWindow, activeBucket, buckets.length, scroll, maxScroll]);
 
-  const hasAbove = markerBudget > 0 && scrollMode && scroll > 0;
-  const hasBelow = markerBudget > 0 && scrollMode && scroll + actualWindow < buckets.length;
-  const windowItems = buckets.slice(scroll, scroll + actualWindow);
+  const hasAbove = markerBudget > 0 && scrollMode && rawStart > 0;
+  const hasBelow = markerBudget > 0 && scrollMode && windowStart + actualWindow < buckets.length;
+  const windowItems = buckets.slice(windowStart, windowStart + actualWindow);
   const rows = [];
   let y = 0;
-  if (hasAbove) { rows.push({ key: 'above', start: 0, rows: 1 }); y = 1; }
+  if (headerRows > 0 && context.yearLabel) {
+    rows.push({ key: 'timeline-year', start: y, rows: 1, bucket: context.yearIndex, header: true });
+    y += 1;
+  }
+  if (headerRows > 1 && context.monthLabel) {
+    rows.push({ key: 'timeline-month', start: y, rows: 1, bucket: context.monthIndex, header: true });
+    y += 1;
+  }
+  if (hasAbove) { rows.push({ key: 'above', start: y, rows: 1 }); y += 1; }
   for (let i = 0; i < windowItems.length; i += 1) {
-    rows.push({ key: windowItems[i].key, start: y, rows: 1, bucket: scroll + i });
+    rows.push({ key: windowItems[i].key, start: y, rows: 1, bucket: windowStart + i });
     y += 1;
   }
   const bucketsKey = buckets.map((bucket) => bucket.key).join('\u001f');
@@ -114,8 +129,28 @@ export function TimelineRail({
     key, width: TIMELINE_WIDTH, color: t.muted, dimColor: true, wrap: 'truncate-end',
   }, `${glyph} ${count}`);
 
+  const header = [];
+  if (headerRows > 0 && context.yearLabel) {
+    header.push(h(Text, {
+      key: 'timeline-year',
+      width: TIMELINE_WIDTH,
+      color: t.primary || '#FFD700',
+      bold: true,
+      wrap: 'truncate-end',
+    }, context.yearLabel));
+  }
+  if (headerRows > 1 && context.monthLabel) {
+    header.push(h(Text, {
+      key: 'timeline-month',
+      width: TIMELINE_WIDTH,
+      color: t.text,
+      wrap: 'truncate-end',
+    }, `${timelinePrefix(1)}${context.monthLabel}`));
+  }
+
   return h(Box, { ref, width: TIMELINE_WIDTH, height, flexShrink: 0, flexDirection: 'column' },
-    hasAbove ? marker('▲', scroll, 'timeline-above') : null,
+    ...header,
+    hasAbove ? marker('▲', rawStart, 'timeline-above') : null,
     ...windowItems.map((bucket, i) => h(Text, {
       key: bucket.key,
       width: TIMELINE_WIDTH,
@@ -124,6 +159,6 @@ export function TimelineRail({
       dimColor: bucket.level >= 2,
       wrap: 'truncate-end',
     }, `${timelinePrefix(bucket.level)}${bucket.label}`)),
-    hasBelow ? marker('▼', buckets.length - scroll - actualWindow, 'timeline-below') : null);
+    hasBelow ? marker('▼', buckets.length - windowStart - actualWindow, 'timeline-below') : null);
 }
 
