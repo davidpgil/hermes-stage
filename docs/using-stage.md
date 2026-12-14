@@ -36,8 +36,9 @@ are display lenses over the same transcript, not separate private chats.
   eight rows and windows around the cursor, so the character being edited is
   always visible; the transcript viewport gives up the rows instead of the
   composer overflowing. The composer, data row, and panel bar fill the body
-  width. The transcript and dialogue bubbles grow with the terminal width, and a
-  resize clears and redraws the full frame at the new width.
+  width. The transcript and dialogue bubbles grow with the terminal width;
+  ordinary refreshes are incremental, and a resize recalculates the layout and
+  redraws the frame at the new width.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.
@@ -70,9 +71,10 @@ are display lenses over the same transcript, not separate private chats.
   day/hour window is at the bottom; the pinned header rows are clickable. A
   bucket click locks the rail in place, so its tree columns do not shift under
   the pointer. The same right-rail layout is reserved in profile lens views, so
-  switching views does not move the scrollbar column. Stage repaints the full
-  frame and clears and rerenders on terminal resize, so stale Ink cells do not
-  linger after a view or layout change.
+  switching views does not move the scrollbar column. Ordinary refreshes are
+  incremental, so unchanged lines are not rewritten. Ink clears on a shrinking
+  terminal or a lost row, and Stage recalculates its layout on resize, so stale
+  Ink cells do not linger after a view or layout change.
 - A self-improvement review summary arrives from the gateway as a `review.summary`
   frame. Stage renders it as a dim room row; the profile lens carries it when the
   summary belongs to that profile. A `skills.changed` signal refreshes an open

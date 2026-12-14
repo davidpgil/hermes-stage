@@ -124,24 +124,15 @@ function main() {
     try { process.stderr.write(`Hermes Stage rejected: ${err && err.message ? err.message : err}\n`); } catch {}
     cleanup(1);
   });
-  let appInstance = null;
-  let repaintTimer = null;
-  const forceRepaint = () => {
-    if (repaintTimer) clearTimeout(repaintTimer);
-    repaintTimer = setTimeout(() => {
-      repaintTimer = null;
-      try {
-        process.stdout.write('\x1b[2J\x1b[H');
-        if (appInstance) appInstance.rerender(h(Stage));
-      } catch { /* resize repaint is best-effort */ }
-    }, 50);
-  };
-  process.stdout.on('resize', forceRepaint);
+  // Ink's own `resize` handling recalculates the layout and clears only when the
+  // terminal shrinks or loses rows. `useWindowSize` updates the Stage dimensions.
+  // Do not clear the whole frame here; an explicit clear on every resize causes a
+  // visible blink, especially when widening the terminal.
   enableMouseTracking();
   try {
-    appInstance = render(h(Stage), {
+    render(h(Stage), {
       alternateScreen: true,
-      incrementalRendering: false,
+      incrementalRendering: true,
       exitOnCtrlC: false,
     });
   } catch (e) {

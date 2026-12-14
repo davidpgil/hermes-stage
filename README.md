@@ -94,9 +94,11 @@ command, and the private reply body is not mirrored into Stage.
   and its cursor cell visible (up to eight rows). The composer, data row, and panel
   bar fill the body width; the body includes the right rail and the transcript is
   the body minus that rail. The transcript and dialogue bubbles grow with the
-  terminal, and a resize clears and redraws the full frame at the new width. The
-  transcript's virtual-window heights use the same wrap rule as the renderer,
-  including done bubbles with diffs, so scrolling cannot clip a bubble frame.
+  terminal. Ordinary refreshes are incremental, so only changed lines are
+  repainted; a resize recalculates the layout and redraws the frame at the new
+  width. The transcript's virtual-window heights use the same wrap rule as the
+  renderer, including done bubbles with diffs, so scrolling cannot clip a bubble
+  frame.
 - `@` context references: `@diff`, `@staged`, `@file:`, `@folder:`, `@git:`,
   `@url:`, and `@session:`.
 - Failures are surfaced as notices instead of silently swallowed.
