@@ -4,6 +4,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.96.2] - 2026-12-14
+
+### Changed
+
+- The STAGE timeline overflow markers are now plain `▲` and `▼` glyphs instead
+  of numeric bucket counts. A click on a year, month, day, or hour bucket selects
+  that bucket, highlights its row, and dims the other timeline rows.
+- Timeline clicks now pass the bucket index through the hit area and map it to
+  the bucket's transcript index, so the selected row and the jump target stay
+  together.
+
 ## [0.96.1] - 2026-12-14
 
 ### Fixed

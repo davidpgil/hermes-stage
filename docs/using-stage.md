@@ -65,13 +65,15 @@ are display lenses over the same transcript, not separate private chats.
   virtual window, not a full render of every stored bubble.
 - In `STAGE`, the scrollbar is the far-right column and is clickable and
   draggable. A hierarchical year > month > day > hour timeline sits immediately
-  to its left; clicking a bucket jumps the transcript to that point, and the
-  wheel over the timeline scrolls its window. The current year and month are
-  pinned at the top of the rail, so the context does not disappear when the
-  day/hour window is at the bottom; the pinned header rows are clickable. A
-  bucket click locks the rail in place, so its tree columns do not shift under
-  the pointer. The same right-rail layout is reserved in profile lens views, so
-  switching views does not move the scrollbar column. Ordinary refreshes are
+  to its left; clicking a bucket jumps the transcript to that point and selects
+  the bucket: its row is highlighted and the other timeline rows dim. The wheel
+  over the timeline scrolls its window. The current year and month are pinned
+  at the top of the rail, so the context does not disappear when the day/hour
+  window is at the bottom; the pinned header rows are clickable. A bucket click
+  locks the rail in place, so its tree columns do not shift under the pointer.
+  When buckets extend outside the visible rail, plain `▲`/`▼` markers show the
+  overflow without a numeric count. The same right-rail layout is reserved in
+  profile lens views, so switching views does not move the scrollbar column. Ordinary refreshes are
   incremental, so unchanged lines are not rewritten. Ink clears on a shrinking
   terminal or a lost row, and Stage recalculates its layout on resize, so stale
   Ink cells do not linger after a view or layout change.

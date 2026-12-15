@@ -47,7 +47,7 @@ command, and the private reply body is not mirrored into Stage.
   bubble timestamp; in-progress replies share that same chronological order.
   The `STAGE` view adds a hierarchical year/month/day/hour timeline immediately
   left of the far-right scrollbar; clicking a timeline bucket jumps to that
-  point. The timeline rail stays fixed after a bucket click; the wheel over it
+  point and highlights the selected row while dimming the rest. The timeline rail stays fixed after a bucket click; the wheel over it
   scrolls its window. The same right-rail layout is reserved in profile lens
   views so the scrollbar column does not move when switching between STAGE and a
   lens.
@@ -300,7 +300,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.96.1**
+Current release: **0.96.2**
 
 ## License
 

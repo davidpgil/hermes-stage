@@ -49,6 +49,8 @@ export function TimelineRail({
   const [scroll, setScroll] = React.useState(0);
   const ref = React.useRef(null);
   const context = timelineContext(buckets, activeBucket);
+  const [selectedBucket, setSelectedBucket] = React.useState(() =>
+    buckets.length ? Math.max(0, Math.min(buckets.length - 1, Number(activeBucket) || 0)) : null);
   const headerRows = context.yearLabel ? (context.monthLabel ? 2 : 1) : 0;
   const markerBudget = height >= 4 ? 2 : 0;
   const windowSize = Math.max(1, height - headerRows - markerBudget);
@@ -86,6 +88,12 @@ export function TimelineRail({
     setScroll(Math.max(0, Math.min(maxScroll, anchor)));
   }, [scrollMode, actualWindow, activeBucket, buckets.length, scroll, maxScroll]);
 
+  React.useEffect(() => {
+    if (!manualRef.current && buckets.length) {
+      setSelectedBucket(Math.max(0, Math.min(buckets.length - 1, Number(activeBucket) || 0)));
+    }
+  }, [activeBucket, buckets.length]);
+
   const hasAbove = markerBudget > 0 && scrollMode && rawStart > 0;
   const hasBelow = markerBudget > 0 && scrollMode && windowStart + actualWindow < buckets.length;
   const windowItems = buckets.slice(windowStart, windowStart + actualWindow);
@@ -113,9 +121,12 @@ export function TimelineRail({
     build: () => ({
       buckets,
       rows,
-      onJump: (index) => {
+      onJump: (bucketIndex) => {
         manualRef.current = true;
-        onJump(index);
+        const selected = Math.max(0, Math.min(buckets.length - 1, Number(bucketIndex) || 0));
+        setSelectedBucket(selected);
+        const bucket = buckets[selected];
+        onJump(bucket ? bucket.index : selected);
       },
       onScroll: (delta) => {
         manualRef.current = true;
@@ -125,40 +136,49 @@ export function TimelineRail({
     deps: [scroll, bucketsKey, rows.length, actualWindow, maxScroll, onJump],
   });
 
-  const marker = (glyph, count, key) => h(Text, {
+  const marker = (glyph, key) => h(Text, {
     key, width: TIMELINE_WIDTH, color: t.muted, dimColor: true, wrap: 'truncate-end',
-  }, `${glyph} ${count}`);
+  }, glyph);
 
   const header = [];
   if (headerRows > 0 && context.yearLabel) {
+    const selected = selectedBucket === context.yearIndex;
     header.push(h(Text, {
       key: 'timeline-year',
       width: TIMELINE_WIDTH,
-      color: t.primary || '#FFD700',
-      bold: true,
+      color: selected ? (t.primary || '#FFD700') : t.muted,
+      bold: selected,
+      dimColor: !selected,
       wrap: 'truncate-end',
     }, context.yearLabel));
   }
   if (headerRows > 1 && context.monthLabel) {
+    const selected = selectedBucket === context.monthIndex;
     header.push(h(Text, {
       key: 'timeline-month',
       width: TIMELINE_WIDTH,
-      color: t.text,
+      color: selected ? t.text : t.muted,
+      bold: selected,
+      dimColor: !selected,
       wrap: 'truncate-end',
     }, `${timelinePrefix(1)}${context.monthLabel}`));
   }
 
   return h(Box, { ref, width: TIMELINE_WIDTH, height, flexShrink: 0, flexDirection: 'column' },
     ...header,
-    hasAbove ? marker('▲', rawStart, 'timeline-above') : null,
-    ...windowItems.map((bucket, i) => h(Text, {
-      key: bucket.key,
-      width: TIMELINE_WIDTH,
-      color: bucket.level === 0 ? (t.primary || '#FFD700') : bucket.level === 1 ? t.text : t.muted,
-      bold: bucket.level === 0,
-      dimColor: bucket.level >= 2,
-      wrap: 'truncate-end',
-    }, `${timelinePrefix(bucket.level)}${bucket.label}`)),
-    hasBelow ? marker('▼', buckets.length - windowStart - actualWindow, 'timeline-below') : null);
+    hasAbove ? marker('▲', 'timeline-above') : null,
+    ...windowItems.map((bucket, i) => {
+      const index = windowStart + i;
+      const selected = selectedBucket === index;
+      return h(Text, {
+        key: bucket.key,
+        width: TIMELINE_WIDTH,
+        color: selected ? (bucket.level === 0 ? (t.primary || '#FFD700') : t.text) : t.muted,
+        bold: selected,
+        dimColor: !selected,
+        wrap: 'truncate-end',
+      }, `${timelinePrefix(bucket.level)}${bucket.label}`);
+    }),
+    hasBelow ? marker('▼', 'timeline-below') : null);
 }
 

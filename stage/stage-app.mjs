@@ -735,7 +735,7 @@ function Stage() {
         const offset = row - area.top;
         const hit = area.rows.find((entry) => offset >= entry.start && offset < entry.start + entry.rows);
         if (hit && hit.bucket != null && area.buckets[hit.bucket]) {
-          area.onJump?.(area.buckets[hit.bucket].index);
+          area.onJump?.(hit.bucket);
         }
         return;
       }
