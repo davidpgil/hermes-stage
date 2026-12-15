@@ -40,6 +40,10 @@ command, and the private reply body is not mirrored into Stage.
 - Member sessions created per profile on demand, titled `Group: <room>`, hidden
   from the session picker.
 - Local transcript persistence across Stage restarts.
+- Large pastes collapse to a `[[ … N lines … ]]` chip in the composer (five or
+  more lines, or 2000 or more characters), so a long paste no longer fills the
+  draft or the transcript. The chip body is sent whole to the model and the room
+  bubble keeps the compact chip; **Ctrl+P** expands or folds it.
 - Completed transcript bubbles always show their full frame. There is no
   collapse/expand toggle, but each dialogue bubble has a clickable `⧉` copy icon
   that writes its text to the system clipboard (via OSC 52 and `xclip` when a
@@ -300,7 +304,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.96.2**
+Current release: **0.97.0**
 
 ## License
 

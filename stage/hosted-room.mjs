@@ -245,6 +245,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
       const payload = ev.payload || {};
       if (ev.kind === 'message.user') {
         const text = String(payload.text || '');
+        const display = String(payload.display_text || text);
+        const pastes = Array.isArray(payload.pastes) && payload.pastes.length
+          ? payload.pastes.map((p) => ({ label: String(p.label), text: String(p.text) }))
+          : null;
         const actor = ev.actor || {};
         const actorId = String(actor.id || '');
         const scheduled = actor.kind === 'user'
@@ -271,8 +275,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           }
         }
         appendBubble({
-          id: `ev-${ev.event_id}`, speaker: 'You', color: 'gray', text,
-          done: true, at, role: 'user', targets, queued: false,
+          id: `ev-${ev.event_id}`, speaker: 'You', color: 'gray', text: display,
+          done: true, at, role: 'user', targets, queued: false, pastes,
         });
         continue;
       }
@@ -623,7 +627,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     return body;
   }, []);
 
-  const submit = React.useCallback(async (text, defaultTarget) => {
+  const submit = React.useCallback(async (text, defaultTarget, opts = {}) => {
     const client = clientRef.current;
     if (!client) { setNotice('hosted room: not connected'); return false; }
     const trimmed = String(text || '').trim();
@@ -655,17 +659,23 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
       }
     }
     let body = normalizeMentions(trimmed);
+    let display = opts.displayText != null
+      ? normalizeMentions(String(opts.displayText).trim())
+      : body;
     if (defaultTarget) {
       const target = [...membersRef.current.values()].find(
         (m) => m.name === defaultTarget || m.profile === defaultTarget);
       if (target && !new RegExp(`@${escapeRe(target.profile)}\\b`, 'i').test(body)) {
         body = `@${target.profile} ${body}`;
+        display = `@${target.profile} ${display}`;
       }
     }
     try {
       const result = await client.send(body, {
         threadId: newId('thread'),
         eventId: newId('u'),
+        displayText: display,
+        pastes: opts.pastes,
       });
       if (result && result.event) applyEvents([result.event]);
       return true;

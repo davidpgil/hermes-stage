@@ -340,8 +340,11 @@ export class PluginRoom {
     return { choice };
   }
 
-  async send(text, { threadId } = {}) {
-    const userEvent = this._append('message.user', { text, thread_id: threadId }, { kind: 'user', id: 'desktop' });
+  async send(text, { threadId, displayText, pastes } = {}) {
+    const payload = { text, thread_id: threadId };
+    if (displayText != null) payload.display_text = displayText;
+    if (Array.isArray(pastes) && pastes.length) payload.pastes = pastes;
+    const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
     const mentioned = resolveMentions(text, this.members);
     const responders = mentioned.length ? mentioned : this.members.map((m) => m.profile);
     const disc = {

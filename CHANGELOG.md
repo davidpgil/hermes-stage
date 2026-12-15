@@ -4,6 +4,32 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.97.0] - 2026-12-15
+
+### Added
+
+- Large pastes of five or more lines, or 2000 or more characters, are collapsed
+  into a `[[ … N lines … ]]` chip in the composer, matching the stock Hermes TUI.
+  The chip body is kept whole and sent to the model; the room bubble shows the
+  compact chip. `Ctrl+P` expands the chip into editable text or folds the edited
+  span back into a chip. The composer value and paste tokens are ref-backed, so
+  a paste immediately followed by a key or submit uses the current draft.
+- New `stage/paste.mjs` module holds the chip label, span tracking, token
+  expansion, and the stock collapse thresholds.
+
+### Fixed
+
+- The `⧉` copy icon now sets the system clipboard. The `xclip` call passed its
+  input with `stdio: 'ignore'`, which discarded stdin and cleared the clipboard
+  instead of copying; it now uses a pipe for stdin and carries `DISPLAY` through
+  to the child process. OSC 52 remains the fallback for remote or tmux terminals.
+
+### Changed
+
+- `Ctrl+P` now toggles a paste chip instead of recalling prompt history, matching
+  stock Hermes. Prompt history remains on Up/Down when the draft has no line to
+  move to.
+
 ## [0.96.2] - 2026-12-14
 
 ### Changed

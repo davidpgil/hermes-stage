@@ -21,10 +21,13 @@ export function copyToClipboard(text) {
     // stdout may be closed during shutdown; xclip below still covers a local terminal.
   }
   try {
+    // `input` only reaches the child when stdin is a pipe. `stdio: 'ignore'`
+    // silently discards it, so xclip cleared the clipboard instead of setting it.
     execFileSync('xclip', ['-selection', 'clipboard'], {
       input: value,
       timeout: 3000,
-      stdio: 'ignore',
+      stdio: ['pipe', 'ignore', 'ignore'],
+      env: { ...process.env, DISPLAY: process.env.DISPLAY || ':0' },
     });
     sent = true;
   } catch {

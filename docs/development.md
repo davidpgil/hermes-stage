@@ -37,6 +37,7 @@ stage/tool-labels.mjs  Tool-name and activity labels
 stage/rail.mjs         Profile rail, tab order, and indicators
 stage/status-board.mjs Panel bar and focused-profile data row
 stage/composer.mjs     Composer editing helpers and composer view
+stage/paste.mjs        Large-paste chip labels, span edits, and token expansion
 stage/bubble.mjs      Dialogue bubble, mentions, tool cards, and inline diffs
 stage/approval-card.mjs Approval card, key handling, and screen-budget layout
 stage/scroll-columns.mjs Scrollbar, blank spacer, and timeline rail

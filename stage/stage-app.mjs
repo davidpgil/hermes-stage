@@ -3,7 +3,7 @@
  * Extracted verbatim from entry.mjs at v0.93.0.
  */
 import React from 'react';
-import { Box, Text, useApp, useInput, useBoxMetrics, useWindowSize } from 'ink';
+import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize } from 'ink';
 import { resolveStatusSource } from './status.mjs';
 import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand } from './commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, transcriptOrder } from './transcript-model.mjs';
@@ -11,6 +11,7 @@ import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { StagePanelBar, StatusDataRow } from './status-board.mjs';
 import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, layoutComposer, COMPOSER_MAX_LINES } from './composer.mjs';
+import { shouldCollapsePaste, pasteTokenLabel, shiftSpan, expandPasteChip, collapsePasteSpan, expandTokens } from './paste.mjs';
 import { MemoBubble } from './bubble.mjs';
 import { copyToClipboard } from './clipboard.mjs';
 import { isEnterKey, approvalAction, approvalCardRows, approvalLayout, ApprovalCard, APPROVAL_CARD_CHROME_ROWS } from './approval-card.mjs';
@@ -161,6 +162,8 @@ function Stage() {
   const [composerCursor, setComposerCursor] = React.useState(0);
   const composerRef = React.useRef('');
   const composerCursorRef = React.useRef(0);
+  const pasteTokensRef = React.useRef([]);
+  const pasteSpanRef = React.useRef(null);
   const undoRef = React.useRef([]);
   const redoRef = React.useRef([]);
   const historyIndexRef = React.useRef(null);
@@ -188,9 +191,19 @@ function Stage() {
       if (undoRef.current.length > 100) undoRef.current.shift();
       redoRef.current = [];
       historyIndexRef.current = null;
+      // A typed edit inside an expanded paste grows or shifts its span, so a
+      // later Ctrl+P folds the edited body, not the original paste.
+      if (pasteSpanRef.current) {
+        pasteSpanRef.current = shiftSpan(before, text, pasteSpanRef.current);
+      }
     }
     commitComposer(text, nextCaret);
   }, [commitComposer]);
+
+  const clearPastes = React.useCallback(() => {
+    pasteTokensRef.current = [];
+    pasteSpanRef.current = null;
+  }, []);
 
   const insertText = React.useCallback((text, record = true) => {
     const value = sanitizeComposerInput(text);
@@ -199,6 +212,64 @@ function Stage() {
     const cursor = composerCursorRef.current;
     setComposerText(base.slice(0, cursor) + value + base.slice(cursor), cursor + value.length, record);
   }, [setComposerText]);
+
+  // Stock TUI parity: a large paste lands as one `[[ … N lines ]]` chip, with
+  // the body kept for the model payload. Editing inside an expanded chip stays
+  // ordinary text until Ctrl+P folds it back.
+  const pasteIntoComposer = React.useCallback((raw) => {
+    const text = sanitizeComposerInput(raw);
+    if (!text) return;
+    setSlashOpen(false);
+    setSlashIndex(0);
+    const base = composerRef.current;
+    const cursor = composerCursorRef.current;
+    if (pasteSpanRef.current) {
+      setComposerText(
+        base.slice(0, cursor) + text + base.slice(cursor),
+        cursor + text.length,
+        true,
+      );
+      return;
+    }
+    const lineCount = text.split('\n').length;
+    if (shouldCollapsePaste(text, lineCount)) {
+      const label = pasteTokenLabel(text, lineCount);
+      pasteTokensRef.current = [...pasteTokensRef.current, { kind: 'paste', label, text }];
+      setComposerText(
+        base.slice(0, cursor) + label + base.slice(cursor),
+        cursor + label.length,
+        true,
+      );
+      return;
+    }
+    insertText(text);
+  }, [insertText, setComposerText]);
+
+  const togglePaste = React.useCallback(() => {
+    const value = composerRef.current;
+    const cursor = composerCursorRef.current;
+    if (pasteSpanRef.current) {
+      const span = shiftSpan(value, value, pasteSpanRef.current);
+      if (!span) {
+        pasteSpanRef.current = null;
+        return true;
+      }
+      const collapsed = collapsePasteSpan(value, span, pasteTokensRef.current);
+      pasteSpanRef.current = null;
+      if (!collapsed) return true;
+      pasteTokensRef.current = collapsed.tokens;
+      setComposerText(collapsed.value, collapsed.cursor, true);
+      return true;
+    }
+    const expanded = expandPasteChip(value, cursor, pasteTokensRef.current);
+    if (!expanded) return false;
+    pasteTokensRef.current = expanded.tokens;
+    setComposerText(expanded.value, expanded.cursor, true);
+    pasteSpanRef.current = expanded.span;
+    return true;
+  }, [setComposerText]);
+
+  usePaste((text) => pasteIntoComposer(text));
 
   const deleteBackward = React.useCallback((word = false) => {
     const base = composerRef.current;
@@ -220,6 +291,7 @@ function Stage() {
     const prev = undoRef.current.pop();
     if (!prev) return;
     redoRef.current.push({ text: composerRef.current, cursor: composerCursorRef.current });
+    pasteSpanRef.current = null;
     commitComposer(prev.text, prev.cursor);
     historyIndexRef.current = null;
   }, [commitComposer]);
@@ -228,6 +300,7 @@ function Stage() {
     const next = redoRef.current.pop();
     if (!next) return;
     undoRef.current.push({ text: composerRef.current, cursor: composerCursorRef.current });
+    pasteSpanRef.current = null;
     commitComposer(next.text, next.cursor);
     historyIndexRef.current = null;
   }, [commitComposer]);
@@ -245,11 +318,13 @@ function Stage() {
     }
     if (historyIndexRef.current >= entries.length) {
       historyIndexRef.current = null;
+      pasteSpanRef.current = null;
       commitComposer(historyDraftRef.current, historyDraftRef.current.length);
       return;
     }
     if (historyIndexRef.current < 0) historyIndexRef.current = 0;
     const text = entries[historyIndexRef.current];
+    pasteSpanRef.current = null;
     commitComposer(text, text.length);
   }, [commitComposer, room.bubbles]);
   const [pickerOpen, setPickerOpen] = React.useState(false);
@@ -463,12 +538,15 @@ function Stage() {
   }, [room.approvals.length]);
 
   const submit = React.useCallback(async () => {
-    const text = composer;
-    if (!text.trim()) return;
+    const displayRaw = composerRef.current;
+    if (!displayRaw.trim()) return;
+    const tokens = pasteTokensRef.current.slice();
+    const displayText = displayRaw.trim();
+    const trimmed = expandTokens(displayRaw, tokens).trim();
+    clearPastes();
     setSlashOpen(false);
     setComposerText('', 0);
     setScrollUp(0);
-    const trimmed = text.trim();
     if (trimmed === '/quit' || trimmed === '/exit') {
       app.exit();
       return;
@@ -515,7 +593,12 @@ function Stage() {
         room.setNotice('queue list/edit/rm/move/clear are not available in Stage; use the profile chat.');
         return;
       }
-      const ok = await room.submit(queueCommand.payload, view === 'stage' ? null : view);
+      const queueDisplay = parseQueueCommand(displayText);
+      const ok = await room.submit(
+        queueCommand.payload,
+        view === 'stage' ? null : view,
+        { displayText: queueDisplay?.payload || queueCommand.payload, pastes: tokens },
+      );
       if (ok) room.setNotice(view === 'stage' ? 'queued for the room' : 'queued for this profile');
       return;
     }
@@ -546,7 +629,7 @@ function Stage() {
       setComposerText(`@${hit.name.split(' · ')[0]} `);
       return;
     }
-    const focusCmd = text.trim().match(/^@focus(?:\s+(.+))?$/i);
+    const focusCmd = displayRaw.trim().match(/^@focus(?:\s+(.+))?$/i);
     if (focusCmd) {
       const arg = (focusCmd[1] || '').trim();
       if (!arg) {
@@ -578,11 +661,11 @@ function Stage() {
     const mentioned = resolveUserTargets(trimmed, room.roster);
     const targetsCurrent = !mentioned.length || mentioned.includes(activeProfileRow?.name);
     if (view !== 'stage' && skillsProfile && targetsCurrent && !trimmed.startsWith('/')) {
-      const redirected = await room.redirectProfile(skillsProfile, trimmed, trimmed);
+      const redirected = await room.redirectProfile(skillsProfile, trimmed, displayText);
       if (redirected === 'redirected' || redirected === 'rejected' || redirected === 'error') return;
     }
-    await room.submit(text, view === 'stage' ? null : view);
-  }, [composer, room, openPicker, view, skillsProfile, activeProfileRow]);
+    await room.submit(trimmed, view === 'stage' ? null : view, { displayText, pastes: tokens });
+  }, [room, openPicker, view, skillsProfile, activeProfileRow, clearPastes]);
 
   const commitPicker = React.useCallback((option) => {
     if (!option) return;
@@ -806,8 +889,7 @@ function Stage() {
     if (ctrl && lower === 'w') { deleteBackward(true); return; }
     if (ctrl && lower === 'z') { undoComposer(); return; }
     if (ctrl && (lower === 'y' || (key.shift && lower === 'z'))) { redoComposer(); return; }
-    if (ctrl && lower === 'p') { recallHistory(-1); return; }
-    if (ctrl && lower === 'n') { recallHistory(1); return; }
+    if (ctrl && lower === 'p') { togglePaste(); return; }
     if (ctrl && lower === 'd' && !composerRef.current) { app.exit(); return; }
     if (key.meta && lower === 'b') { moveComposerCursor(wordLeft(composerRef.current, composerCursorRef.current)); return; }
     if (key.meta && lower === 'f') { moveComposerCursor(wordRight(composerRef.current, composerCursorRef.current)); return; }
@@ -1071,6 +1153,12 @@ function Stage() {
     : 0;
   const streamDisplay = (b) => fitTail(bubbleTail(b), activePerBubble, bubbleWidth);
   const displayTextFor = (b) => (b.done ? displayBubble(b, view).text : streamDisplay(b));
+  const bubbleCopyText = (b) => {
+    if (Array.isArray(b.pastes) && b.pastes.length) {
+      return expandTokens(String(b.text || ''), b.pastes);
+    }
+    return b.text;
+  };
   const bubbleProps = (b, displayText, tick, copyText, hitOffset = 0) => ({
     key: b.id,
     b,
@@ -1130,7 +1218,7 @@ function Stage() {
   const transcriptBubbles = visible.map((b) => {
     if (b.done) {
       const shown = displayBubble(b, view);
-      return h(MemoBubble, bubbleProps(shown, null, 0, shown.text, copyHitOffset));
+      return h(MemoBubble, bubbleProps(shown, null, 0, bubbleCopyText(shown), copyHitOffset));
     }
     const shown = displayTextFor(b);
     return h(MemoBubble, bubbleProps(b, shown, room.tick, shown, copyHitOffset));

@@ -28,10 +28,14 @@ are display lenses over the same transcript, not separate private chats.
 - Clicking a rail button activates that profile. The rail scrolls in whole
   buttons with `▲` / `▼` markers when the roster is taller than the frame; STAGE
   stays fixed at the top.
-- A mention and a due cron job both wake a sleeping profile. A cron wake holds
-  the profile through the scheduler lead plus the job window (two minutes plus
-  the hold), polls that profile's feed immediately, and keeps the tab for two
-  minutes after a cron report lands before it sleeps again.
+- A mention and a due cron job both wake a sleeping profile. Cron wake scans every
+  roster profile: it wakes the profile two minutes before the due time and holds
+  it for five minutes after the due time (seven minutes total). A cron report
+  that lands extends the hold by two more minutes. A background sweep expires the
+  hold every 15 seconds; a profile that is focused, busy, or holding an approval
+  stays awake. Mention, focus, and member-turn wakes have no hold and persist
+  until Stage restarts. Sleeping is a Stage UI state only: the gateway and cron
+  jobs still run for a sleeping profile.
 - The composer wraps a large draft instead of clipping it. It grows to at most
   eight rows and windows around the cursor, so the character being edited is
   always visible; the transcript viewport gives up the rows instead of the
@@ -39,6 +43,11 @@ are display lenses over the same transcript, not separate private chats.
   width. The transcript and dialogue bubbles grow with the terminal width;
   ordinary refreshes are incremental, and a resize recalculates the layout and
   redraws the frame at the new width.
+- A paste of five or more lines, or 2000 or more characters, is collapsed into a
+  `[[ … N lines … ]]` chip instead of filling the composer and transcript. The
+  chip body is kept whole and is what the model receives; the room bubble shows
+  the compact chip. **Ctrl+P** expands the chip into editable text or folds the
+  edited text back into a chip.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.
@@ -96,7 +105,8 @@ does not apply, and no sharding is used.
 - **Click** a rail button to activate it. Every row of a three-row button selects
   its profile; the `▲` / `▼` scroll markers are not clickable. Sleeping profiles
   are absent from the rail until a mention, focus, turn, or cron wake restores
-  them. Each dialogue bubble's `⧉` icon copies its text; the STAGE scrollbar is
+  them. Each dialogue bubble's `⧉` icon copies its text to the system clipboard
+  (OSC 52, plus `xclip` when an X display is available); the STAGE scrollbar is
   clickable and draggable; timeline buckets jump to their time.
 - **Wheel over the rail** scrolls the profile window by one profile without
   moving the cursor. Wheel over the STAGE timeline scrolls its bucket window.
@@ -130,8 +140,10 @@ does not apply, and no sharding is used.
   the typed correction.
 - **Composer editing:** Ctrl+A/E (line start/end), Ctrl+U/K (kill line), Ctrl+W
   (delete word back), Alt+D (delete word forward), Alt+B/F (word navigation),
-  Ctrl+Z/Y (undo/redo), Ctrl+P/N (history), Home/End, Ctrl+Backspace/Delete,
-  Ctrl+D (exit when empty), and Tab to accept an open completion row.
+  Ctrl+Z/Y (undo/redo), Ctrl+P (expand or fold a paste chip), Home/End,
+  Ctrl+Backspace/Delete, Ctrl+D (exit when empty), and Tab to accept an open
+  completion row. Up/Down recall prompt history when the draft has no line to
+  move to.
 - **`@` context references:** `@diff`, `@staged`, `@file:`, `@folder:`, `@git:`,
   `@url:`, and `@session:` are passed unchanged to the profile turn.
 
