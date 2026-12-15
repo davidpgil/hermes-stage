@@ -111,7 +111,9 @@ does not apply, and no sharding is used.
   clickable and draggable; timeline buckets jump to their time.
 - **Wheel over the rail** scrolls the profile window by one profile without
   moving the cursor. Wheel over the STAGE timeline scrolls its bucket window.
-  Wheel elsewhere scrolls the transcript two lines per notch.
+  Wheel elsewhere scrolls the transcript one line per event at rest, with the
+  stock acceleration ramp on sustained native wheels, an xterm.js decay curve,
+  and one-row precision mode when a modifier is held.
 - **Esc** returns to `STAGE`.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.

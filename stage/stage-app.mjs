@@ -12,6 +12,7 @@ import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, 
 import { StagePanelBar, StatusDataRow } from './status-board.mjs';
 import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, layoutComposer, COMPOSER_MAX_LINES } from './composer.mjs';
 import { shouldCollapsePaste, pasteTokenLabel, shiftSpan, expandPasteChip, collapsePasteSpan, expandTokens } from './paste.mjs';
+import { initWheelAccelForHost, computeWheelStep, initPrecisionWheel, computePrecisionWheelStep, WHEEL_SCROLL_STEP } from './wheel.mjs';
 import { MemoBubble } from './bubble.mjs';
 import { copyToClipboard } from './clipboard.mjs';
 import { isEnterKey, approvalAction, approvalCardRows, approvalLayout, ApprovalCard, APPROVAL_CARD_CHROME_ROWS } from './approval-card.mjs';
@@ -346,6 +347,8 @@ function Stage() {
   const scrollBy = React.useCallback((delta) => {
     setScrollUp((s) => Math.max(0, Math.min(scrollMaxRef.current, s + delta)));
   }, []);
+  const wheelAccelRef = React.useRef(initWheelAccelForHost());
+  const precisionWheelRef = React.useRef(initPrecisionWheel());
   const clickAreasRef = React.useRef(new Map());
   const clickHandlerRef = React.useRef(null);
   const registerClickArea = React.useCallback((key, area) => {
@@ -373,7 +376,9 @@ function Stage() {
         if (kind === 'm') {
           continue;
         }
-        if (button === 64 || button === 65) {
+        if ((button & 64) !== 0) {
+          const wheelUp = (button & 3) === 0;
+          const dir = wheelUp ? 1 : -1;
           const sidebarArea = clickAreasRef.current.get('sidebar');
           const overSidebar = sidebarArea
             && x >= sidebarArea.left && x < sidebarArea.left + sidebarArea.width
@@ -381,7 +386,7 @@ function Stage() {
           if (overSidebar && typeof sidebarArea.onScroll === 'function') {
             // Wheel up moves toward the top of the rail; wheel down moves toward
             // the bottom. The rail scrolls one profile per notch.
-            sidebarArea.onScroll(button === 64 ? -1 : 1);
+            sidebarArea.onScroll(wheelUp ? -1 : 1);
             continue;
           }
           const timelineArea = clickAreasRef.current.get('timeline');
@@ -389,11 +394,21 @@ function Stage() {
             && x >= timelineArea.left && x < timelineArea.left + timelineArea.width
             && y >= timelineArea.top && y < timelineArea.top + timelineArea.height;
           if (overTimeline && typeof timelineArea.onScroll === 'function') {
-            timelineArea.onScroll(button === 64 ? -1 : 1);
+            timelineArea.onScroll(wheelUp ? -1 : 1);
             continue;
           }
-          // The transcript wheel is twice the keyboard line step.
-          scrollBy(button === 64 ? 2 : -2);
+          // Stock TUI parity: one row per wheel event at rest, with ramped
+          // acceleration for sustained native wheels and decay for xterm.js.
+          const now = Date.now();
+          const hasModifier = (button & 8) !== 0 || (button & 16) !== 0;
+          const precision = computePrecisionWheelStep(precisionWheelRef.current, dir, hasModifier, now);
+          if (precision.active) {
+            if (precision.entered) wheelAccelRef.current = initWheelAccelForHost();
+            if (precision.rows) scrollBy(dir * WHEEL_SCROLL_STEP);
+            continue;
+          }
+          const rows = computeWheelStep(wheelAccelRef.current, dir, now);
+          if (rows) scrollBy(dir * rows * WHEEL_SCROLL_STEP);
           continue;
         }
         if (kind === 'M' && button === 0) clickHandlerRef.current?.(x, y);

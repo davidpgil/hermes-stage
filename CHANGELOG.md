@@ -4,6 +4,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.97.2] - 2026-12-15
+
+### Changed
+
+- Transcript wheel scrolling now matches the stock Hermes TUI. One wheel event
+  moves one row at rest, sustained native wheels ramp through the stock 40 ms
+  window, xterm.js hosts use the stock decay curve with a carried fractional
+  row, and a modifier-held wheel is precision mode at one row per 16 ms frame.
+  `HERMES_TUI_SCROLL_SPEED` / `CLAUDE_CODE_SCROLL_SPEED` sets the base step.
+- New `stage/wheel.mjs` module holds the wheel and precision-wheel state.
+
 ## [0.97.1] - 2026-12-15
 
 ### Fixed

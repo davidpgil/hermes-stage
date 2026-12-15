@@ -182,8 +182,10 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **Esc** returns to the `STAGE` room.
 - **Shift+Arrow** changes the focused profile.
 - **`@focus`** opens the profile picker.
-- **PgUp / PgDn** and the mouse wheel scroll the transcript. The wheel moves two
-  lines per notch. Over the profile rail it scrolls the rail; over the STAGE
+- **PgUp / PgDn** and the mouse wheel scroll the transcript. The wheel moves one
+  line per event at rest and accelerates on sustained native wheels (with a
+  decay curve for xterm.js hosts); a modifier-held wheel is precision mode at one
+  row per frame. Over the profile rail it scrolls the rail; over the STAGE
   timeline it scrolls the timeline window. The visible transcript is a virtual
   window ordered by each bubble's stored timestamp; streaming replies are ordered
   by their turn timestamp, not pinned to the bottom.
@@ -306,7 +308,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.97.1**
+Current release: **0.97.2**
 
 ## License
 
