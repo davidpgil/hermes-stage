@@ -33,8 +33,8 @@ are display lenses over the same transcript, not separate private chats.
   job is inside the lead window or still outstanding, a 10-second pending sweep
   extends the hold, so a long job or a late report does not lose its feed poll.
   The late window is bounded at 20 minutes; a two-minute grace after the job
-  clears lets the report land. A profile that is focused, busy, has unread
-  replies, or holds an approval stays awake. Mention, focus, and member-turn
+  clears lets the report land. A profile that is focused, busy, or holds an
+  approval stays awake. Mention, focus, and member-turn
   wakes have no hold and persist until Stage restarts. Sleeping is a Stage UI
   state only: the gateway and cron jobs still run for a sleeping profile.
 - The composer wraps a large draft instead of clipping it. It grows to at most
@@ -46,9 +46,10 @@ are display lenses over the same transcript, not separate private chats.
   redraws the frame at the new width.
 - A paste of five or more lines, or 2000 or more characters, is collapsed into a
   `[[ … N lines … ]]` chip instead of filling the composer and transcript. The
-  chip body is kept whole and is what the model receives; the room bubble shows
-  the compact chip. **Ctrl+P** expands the chip into editable text or folds the
-  edited text back into a chip.
+  chip body is kept and sent to the model up to the room prompt cap (32K total,
+  8K per message); a larger body is truncated with an explicit marker. The room
+  bubble shows the compact chip. **Ctrl+P** expands the chip into editable text
+  or folds the edited text back into a chip.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.

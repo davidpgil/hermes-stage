@@ -130,7 +130,8 @@ function fmtProjectCwdBranch(cwd, branch, projectName, max = 40) {
   const separator = ' · ';
   const remaining = max - project.length - separator.length;
   if (remaining < 8) return shortProject(project, max);
-  return `${project}${separator}${fmtCwdBranch(cwd, branch, remaining)}`;
+  const label = `${project}${separator}${fmtCwdBranch(cwd, branch, remaining)}`;
+  return label.length <= max ? label : fitText(label, max);
 }
 
 /** Width split between pinned left essentials and the right title/cwd label. */
@@ -141,7 +142,7 @@ export function statusRuleWidths(cols, rightLabel, minLeftContent = 0) {
   const minLeftWidth = Math.min(width, Math.max(baseMinLeft, Math.floor(minLeftContent)));
   const maxRightWidth = Math.max(0, width - desiredSeparatorWidth - minLeftWidth);
 
-  if (!rightLabel || maxRightWidth <= 0) {
+  if (!rightLabel || maxRightWidth < 8) {
     return { leftWidth: width, rightWidth: 0, separatorWidth: 0 };
   }
 
@@ -228,12 +229,6 @@ export function StatusDataRow({
       ? Number(live.startedAt)
       : toMs(runtime && runtime.started_at);
     if (started > 0) stateText += ` · ${formatDurationMs(now - started)}`;
-    if (tool) {
-      const label = activeToolLabel(tool, now);
-      if (label) stateText = `${stateText} ${fitText(label, 34)}`;
-    } else if (thinking) {
-      stateText = `${stateText} ◇ Thinking…`;
-    }
   }
 
   const chunks = [];
@@ -241,7 +236,6 @@ export function StatusDataRow({
   chunks.push({ key: 'state', prefix: '', text: stateText, color: activity.color });
   chunks.push({ key: 'model', prefix: ' │ ', text: model, color: t.muted });
   if (contextLabel) chunks.push({ key: 'ctx', prefix: ' │ ', text: contextLabel, color: t.muted });
-  if (focused) chunks.push({ key: 'focus', prefix: ' │ ', text: '◉ focus', color: t.warn });
 
   const title = runtime && runtime.title && !String(runtime.title).startsWith('Group: ')
     ? String(runtime.title)
@@ -273,6 +267,7 @@ export function StatusDataRow({
   if (segs.bar && bar && fits(`[${bar}] ${pctText}`)) {
     addTail('bar', `[${bar}] ${pctText}`, barColor);
   }
+  if (focused && fits('◉ focus')) addTail('focus', '◉ focus', t.warn);
 
   const startedAt = toMs(runtime && runtime.started_at);
   const sessionDuration = startedAt > 0 ? formatDurationMs(now - startedAt) : '';
@@ -337,6 +332,13 @@ export function StatusDataRow({
   }
 
   // Stage-only surfaces, after the stock tail so they yield first.
+  if (tool) {
+    const label = activeToolLabel(tool, now);
+    const brief = label ? fitText(label, 40) : '';
+    if (brief && fits(brief)) addTail('tool', brief, t.tool || t.accent);
+  } else if (thinking && fits('◇ Thinking…')) {
+    addTail('thinking', '◇ Thinking…', t.muted);
+  }
   if (queuedCount > 0 && fits(`⏸ ${queuedCount} queued`)) {
     addTail('queued', `⏸ ${queuedCount} queued`, t.muted);
   }

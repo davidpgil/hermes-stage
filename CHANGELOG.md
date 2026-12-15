@@ -4,6 +4,32 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.98.1] - 2026-12-15
+
+### Fixed
+
+- `turn-runner.mjs` now imports `pickRuntimeFields` and `pickUsageFields`; live
+  `session.info` and `session.usage` frames merge into the runtime map again.
+- Member prompt budgets are 32,000 total and 8,000 per message, with an explicit
+  truncation marker. A 2,000-character paste is carried whole; a larger body is
+  capped and marked instead of silently cut at 1,500 characters.
+- Paste lifecycle snapshots now include tokens and span, so undo/redo restores
+  both. Submit folds an expanded span back into a chip before sending. Ctrl+C
+  clears paste state. New chips are inserted at their text occurrence so
+  same-label chips keep their own bodies. History recall restores paste bodies
+  from the stored bubble.
+- Redirect echoes carry `display_text` and `pastes`, and the discussion receives
+  the expanded body rather than the chip label.
+- Paste bodies are capped at 8,000 characters and 8 chips, validated in the
+  room payload, and bounded to 64,000 characters in persisted state.
+- Unread replies no longer pin a profile awake indefinitely; only focused, busy,
+  approval-holding, and outstanding cron profiles hold presence.
+- The status row no longer counts the tool label or focus badge in the essentials
+  width; model and context stay complete at 60 columns. The right label yields
+  when it would render as a fragment.
+- Horizontal wheel buttons 66/67 are ignored instead of scrolling vertically.
+- Cron pending holds preserve the later deadline instead of shortening it.
+
 ## [0.98.0] - 2026-12-15
 
 ### Changed

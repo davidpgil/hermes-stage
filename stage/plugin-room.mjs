@@ -23,8 +23,23 @@ import {
 import { RoomEventStore } from './room-event-store.mjs';
 import { runDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
+import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS } from './paste.mjs';
 
-export { buildMemberPrompt, resolveMentions, MAX_PROMPT_CHARS, MAX_RECENT_MESSAGE_CHARS } from './room-protocol.mjs';
+export { buildMemberPrompt, resolveMentions, MAX_PROMPT_CHARS, MAX_RECENT_MESSAGE_CHARS, TRUNCATION_MARK } from './room-protocol.mjs';
+
+/** Keep caller-supplied paste metadata bounded and shaped; never persist arbitrary payloads. */
+function sanitizePastes(pastes) {
+  if (!Array.isArray(pastes)) return null;
+  const out = [];
+  for (const paste of pastes.slice(0, MAX_PASTE_TOKENS)) {
+    if (!paste || typeof paste.label !== 'string' || typeof paste.text !== 'string') continue;
+    out.push({
+      label: paste.label.slice(0, 160),
+      text: paste.text.slice(0, MAX_PASTE_CHARS),
+    });
+  }
+  return out.length ? out : null;
+}
 
 export class PluginRoom {
   constructor(rpc, members = [], {
@@ -343,7 +358,8 @@ export class PluginRoom {
   async send(text, { threadId, displayText, pastes } = {}) {
     const payload = { text, thread_id: threadId };
     if (displayText != null) payload.display_text = displayText;
-    if (Array.isArray(pastes) && pastes.length) payload.pastes = pastes;
+    const safePastes = sanitizePastes(pastes);
+    if (safePastes) payload.pastes = safePastes;
     const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
     const mentioned = resolveMentions(text, this.members);
     const responders = mentioned.length ? mentioned : this.members.map((m) => m.profile);
@@ -498,7 +514,7 @@ export class PluginRoom {
    * or reports that no live agent can take it. A rejected, undelivered redirect
    * is safe to submit as the next prompt; a rejected delivered one is not.
    */
-  async redirectMember(profile, text, display) {
+  async redirectMember(profile, text, display, opts = {}) {
     const member = this.members.find((m) => m.profile === profile);
     if (!member) throw new Error(`unknown profile: ${profile}`);
     const row = this.activeRowFor(profile);
@@ -515,12 +531,16 @@ export class PluginRoom {
     const status = response && response.status;
     if (status === 'redirected' || status === 'queued') {
       const threadId = row.discussion.threadId;
-      const userEvent = this._append('message.user', {
-        text: display,
+      const payload = {
+        text,
         thread_id: threadId,
         targets: [member.display_name || member.profile],
-      }, { kind: 'user', id: 'desktop' });
-      row.discussion.recent.push({ speaker: 'You', text: display });
+      };
+      if (display != null) payload.display_text = display;
+      const pastes = sanitizePastes(opts.pastes);
+      if (pastes) payload.pastes = pastes;
+      const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
+      row.discussion.recent.push({ speaker: 'You', text });
       this._notify();
       return { status, redirected: true, event: userEvent };
     }

@@ -93,8 +93,9 @@ export function budgetFor(rosterSize) {
   return Math.max(MAX_MESSAGES_FLOOR, rosterSize * MAX_ROUNDS);
 }
 
-export const MAX_PROMPT_CHARS = 12000;
-export const MAX_RECENT_MESSAGE_CHARS = 1500;
+export const MAX_PROMPT_CHARS = 32000;
+export const MAX_RECENT_MESSAGE_CHARS = 8000;
+export const TRUNCATION_MARK = '… [truncated]';
 
 export function buildMemberPrompt({ roomName, member, members, recent, roundIndex }) {
   const handles = members.map((m) => `@${m.handle || m.profile}`).join(', ');
@@ -104,7 +105,10 @@ export function buildMemberPrompt({ roomName, member, members, recent, roundInde
     `Round ${roundIndex + 1}. New messages since your last turn (oldest first):`,
   ];
   for (const msg of recent) {
-    const text = String(msg.text || '').slice(0, MAX_RECENT_MESSAGE_CHARS);
+    const full = String(msg.text || '');
+    const text = full.length > MAX_RECENT_MESSAGE_CHARS
+      ? `${full.slice(0, MAX_RECENT_MESSAGE_CHARS)} ${TRUNCATION_MARK}`
+      : full;
     lines.push(`  ${msg.speaker}: ${text}`);
   }
   lines.push(
@@ -113,6 +117,6 @@ export function buildMemberPrompt({ roomName, member, members, recent, roundInde
   );
   const body = lines.join('\n');
   return body.length > MAX_PROMPT_CHARS
-    ? `${body.slice(0, MAX_PROMPT_CHARS)}\n… [prompt truncated]`
+    ? `${body.slice(0, MAX_PROMPT_CHARS)} ${TRUNCATION_MARK}`
     : body;
 }

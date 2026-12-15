@@ -11,8 +11,8 @@ import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { StagePanelBar, StatusDataRow } from './status-board.mjs';
 import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, layoutComposer, COMPOSER_MAX_LINES } from './composer.mjs';
-import { shouldCollapsePaste, pasteTokenLabel, shiftSpan, expandPasteChip, collapsePasteSpan, expandTokens } from './paste.mjs';
-import { initWheelAccelForHost, computeWheelStep, initPrecisionWheel, computePrecisionWheelStep, WHEEL_SCROLL_STEP } from './wheel.mjs';
+import { shouldCollapsePaste, pasteTokenLabel, pasteChips, shiftSpan, expandPasteChip, collapsePasteSpan, expandTokens, MAX_PASTE_CHARS, MAX_PASTE_TOKENS } from './paste.mjs';
+import { initWheelAccelForHost, computeWheelStep, initPrecisionWheel, computePrecisionWheelStep, wheelDirection, WHEEL_SCROLL_STEP } from './wheel.mjs';
 import { MemoBubble } from './bubble.mjs';
 import { copyToClipboard } from './clipboard.mjs';
 import { isEnterKey, approvalAction, approvalCardRows, approvalLayout, ApprovalCard, APPROVAL_CARD_CHROME_ROWS } from './approval-card.mjs';
@@ -169,6 +169,9 @@ function Stage() {
   const redoRef = React.useRef([]);
   const historyIndexRef = React.useRef(null);
   const historyDraftRef = React.useRef('');
+  const historyDraftTokensRef = React.useRef([]);
+  const historyDraftSpanRef = React.useRef(null);
+  const pickerOpenRef = React.useRef(false);
   const [statusBarMode, setStatusBarMode] = React.useState('bottom');
 
   // State-only commit. Does not touch the undo stack, so undo/redo and history
@@ -182,16 +185,27 @@ function Stage() {
     setComposerCursor(nextCaret);
   }, []);
 
+  const snapshotComposer = React.useCallback(() => ({
+    text: composerRef.current,
+    cursor: composerCursorRef.current,
+    tokens: pasteTokensRef.current.map((token) => ({ ...token })),
+    span: pasteSpanRef.current ? { ...pasteSpanRef.current } : null,
+  }), []);
+
+  const pushUndoSnapshot = React.useCallback(() => {
+    undoRef.current.push(snapshotComposer());
+    if (undoRef.current.length > 100) undoRef.current.shift();
+    redoRef.current = [];
+    historyIndexRef.current = null;
+  }, [snapshotComposer]);
+
   const setComposerText = React.useCallback((next, caret, record = false) => {
     const before = composerRef.current;
     const beforeCursor = composerCursorRef.current;
     const text = typeof next === 'function' ? next(before) : String(next ?? '');
     const nextCaret = caret == null ? text.length : Math.max(0, Math.min(caret, text.length));
     if (record && (text !== before || nextCaret !== beforeCursor)) {
-      undoRef.current.push({ text: before, cursor: beforeCursor });
-      if (undoRef.current.length > 100) undoRef.current.shift();
-      redoRef.current = [];
-      historyIndexRef.current = null;
+      pushUndoSnapshot();
       // A typed edit inside an expanded paste grows or shifts its span, so a
       // later Ctrl+P folds the edited body, not the original paste.
       if (pasteSpanRef.current) {
@@ -199,7 +213,7 @@ function Stage() {
       }
     }
     commitComposer(text, nextCaret);
-  }, [commitComposer]);
+  }, [commitComposer, pushUndoSnapshot]);
 
   const clearPastes = React.useCallback(() => {
     pasteTokensRef.current = [];
@@ -220,6 +234,11 @@ function Stage() {
   const pasteIntoComposer = React.useCallback((raw) => {
     const text = sanitizeComposerInput(raw);
     if (!text) return;
+    if (roomRef.current && roomRef.current.approvals.length) return;
+    if (pickerOpenRef.current) {
+      setPickerOpen(false);
+      setPickerMode(null);
+    }
     setSlashOpen(false);
     setSlashIndex(0);
     const base = composerRef.current;
@@ -234,17 +253,32 @@ function Stage() {
     }
     const lineCount = text.split('\n').length;
     if (shouldCollapsePaste(text, lineCount)) {
-      const label = pasteTokenLabel(text, lineCount);
-      pasteTokensRef.current = [...pasteTokensRef.current, { kind: 'paste', label, text }];
+      if (pasteTokensRef.current.length >= MAX_PASTE_TOKENS) {
+        roomRef.current?.setNotice?.(`paste chip limit reached (${MAX_PASTE_TOKENS})`);
+        return;
+      }
+      const body = text.length > MAX_PASTE_CHARS ? text.slice(0, MAX_PASTE_CHARS) : text;
+      if (body.length < text.length) {
+        roomRef.current?.setNotice?.(`paste truncated to ${MAX_PASTE_CHARS} characters`);
+      }
+      const label = pasteTokenLabel(body, body.split('\n').length);
+      const token = { kind: 'paste', label, text: body };
+      const before = pasteChips(base, pasteTokensRef.current).filter((chip) => chip.at < cursor).length;
+      pushUndoSnapshot();
+      pasteTokensRef.current = [
+        ...pasteTokensRef.current.slice(0, before),
+        token,
+        ...pasteTokensRef.current.slice(before),
+      ];
       setComposerText(
         base.slice(0, cursor) + label + base.slice(cursor),
         cursor + label.length,
-        true,
+        false,
       );
       return;
     }
     insertText(text);
-  }, [insertText, setComposerText]);
+  }, [insertText, pushUndoSnapshot, setComposerText]);
 
   const togglePaste = React.useCallback(() => {
     const value = composerRef.current;
@@ -256,19 +290,24 @@ function Stage() {
         return true;
       }
       const collapsed = collapsePasteSpan(value, span, pasteTokensRef.current);
-      pasteSpanRef.current = null;
-      if (!collapsed) return true;
+      if (!collapsed) {
+        pasteSpanRef.current = null;
+        return true;
+      }
+      pushUndoSnapshot();
       pasteTokensRef.current = collapsed.tokens;
-      setComposerText(collapsed.value, collapsed.cursor, true);
+      pasteSpanRef.current = null;
+      setComposerText(collapsed.value, collapsed.cursor, false);
       return true;
     }
     const expanded = expandPasteChip(value, cursor, pasteTokensRef.current);
     if (!expanded) return false;
+    pushUndoSnapshot();
     pasteTokensRef.current = expanded.tokens;
-    setComposerText(expanded.value, expanded.cursor, true);
     pasteSpanRef.current = expanded.span;
+    setComposerText(expanded.value, expanded.cursor, false);
     return true;
-  }, [setComposerText]);
+  }, [pushUndoSnapshot, setComposerText]);
 
   usePaste((text) => pasteIntoComposer(text));
 
@@ -291,44 +330,56 @@ function Stage() {
   const undoComposer = React.useCallback(() => {
     const prev = undoRef.current.pop();
     if (!prev) return;
-    redoRef.current.push({ text: composerRef.current, cursor: composerCursorRef.current });
-    pasteSpanRef.current = null;
+    redoRef.current.push(snapshotComposer());
+    pasteTokensRef.current = prev.tokens.map((token) => ({ ...token }));
+    pasteSpanRef.current = prev.span ? { ...prev.span } : null;
     commitComposer(prev.text, prev.cursor);
     historyIndexRef.current = null;
-  }, [commitComposer]);
+  }, [commitComposer, snapshotComposer]);
 
   const redoComposer = React.useCallback(() => {
     const next = redoRef.current.pop();
     if (!next) return;
-    undoRef.current.push({ text: composerRef.current, cursor: composerCursorRef.current });
-    pasteSpanRef.current = null;
+    undoRef.current.push(snapshotComposer());
+    pasteTokensRef.current = next.tokens.map((token) => ({ ...token }));
+    pasteSpanRef.current = next.span ? { ...next.span } : null;
     commitComposer(next.text, next.cursor);
     historyIndexRef.current = null;
-  }, [commitComposer]);
+  }, [commitComposer, snapshotComposer]);
 
   const recallHistory = React.useCallback((dir) => {
     const entries = (viewRef.current === 'stage' ? room.bubbles : lensBubbles(room.bubbles, viewRef.current))
       .filter((b) => b && b.role === 'user' && String(b.text || '').trim())
-      .map((b) => String(b.text));
+      .map((b) => ({
+        text: String(b.text),
+        pastes: Array.isArray(b.pastes)
+          ? b.pastes.map((p) => ({ label: String(p.label), text: String(p.text) }))
+          : [],
+      }));
     if (!entries.length) return;
     if (historyIndexRef.current == null) {
       historyDraftRef.current = composerRef.current;
+      historyDraftTokensRef.current = pasteTokensRef.current.map((token) => ({ ...token }));
+      historyDraftSpanRef.current = pasteSpanRef.current ? { ...pasteSpanRef.current } : null;
       historyIndexRef.current = entries.length - 1;
     } else {
       historyIndexRef.current += dir;
     }
     if (historyIndexRef.current >= entries.length) {
       historyIndexRef.current = null;
-      pasteSpanRef.current = null;
+      pasteTokensRef.current = historyDraftTokensRef.current.map((token) => ({ ...token }));
+      pasteSpanRef.current = historyDraftSpanRef.current ? { ...historyDraftSpanRef.current } : null;
       commitComposer(historyDraftRef.current, historyDraftRef.current.length);
       return;
     }
     if (historyIndexRef.current < 0) historyIndexRef.current = 0;
-    const text = entries[historyIndexRef.current];
+    const entry = entries[historyIndexRef.current];
+    pasteTokensRef.current = entry.pastes.map((p) => ({ kind: 'paste', label: p.label, text: p.text }));
     pasteSpanRef.current = null;
-    commitComposer(text, text.length);
+    commitComposer(entry.text, entry.text.length);
   }, [commitComposer, room.bubbles]);
   const [pickerOpen, setPickerOpen] = React.useState(false);
+  pickerOpenRef.current = pickerOpen;
   const [pickerMode, setPickerMode] = React.useState(null);
   const [pickerIndex, setPickerIndex] = React.useState(0);
   const [lastProfile, setLastProfile] = React.useState(null);
@@ -376,9 +427,9 @@ function Stage() {
         if (kind === 'm') {
           continue;
         }
-        if ((button & 64) !== 0) {
-          const wheelUp = (button & 3) === 0;
-          const dir = wheelUp ? 1 : -1;
+        const dir = wheelDirection(button);
+        if (dir !== 0) {
+          const wheelUp = dir > 0;
           const sidebarArea = clickAreasRef.current.get('sidebar');
           const overSidebar = sidebarArea
             && x >= sidebarArea.left && x < sidebarArea.left + sidebarArea.width
@@ -553,12 +604,27 @@ function Stage() {
   }, [room.approvals.length]);
 
   const submit = React.useCallback(async () => {
-    const displayRaw = composerRef.current;
+    let displayRaw = composerRef.current;
     if (!displayRaw.trim()) return;
-    const tokens = pasteTokensRef.current.slice();
+    if (pasteSpanRef.current) {
+      const span = shiftSpan(displayRaw, displayRaw, pasteSpanRef.current);
+      const collapsed = span ? collapsePasteSpan(displayRaw, span, pasteTokensRef.current) : null;
+      if (collapsed) {
+        displayRaw = collapsed.value;
+        pasteTokensRef.current = collapsed.tokens;
+      }
+      pasteSpanRef.current = null;
+    }
+    const tokens = pasteTokensRef.current.filter((token) => displayRaw.includes(token.label));
     const displayText = displayRaw.trim();
     const trimmed = expandTokens(displayRaw, tokens).trim();
     clearPastes();
+    undoRef.current = [];
+    redoRef.current = [];
+    historyIndexRef.current = null;
+    historyDraftRef.current = '';
+    historyDraftTokensRef.current = [];
+    historyDraftSpanRef.current = null;
     setSlashOpen(false);
     setComposerText('', 0);
     setScrollUp(0);
@@ -676,7 +742,7 @@ function Stage() {
     const mentioned = resolveUserTargets(trimmed, room.roster);
     const targetsCurrent = !mentioned.length || mentioned.includes(activeProfileRow?.name);
     if (view !== 'stage' && skillsProfile && targetsCurrent && !trimmed.startsWith('/')) {
-      const redirected = await room.redirectProfile(skillsProfile, trimmed, displayText);
+      const redirected = await room.redirectProfile(skillsProfile, trimmed, displayText, { pastes: tokens });
       if (redirected === 'redirected' || redirected === 'rejected' || redirected === 'error') return;
     }
     await room.submit(trimmed, view === 'stage' ? null : view, { displayText, pastes: tokens });
@@ -855,6 +921,7 @@ function Stage() {
     if (ctrl && input === 'c') {
       if (viewApproval) return;
       if (composerRef.current) {
+        clearPastes();
         setComposerText('', 0);
         return;
       }

@@ -128,8 +128,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   approvalsRef.current = approvals;
   const statusesRef = React.useRef({});
   statusesRef.current = statuses;
-  const unreadRef = React.useRef({});
-  unreadRef.current = unread;
   const focusNameRef = React.useRef('');
   focusNameRef.current = focusName;
   const deadRef = React.useRef(false);
@@ -191,7 +189,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
       for (const bot of botsRef.current) {
         if (bot.primary) locked.add(bot.profile);
         if (approvalsRef.current.some((a) => a && a.bot && a.bot.name === bot.name)) locked.add(bot.profile);
-        if ((unreadRef.current[bot.name] || 0) > 0) locked.add(bot.profile);
         const st = String(statusesRef.current[bot.name] || '');
         if (st.startsWith('streaming') || st.startsWith('waiting') || st.startsWith('queued')) locked.add(bot.profile);
       }
@@ -729,11 +726,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     }
   }, [applyEvents]);
 
-  const redirectProfile = React.useCallback(async (profile, text, display) => {
+  const redirectProfile = React.useCallback(async (profile, text, display, opts = {}) => {
     const client = clientRef.current;
     if (!client) { setNotice('hosted room: not connected'); return 'error'; }
     try {
-      const result = await client.redirectMember(profile, text, display);
+      const result = await client.redirectMember(profile, text, display, opts);
       if (result && result.event) applyEvents([result.event]);
       if (result && result.redirected) {
         setNotice(`interrupted and resumed: ${result.status}`);

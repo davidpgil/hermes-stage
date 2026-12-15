@@ -42,7 +42,9 @@ command, and the private reply body is not mirrored into Stage.
 - Local transcript persistence across Stage restarts.
 - Large pastes collapse to a `[[ … N lines … ]]` chip in the composer (five or
   more lines, or 2000 or more characters), so a long paste no longer fills the
-  draft or the transcript. The chip body is sent whole to the model and the room
+  draft or the transcript. The chip body is sent to the model up to the room
+  prompt cap (32K total, 8K per message); a larger body is truncated with an
+  explicit marker. The room
   bubble keeps the compact chip; **Ctrl+P** expands or folds it.
 - Completed transcript bubbles always show their full frame. There is no
   collapse/expand toggle, but each dialogue bubble has a clickable `⧉` copy icon
@@ -70,7 +72,7 @@ command, and the private reply body is not mirrored into Stage.
 - Sleep/awake presence: the default profile is awake; other members start dim and
   wake on focus, mention, a member turn, or a due cron job. A cron-woken profile
   stays awake while its job is outstanding and through a short report grace;
-  focused, busy, approval-holding, and unread profiles also stay awake. A cron
+  focused, busy, and approval-holding profiles also stay awake. A cron
   wake sleeps after its hold when idle.
 - The profile feed: public Bot Chat speech, cron reports, and background-process /
   delegation notifications mirrored from each profile's `state.db`. Feed polls
@@ -310,7 +312,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.98.0**
+Current release: **0.98.1**
 
 ## License
 

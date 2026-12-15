@@ -33,7 +33,11 @@ export function wakeMember(presence, profile, { now = Date.now(), holdMs = 0 } =
   if (!presence || !profile) return false;
   if (!Object.prototype.hasOwnProperty.call(presence.awake, profile)) return false;
   presence.awake[profile] = true;
-  presence.holdUntil[profile] = holdMs > 0 ? now + holdMs : 0;
+  if (holdMs > 0) {
+    presence.holdUntil[profile] = Math.max(presence.holdUntil[profile] || 0, now + holdMs);
+  } else {
+    presence.holdUntil[profile] = 0;
+  }
   return true;
 }
 

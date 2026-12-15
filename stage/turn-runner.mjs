@@ -10,6 +10,7 @@ import {
 import { cleanInlineDiff, stripAnsi } from './text-utils.mjs';
 import {
   generationOf, buildMemberPrompt, citedPeers, now, sleep, norm, isPass,
+  pickRuntimeFields, pickUsageFields,
 } from './room-protocol.mjs';
 
 export function appendStream(room, row, type, payload) {

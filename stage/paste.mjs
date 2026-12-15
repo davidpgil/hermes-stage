@@ -9,6 +9,8 @@
 
 export const LARGE_PASTE_LINES = 5;
 export const LARGE_PASTE_CHARS = 2000;
+export const MAX_PASTE_CHARS = 8000;
+export const MAX_PASTE_TOKENS = 8;
 
 const WS_RE = /\s+/g;
 
@@ -94,8 +96,6 @@ function tokenChips(value, tokens) {
 
 export const pasteChips = (value, tokens) =>
   tokenChips(value, tokens).filter((c) => c.token.kind === 'paste' || c.token.kind == null);
-
-export const hasPasteChip = (value, tokens) => pasteChips(value, tokens).length > 0;
 
 /**
  * Expand the chip under the cursor (or the last chip) into editable text.

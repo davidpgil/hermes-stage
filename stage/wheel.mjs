@@ -70,6 +70,14 @@ export function computeWheelStep(state, dir, now) {
     : nativeStep(state, dir, now);
 }
 
+/** Vertical wheel only: bit 64 plus low button bits 0/1. Horizontal 66/67 return 0. */
+export function wheelDirection(button) {
+  if ((button & 64) === 0) return 0;
+  const base = button & 3;
+  if (base > 1) return 0;
+  return base === 0 ? 1 : -1;
+}
+
 function nativeStep(state, dir, now) {
   if (state.wheelMode && now - state.time > WHEEL_MODE_IDLE_DISENGAGE_MS) {
     state.wheelMode = false;
