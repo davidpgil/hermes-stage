@@ -188,4 +188,3 @@ export function ApprovalCard({ approval, selected, t, columns, maxCommandRows = 
       wrap: 'truncate-end',
     }, `${i === sel ? '▸ ' : '  '}${i + 1}. ${APPROVAL_LABELS[choice] || choice}`))));
 }
-

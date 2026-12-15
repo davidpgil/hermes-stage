@@ -4,6 +4,28 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.98.2] - 2026-12-15
+
+### Fixed
+
+- Removed the extra blank line at EOF from the seven files flagged by
+  `git diff --check`.
+- README composer keymap now lists Ctrl+P as the paste-chip toggle and Up/Down
+  as prompt history; the missing `wrap-ansi` dependency is documented.
+- `docs/configuration.md` no longer claims cron wake, profile feed, and transcript
+  persistence were removed; the legacy section now describes the retired
+  session-per-profile design.
+- `docs/development.md` lists `stage/profile-feed.mjs` and `stage/ticket-broker.py`.
+- The pre-commit version label now names `stage/stage-config.mjs`; the
+  local-handle comment uses a neutral handle.
+- Status-row duration, idle, and cache checks reserve stock maximum widths, and
+  the panel bar keeps the focused name visible at the 41-column minimum.
+- `profile-feed.mjs` treats an empty feed-state path as a no-op and writes feed
+  state with owner-only modes.
+- Clipboard xclip runs only when `DISPLAY` is set and receives a minimal env
+  instead of the full process environment.
+- Room paste metadata is filtered to labels present in the display text.
+
 ## [0.98.1] - 2026-12-15
 
 ### Fixed
@@ -880,9 +902,9 @@ All notable changes to Hermes Stage are documented here. The format follows
 
 ### Fixed
 
-- A handle glued to sentence punctuation (`@mieu:`, `@mieu.`) now resolves. The name
+- A handle glued to sentence punctuation (`@name:`, `@name.`) now resolves. The name
   resolver trims trailing `:`/`.` instead of swallowing them into the token, which
-  previously made a mid-sentence mention route to nobody (a user typing `@nei:` fell
+  previously made a mid-sentence mention route to nobody (a user typing `@name:` fell
   back to the whole room).
 - A settled approval card no longer lingers in the UI. Approvals are re-read at turn
   end and dropped for that session, and dropped on `/stop` or turn cancellation, so a

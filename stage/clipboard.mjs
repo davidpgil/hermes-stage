@@ -20,14 +20,21 @@ export function copyToClipboard(text) {
   } catch {
     // stdout may be closed during shutdown; xclip below still covers a local terminal.
   }
+  const display = process.env.DISPLAY;
+  if (!display) {
+    return sent;
+  }
   try {
     // `input` only reaches the child when stdin is a pipe. `stdio: 'ignore'`
     // silently discards it, so xclip cleared the clipboard instead of setting it.
+    const env = { DISPLAY: display, PATH: process.env.PATH || '' };
+    if (process.env.HOME) env.HOME = process.env.HOME;
+    if (process.env.XAUTHORITY) env.XAUTHORITY = process.env.XAUTHORITY;
     execFileSync('xclip', ['-selection', 'clipboard'], {
       input: value,
       timeout: 3000,
       stdio: ['pipe', 'ignore', 'ignore'],
-      env: { ...process.env, DISPLAY: process.env.DISPLAY || ':0' },
+      env,
     });
     sent = true;
   } catch {
@@ -35,4 +42,3 @@ export function copyToClipboard(text) {
   }
   return sent;
 }
-

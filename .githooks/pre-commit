@@ -25,6 +25,20 @@ if [ -f "$local_denylist" ]; then
   done < "$local_denylist"
 fi
 
+# Handle-only gate: profile handles are case-insensitive, but ordinary words
+# such as "seed" must not trip the broader local-name scan.
+local_handles=()
+for name in "${local_names[@]}"; do
+  case "$name" in
+    *[!A-Za-z0-9_-]*) continue ;;
+  esac
+  local_handles+=("@$name")
+done
+handle_re=''
+if [ "${#local_handles[@]}" -gt 0 ]; then
+  handle_re="$(printf '%s\n' "${local_handles[@]}" | paste -sd'|' -)"
+fi
+
 for path in "${staged[@]}"; do
   case "$path" in
     .githooks/*|scripts/pr-text-gate.sh) continue ;;
@@ -36,6 +50,10 @@ for path in "${staged[@]}"; do
   fi
   if printf '%s\n' "$content" | grep -nEi "$profile_count_re"; then
     note "sanitization ERROR: fixed profile count found in $path"
+    fail=1
+  fi
+  if [ -n "$handle_re" ] && printf '%s\n' "$content" | grep -nEi -- "($handle_re)([.:]|[^A-Za-z0-9_-]|$)"; then
+    note "sanitization ERROR: local profile handle found in $path"
     fail=1
   fi
   for name in "${local_names[@]}"; do
@@ -70,7 +88,7 @@ check_version() {
 check_version 'stage/package.json' "$package_version"
 check_version 'stage/package-lock.json' "$lock_version"
 check_version 'stage/package-lock.json packages[""].version' "$lock_root_version"
-check_version 'stage/entry.mjs STAGE_VERSION' "$entry_version"
+check_version 'stage/stage-config.mjs STAGE_VERSION' "$entry_version"
 check_version 'README.md current version' "$readme_version"
 
 # Changelog is a required release surface, linked from the README and documented.

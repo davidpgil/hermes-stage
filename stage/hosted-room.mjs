@@ -1166,4 +1166,3 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     refreshFeed: () => { feedRef.current?.poll?.(); },
   };
 }
-

@@ -181,4 +181,3 @@ export function TimelineRail({
     }),
     hasBelow ? marker('▼', 'timeline-below') : null);
 }
-

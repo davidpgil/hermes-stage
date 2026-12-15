@@ -28,11 +28,13 @@ import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS } from './paste.mjs';
 export { buildMemberPrompt, resolveMentions, MAX_PROMPT_CHARS, MAX_RECENT_MESSAGE_CHARS, TRUNCATION_MARK } from './room-protocol.mjs';
 
 /** Keep caller-supplied paste metadata bounded and shaped; never persist arbitrary payloads. */
-function sanitizePastes(pastes) {
+function sanitizePastes(pastes, displayText = '') {
   if (!Array.isArray(pastes)) return null;
+  const display = displayText == null ? '' : String(displayText);
   const out = [];
   for (const paste of pastes.slice(0, MAX_PASTE_TOKENS)) {
     if (!paste || typeof paste.label !== 'string' || typeof paste.text !== 'string') continue;
+    if (display && !display.includes(paste.label)) continue;
     out.push({
       label: paste.label.slice(0, 160),
       text: paste.text.slice(0, MAX_PASTE_CHARS),
@@ -358,7 +360,7 @@ export class PluginRoom {
   async send(text, { threadId, displayText, pastes } = {}) {
     const payload = { text, thread_id: threadId };
     if (displayText != null) payload.display_text = displayText;
-    const safePastes = sanitizePastes(pastes);
+    const safePastes = sanitizePastes(pastes, displayText);
     if (safePastes) payload.pastes = safePastes;
     const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
     const mentioned = resolveMentions(text, this.members);
@@ -537,7 +539,7 @@ export class PluginRoom {
         targets: [member.display_name || member.profile],
       };
       if (display != null) payload.display_text = display;
-      const pastes = sanitizePastes(opts.pastes);
+      const pastes = sanitizePastes(opts.pastes, display);
       if (pastes) payload.pastes = pastes;
       const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
       row.discussion.recent.push({ speaker: 'You', text });

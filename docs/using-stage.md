@@ -293,4 +293,3 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 ```
 
 See also: [Configuration](configuration.md), [Architecture](architecture.md).
-

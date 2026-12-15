@@ -99,7 +99,8 @@ command, and the private reply body is not mirrored into Stage.
 - `/stop` cancels the discussion and interrupts active member sessions; `/continue` resumes a bounded discussion with a fresh budget.
 - `/statusbar [on|off|top|bottom]` toggles or moves the data row; `/quit` exits.
 - Stock composer keymap: Ctrl+A/E, Ctrl+U/K, Ctrl+W, Alt+D, Alt+B/F, Ctrl+Z/Y,
-  Ctrl+P/N, Home/End, Ctrl+Backspace/Delete, Ctrl+D, and Tab-to-accept.
+  Ctrl+P (paste-chip toggle), Home/End, Ctrl+Backspace/Delete, Ctrl+D, and
+  Tab-to-accept. Up/Down recall prompt history when the draft has no line to move.
 - The composer wraps a large draft across terminal rows and keeps the cursor row
   and its cursor cell visible (up to eight rows). The composer, data row, and panel
   bar fill the body width; the body includes the right rail and the transcript is
@@ -123,7 +124,7 @@ command, and the private reply body is not mirrored into Stage.
 - **Node 22.5+** on `PATH` (Node 26 tested).
 - The `hermes` CLI on `PATH` (or point `HERMES_STAGE_HERMES_BIN` at it):
   `stage/host-grant.py` mints the ticket through it.
-- The Stage dependencies `ink`, `react`, and `string-width` installed once with npm.
+- The Stage dependencies `ink`, `react`, `string-width`, and `wrap-ansi` installed once with npm.
 - Each non-default profile must be served by that gateway.
 
 ## Install
@@ -214,8 +215,9 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   text in a profile lens while that profile responds redirects its live turn.
   Ink's default Ctrl+C exit is disabled so Stage owns this clear/interrupt/exit path.
 - **Composer editing:** Ctrl+A/E, Ctrl+U/K, Ctrl+W, Alt+D, Alt+B/F, Ctrl+Z/Y,
-  Ctrl+P/N, Home/End, Ctrl+Backspace/Delete, Ctrl+D, and Tab to accept an open
-  completion row. A draft longer than the terminal width wraps into rows; the
+  Ctrl+P (expand or fold a paste chip), Home/End, Ctrl+Backspace/Delete, Ctrl+D,
+  and Tab to accept an open completion row. Up/Down recall prompt history when
+  the draft has no line to move. A draft longer than the terminal width wraps into rows; the
   composer grows to at most eight rows and scrolls its window so the cursor
   being edited stays visible.
 - **`@` references:** `@diff`, `@staged`, `@file:`, `@folder:`, `@git:`, `@url:`,
@@ -312,7 +314,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.98.1**
+Current release: **0.98.2**
 
 ## License
 

@@ -8,11 +8,15 @@ import { activeToolLabel } from './tool-labels.mjs';
 export function StagePanelBar({ focusedName, total, view, t, columns, version }) {
   const width = Math.max(10, columns - 2);
   const lens = view && view !== 'stage' ? `${String(view).split(' · ')[0]} lens` : 'room';
-  const head = `Hermes Stage v${version} · ${lens} · ${total} profiles · focus `;
+  const compact = columns < 60;
+  const head = compact
+    ? `Stage v${version} · ${lens} · ${total} · `
+    : `Hermes Stage v${version} · ${lens} · ${total} profiles · focus `;
+  const nameWidth = Math.max(1, width - stringWidth(head));
   return React.createElement(Box, { width, marginBottom: 0 },
     React.createElement(Text, { wrap: 'truncate-end', width },
       React.createElement(Text, { color: t.primary, bold: true }, head),
-      React.createElement(Text, { color: 'yellow', bold: true }, focusedName)));
+      React.createElement(Text, { color: 'yellow', bold: true }, fitText(focusedName, nameWidth))));
 }
 
 export function shortModelLabel(model) {
@@ -97,6 +101,13 @@ function formatDurationMs(ms) {
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
   return h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+const MAX_DURATION_WIDTH = Math.max(stringWidth('59m 59s'), stringWidth('99h 59m'));
+
+function promptCacheWidestTimeLeft(warmUntil, nowMs) {
+  const hours = Math.floor(Math.max(0, warmUntil - nowMs / 1000) / 3600);
+  return hours ? `${hours}h 59m` : '<1m';
 }
 
 function toMs(value) {
@@ -256,12 +267,12 @@ export function StatusDataRow({
   const { leftWidth, rightWidth, separatorWidth } = statusRuleWidths(columns, rightLabel, essentialsWidth);
   let tailBudget = Math.max(0, leftWidth - essentialsWidth);
   const tail = [];
-  const fits = (text) => {
-    const w = stringWidth(' │ ') + stringWidth(text);
+  const fitsWidth = (w) => {
     if (tailBudget < w) return false;
     tailBudget -= w;
     return true;
   };
+  const fits = (text) => fitsWidth(stringWidth(' │ ') + stringWidth(text));
   const addTail = (key, text, color) => tail.push({ key, prefix: ' │ ', text, color });
 
   if (segs.bar && bar && fits(`[${bar}] ${pctText}`)) {
@@ -271,14 +282,17 @@ export function StatusDataRow({
 
   const startedAt = toMs(runtime && runtime.started_at);
   const sessionDuration = startedAt > 0 ? formatDurationMs(now - startedAt) : '';
-  if (segs.duration && sessionDuration && fits(`◷ ${sessionDuration}`)) {
+  if (segs.duration && sessionDuration
+      && fitsWidth(stringWidth(' │ ') + stringWidth('◷ ') + MAX_DURATION_WIDTH)) {
     addTail('duration', `◷ ${sessionDuration}`, t.muted);
   }
 
   const lastActive = toMs(runtime && runtime.last_active_at);
-  if (!busy && lastActive > 0 && fits(`✓ ${formatDurationMs(now - lastActive)}`)) {
+  if (!busy && lastActive > 0) {
     const idleText = `✓ ${formatDurationMs(now - lastActive)}`;
-    addTail('idle', idleText, t.muted);
+    if (fitsWidth(stringWidth(' │ ') + stringWidth('✓ ') + MAX_DURATION_WIDTH)) {
+      addTail('idle', idleText, t.muted);
+    }
   }
 
   const warmUntil = u.cache_warm_until;
@@ -287,7 +301,12 @@ export function StatusDataRow({
     const cacheText = cacheLive
       ? `● live ${promptCacheTimeLeft(warmUntil, now)}`
       : '○ cold';
-    if (fits(cacheText)) addTail('cache', cacheText, cacheLive ? t.ok : t.warn);
+    const cacheMaxWidth = cacheLive
+      ? stringWidth(`● live ${promptCacheWidestTimeLeft(warmUntil, now)}`)
+      : stringWidth('○ cold');
+    if (fitsWidth(stringWidth(' │ ') + cacheMaxWidth)) {
+      addTail('cache', cacheText, cacheLive ? t.ok : t.warn);
+    }
   }
 
   if (segs.compressions && typeof u.compressions === 'number' && u.compressions > 0

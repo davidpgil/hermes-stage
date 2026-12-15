@@ -129,6 +129,7 @@ export function cronJobNameFromText(text) {
 }
 
 export function loadFeedState(path) {
+  if (!path) return { version: FEED_STATE_VERSION, cursors: {} };
   try {
     const value = JSON.parse(readFileSync(path, 'utf8'));
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -144,11 +145,12 @@ export function loadFeedState(path) {
 }
 
 export function saveFeedState(path, state) {
+  if (!path) return;
   try {
-    mkdirSync(dirname(path), { recursive: true });
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     const tmp = `${path}.tmp-${process.pid}`;
     state.version = FEED_STATE_VERSION;
-    writeFileSync(tmp, JSON.stringify(state, null, 2));
+    writeFileSync(tmp, JSON.stringify(state, null, 2), { mode: 0o600 });
     renameSync(tmp, path);
   } catch {
     // Feed state is an optimization, not a correctness requirement.

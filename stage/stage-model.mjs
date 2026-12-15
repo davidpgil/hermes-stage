@@ -307,4 +307,3 @@ export function approvalsForProfile(approvals, view) {
   if (!view || view === 'stage') return [];
   return (Array.isArray(approvals) ? approvals : []).filter((a) => a && a.bot && a.bot.name === view);
 }
-

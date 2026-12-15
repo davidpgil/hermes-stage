@@ -130,17 +130,12 @@ stream; the driver reads each completed turn with `session.resume`.
 - `@name` — routed by the plugin room's handles; display names are normalized to
   profile handles before sending.
 
-## Removed plugin-side controls
+## Legacy session-per-profile design
 
-These were part of the old session-per-profile design and are no longer used:
-
-- Capacity gates and endpoint occupancy probing (`/props`, `/slots`).
-- Lazy per-profile connections and cron-watcher waking.
-- The public profile speech feed and cron-report mirroring.
-- Local transcript persistence in `state/hermes-stage-room.json`.
-- Idle `session.info` refresh and per-profile reconnect/session creation.
-
-The durable room log is the transcript source; Stage keeps only in-memory bubbles.
+The older session-per-profile build is retired. Current Stage owns one room log
+and drives each profile through gateway sessions as described above. The local
+room-state JSON is a UI transcript cache, not the gateway session source; the
+gateway's session and durable room data remain authoritative.
 
 ## Theme and colors
 

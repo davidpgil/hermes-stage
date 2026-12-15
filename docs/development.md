@@ -28,6 +28,8 @@ stage/reconnect.mjs    Bounded reconnect policy
 stage/status.mjs       Status-board source resolution
 stage/rpc-retry.mjs    Retry policy for idempotent RPC reads
 stage/cron-watch.mjs   Non-LLM cron due-time watcher
+stage/profile-feed.mjs Public profile speech, cron, and notification feed
+stage/ticket-broker.py  Warm host-scoped gateway ticket broker
 stage/room-members.mjs Frozen roster member-list helpers
 stage/commands.mjs     Composer slash and @ catalog rows
 stage/transcript-model.mjs Pure line-budget, ordering, timeline, and scrollbar math

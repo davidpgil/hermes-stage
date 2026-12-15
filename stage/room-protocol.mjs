@@ -75,7 +75,7 @@ export function resolveMentions(text, members) {
   const out = [];
   const seen = new Set();
   for (const match of raw.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
-    // A handle glued to sentence punctuation (`@mieu:` / `@mieu.`) must still resolve:
+    // A handle glued to sentence punctuation (`@name:` / `@name.`) must still resolve:
     // trim trailing separators that are not part of a profile name.
     const h = match[1].toLowerCase().replace(/[.:]+$/, '');
     const profile = handles.get(h);
