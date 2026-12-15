@@ -224,11 +224,16 @@ change and `hermes pm install` commits that generation.
 ## Data row
 
 The data row shows the focused member from the gateway's `session.info` and
-`session.usage` frames: model and reasoning effort, context usage, token rate,
-latency, cache hit, compressions, active subagents, totals, capacity, credit
-spend, thinking, active tool, queued state and elapsed time. The row paints the
-essentials first (state, model, context) and drops optional tails and the
-right-hand title/cwd when the width cannot fit them. `/statusbar
+`session.usage` frames and follows stock Hermes field order and disclosure gates:
+status, model plus reasoning effort and fast, context usage (or a compact token
+count on narrow terminals), the focus badge, the context bar and percent, session
+duration, idle since the last activity, prompt cache live/cold, compressions,
+cache hit, latency, token rate, active subagents, the resume hint, and dev credit
+spend, followed by Stage-only queue and capacity labels. Battery, voice state,
+live session count, background-process count, and the delegation HUD are stock
+app-local fields that the Stage gateway payload does not carry; they are omitted
+rather than fabricated. The row paints the essentials first and drops optional
+tails and the right-hand title/cwd when the width cannot fit them. `/statusbar
 [on|off|top|bottom]` toggles or moves it. The data row and active rail button use
 a solid yellow orb while a member is busy; a queued profile uses a green spinner
 and a connecting profile uses a blinking yellow orb. Awake profiles use a grey

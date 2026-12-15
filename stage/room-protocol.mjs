@@ -28,7 +28,7 @@ export const isPass = (s) => !norm(s) || /^\(?\s*pass\s*\)?\.?$/i.test(norm(s));
 const RUNTIME_INFO_FIELDS = [
   'model', 'provider', 'reasoning_effort', 'reasoning_effort_wire', 'fast',
   'cwd', 'branch', 'title', 'started_at', 'last_active_at', 'running',
-  'turn_started_at', 'execution_generation',
+  'turn_started_at', 'execution_generation', 'project',
 ];
 const RUNTIME_USAGE_FIELDS = [
   'model', 'input', 'output', 'prompt', 'completion', 'reasoning', 'total',

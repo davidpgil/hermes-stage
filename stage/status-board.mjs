@@ -43,21 +43,31 @@ export function statusModelLabel(runtime, modelHint = '') {
 export function statusActivity(status, { hasApproval = false, unreadCount = 0, tick = 0, t = {} } = {}) {
   const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
   const raw = String(status || '');
-  if (hasApproval) return { glyph: '!', label: 'approval', color: '#2ecc71' };
-  if (raw === 'error') return { glyph: '●', label: 'error', color: t.error || '#ff5555' };
-  if (unreadCount > 0) return { glyph: '●', label: 'unread', color: '#5aa9ff' };
-  if (raw.startsWith('queued')) return { glyph: spinner, label: 'queued', color: '#2ecc71' };
+  if (hasApproval) return { glyph: '!', label: 'approval', color: t.ok || '#2ecc71', busy: false };
+  if (raw === 'error') return { glyph: '●', label: 'error', color: t.error || '#ff5555', busy: false };
+  if (unreadCount > 0 && raw === 'ready') {
+    return { glyph: '●', label: 'unread', color: '#5aa9ff', busy: false };
+  }
   if (raw === 'not-ready' || raw === 'offline') {
-    return { glyph: '○', label: raw === 'offline' ? 'offline' : 'asleep', color: 'gray' };
+    return {
+      glyph: '○',
+      label: raw === 'offline' ? 'offline' : 'asleep',
+      color: 'gray',
+      busy: false,
+    };
   }
   if (raw === 'connecting') {
-    const glyph = tick % 2 === 0 ? '●' : '';
-    return { glyph, label: 'connecting', color: t.primary || '#FFD700' };
+    return { glyph: tick % 2 === 0 ? '●' : '', label: 'connecting', color: t.primary || '#FFD700', busy: false };
   }
   if (raw !== 'ready') {
-    return { glyph: '●', label: raw.replace(/…$/, ''), color: t.primary || '#FFD700' };
+    return {
+      glyph: spinner,
+      label: raw.replace(/…$/, ''),
+      color: t.primary || '#FFD700',
+      busy: true,
+    };
   }
-  return { glyph: '●', label: 'ready', color: t.muted };
+  return { glyph: '', label: 'ready', color: t.muted, busy: false };
 }
 
 function ctxBar(pct, w = 10) {
@@ -74,27 +84,102 @@ function ctxBarColor(pct, t) {
   return t.ok;
 }
 
-function formatElapsed(ms) {
-  const sec = Math.max(0, Math.floor(Number(ms) / 1000));
-  if (sec < 60) return `${sec}s`;
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ${sec % 60}s`;
-  const hr = Math.floor(min / 60);
-  return `${hr}h ${min % 60}m`;
-}
-
-function shortPath(path) {
-  const value = String(path || '').trim();
-  if (!value) return '';
-  const parts = value.split('/').filter(Boolean);
-  return parts.length > 1 ? `…/${parts[parts.length - 1]}` : value;
-}
-
 function compactNumber(n) {
   const v = Number(n) || 0;
   if (v >= 999950) return `${(v / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
   if (v >= 999.5) return `${(v / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
   return String(Math.round(v));
+}
+
+function formatDurationMs(ms) {
+  const total = Math.max(0, Math.floor(Number(ms) / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+function toMs(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n < 1e11 ? n * 1000 : n;
+}
+
+function shortCwd(cwd, max = 28) {
+  const value = String(cwd || '');
+  if (!value) return '';
+  const home = process.env.HOME || '';
+  const p = home && value.startsWith(home) ? `~${value.slice(home.length)}` : value;
+  return p.length <= max ? p : `…${p.slice(-(max - 1))}`;
+}
+
+function fmtCwdBranch(cwd, branch, max = 40) {
+  if (!branch) return shortCwd(cwd, max);
+  const tag = ` (${branch.length > 16 ? `…${branch.slice(-15)}` : branch})`;
+  return `${shortCwd(cwd, Math.max(8, max - tag.length))}${tag}`;
+}
+
+function shortProject(name, max = 18) {
+  const value = String(name || '').trim();
+  return value.length <= max ? value : `${value.slice(0, Math.max(1, max - 1))}…`;
+}
+
+function fmtProjectCwdBranch(cwd, branch, projectName, max = 40) {
+  const project = shortProject(projectName);
+  if (!project) return fmtCwdBranch(cwd, branch, max);
+  const separator = ' · ';
+  const remaining = max - project.length - separator.length;
+  if (remaining < 8) return shortProject(project, max);
+  return `${project}${separator}${fmtCwdBranch(cwd, branch, remaining)}`;
+}
+
+/** Width split between pinned left essentials and the right title/cwd label. */
+export function statusRuleWidths(cols, rightLabel, minLeftContent = 0) {
+  const width = Math.max(1, Math.floor(cols || 1));
+  const desiredSeparatorWidth = width >= 24 ? 3 : 1;
+  const baseMinLeft = width >= 24 ? 8 : 1;
+  const minLeftWidth = Math.min(width, Math.max(baseMinLeft, Math.floor(minLeftContent)));
+  const maxRightWidth = Math.max(0, width - desiredSeparatorWidth - minLeftWidth);
+
+  if (!rightLabel || maxRightWidth <= 0) {
+    return { leftWidth: width, rightWidth: 0, separatorWidth: 0 };
+  }
+
+  const rightWidth = Math.max(0, Math.min(stringWidth(rightLabel), maxRightWidth));
+  const separatorWidth = rightWidth > 0 ? desiredSeparatorWidth : 0;
+  const leftWidth = Math.max(1, width - separatorWidth - rightWidth);
+  return { leftWidth, rightWidth, separatorWidth };
+}
+
+/** Stock progressive-disclosure gates for the status tail. */
+export function statusBarSegments(cols) {
+  const w = Math.max(1, Math.floor(cols || 1));
+  return {
+    compactCtx: w < 72,
+    bar: w >= 72,
+    duration: w >= 76,
+    compressions: w >= 80,
+    voice: w >= 84,
+    bg: w >= 88,
+    subagents: w >= 92,
+    cacheHit: w >= 96,
+    latency: w >= 104,
+    tps: w >= 110,
+  };
+}
+
+function promptCacheLive(warmUntil, nowMs) {
+  return typeof warmUntil === 'number' && Number.isFinite(warmUntil)
+    ? nowMs < warmUntil * 1000
+    : undefined;
+}
+
+function promptCacheTimeLeft(warmUntil, nowMs) {
+  const remaining = Math.floor(warmUntil - nowMs / 1000);
+  if (remaining < 60) return '<1m';
+  const minutes = Math.floor(remaining / 60) % 60;
+  const hours = Math.floor(remaining / 3600);
+  return hours ? (minutes ? `${hours}h ${minutes}m` : `${hours}h`) : `${minutes}m`;
 }
 
 export function StatusDataRow({
@@ -121,97 +206,177 @@ export function StatusDataRow({
     ? Math.max(0, Math.min(100, Math.round(u.context_percent)))
     : (max ? Math.max(0, Math.min(100, Math.round((used / max) * 100))) : null);
   const estimated = u.context_estimated ? '~' : '';
+  const segs = statusBarSegments(columns);
   const contextLabel = max
-    ? `${estimated}${compactNumber(used)}/${compactNumber(max)}`
-    : total
+    ? (segs.compactCtx
+      ? `${estimated}${compactNumber(used)} tok`
+      : `${estimated}${compactNumber(used)}/${compactNumber(max)}`)
+    : total > 0
       ? `${compactNumber(total)} tok`
       : '';
-  const bar = max && pct !== null ? ctxBar(pct) : '';
+  const bar = !segs.compactCtx && max && pct !== null ? ctxBar(pct) : '';
   const pctText = pct !== null ? `${estimated}${pct}%` : '';
   const barColor = ctxBarColor(pct, t);
-  const model = shortModelLabel((runtime && runtime.model) || modelHint || '');
-  const effort = effortLabel(runtime && runtime.reasoning_effort, runtime && runtime.reasoning_effort_wire);
-  const modelLabelText = [model || '—', effort, runtime && runtime.fast ? 'fast' : ''].filter(Boolean).join(' ');
+  const model = fitText(statusModelLabel(runtime, modelHint), Math.max(8, columns - 30));
   const activity = statusActivity(status, { hasApproval, unreadCount, tick, t });
+  const busy = activity.busy;
+  const now = Date.now();
+
+  let stateText = activity.glyph ? `${activity.glyph} ${activity.label}` : activity.label;
+  if (busy) {
+    const started = live && live.startedAt
+      ? Number(live.startedAt)
+      : toMs(runtime && runtime.started_at);
+    if (started > 0) stateText += ` · ${formatDurationMs(now - started)}`;
+    if (tool) {
+      const label = activeToolLabel(tool, now);
+      if (label) stateText = `${stateText} ${fitText(label, 34)}`;
+    } else if (thinking) {
+      stateText = `${stateText} ◇ Thinking…`;
+    }
+  }
 
   const chunks = [];
   chunks.push({ key: 'lead', prefix: '', text: '─ ', color: t.border });
-  chunks.push({ key: 'state', prefix: '', text: `${activity.glyph} ${activity.label}`, color: activity.color });
-  chunks.push({ key: 'model', prefix: ' │ ', text: modelLabelText, color: t.muted });
+  chunks.push({ key: 'state', prefix: '', text: stateText, color: activity.color });
+  chunks.push({ key: 'model', prefix: ' │ ', text: model, color: t.muted });
   if (contextLabel) chunks.push({ key: 'ctx', prefix: ' │ ', text: contextLabel, color: t.muted });
-
-  const tail = [];
-  const addTail = (key, text, color, dim = false) => tail.push({ key, prefix: ' │ ', text, color, dim });
-  if (bar) addTail('bar', `[${bar}] ${pctText}`, barColor);
-  const busy = status !== 'ready' && status !== 'not-ready' && status !== 'offline' && status !== 'error';
-  let elapsedSince = 0;
-  if (busy) {
-    elapsedSince = live && live.startedAt
-      ? Date.now() - live.startedAt
-      : (runtime && runtime.started_at ? Date.now() - Number(runtime.started_at) * 1000 : 0);
-  }
-  if (elapsedSince > 0) addTail('duration', `◷ ${formatElapsed(elapsedSince)}`, t.muted);
-  if (typeof u.compressions === 'number' && u.compressions > 0) {
-    addTail('compressions', `cmp ${u.compressions}`, u.compressions >= 10 ? t.error : u.compressions >= 5 ? t.warn : t.muted);
-  }
-  if (typeof u.cache_hit_pct === 'number') {
-    addTail('cache', `◎ ${u.cache_hit_pct}%`, u.cache_hit_pct >= 70 ? t.ok : u.cache_hit_pct >= 40 ? t.warn : t.muted);
-  }
-  if (typeof u.avg_latency_s === 'number') addTail('latency', `◷ ${u.avg_latency_s.toFixed(1)}s`, t.muted);
-  const tpsValue = typeof u.avg_tps === 'number' && u.avg_tps > 0
-    ? u.avg_tps
-    : (live && typeof live.tps === 'number' ? live.tps : 0);
-  if (tpsValue > 0) addTail('tps', `↑ ${Math.round(tpsValue)} t/s`, t.muted);
-  if (typeof u.active_subagents === 'number' && u.active_subagents > 0) {
-    addTail('subagents', `⛓ ${u.active_subagents}`, t.muted);
-  }
-  if (total > 0) addTail('total', `Σ ${compactNumber(total)} tok`, t.muted);
-  if (capacityInfo && capacityInfo.max) {
-    addTail('capacity', `cap ${capacityInfo.max}/${capacityInfo.slots}${capacityInfo.mode === 'serial' ? ' serial' : ''}`, t.muted);
-  }
-  if (typeof u.dev_credits_spent_micros === 'number') {
-    addTail('credits', `Δ ${(u.dev_credits_spent_micros / 10000).toFixed(1)}¢`, t.accent);
-  }
-  if (thinking) addTail('thinking', '◇ Thinking…', t.muted);
-  if (tool) addTail('tool', activeToolLabel(tool, Date.now()), t.tool || t.accent);
-  if (queuedCount > 0) addTail('queued', `⏸ ${queuedCount} queued`, t.muted);
-  if (focused) addTail('focus', '◉ focus', t.warn);
+  if (focused) chunks.push({ key: 'focus', prefix: ' │ ', text: '◉ focus', color: t.warn });
 
   const title = runtime && runtime.title && !String(runtime.title).startsWith('Group: ')
     ? String(runtime.title)
     : '';
   const rightLabel = title
-    ? fitText(title, 24)
-    : [shortPath(runtime && runtime.cwd), runtime && runtime.branch ? `⎇ ${runtime.branch}` : ''].filter(Boolean).join(' ');
-  const rightWidth = rightLabel
-    ? Math.max(0, Math.min(30, Math.max(0, columns - 20), stringWidth(rightLabel) + 2))
-    : 0;
-  const showRight = Boolean(rightLabel && rightWidth > 0);
-  const leftWidth = Math.max(10, columns - (showRight ? rightWidth + 3 : 0));
+    ? title
+    : fmtProjectCwdBranch(
+      runtime && runtime.cwd,
+      runtime && runtime.branch,
+      runtime && runtime.project ? runtime.project.name : '',
+      28,
+    );
 
-  const essentialsWidth = chunks.reduce((sum, c) => sum + stringWidth(c.prefix) + stringWidth(c.text), 0);
-  let budget = leftWidth - essentialsWidth;
-  const fitted = [];
-  for (const item of tail) {
-    const w = stringWidth(' │ ') + stringWidth(item.text);
-    if (budget < w) break;
-    budget -= w;
-    fitted.push(item);
+  const essentialsWidth = chunks.reduce(
+    (sum, c) => sum + stringWidth(c.prefix) + stringWidth(c.text),
+    0,
+  );
+  const { leftWidth, rightWidth, separatorWidth } = statusRuleWidths(columns, rightLabel, essentialsWidth);
+  let tailBudget = Math.max(0, leftWidth - essentialsWidth);
+  const tail = [];
+  const fits = (text) => {
+    const w = stringWidth(' │ ') + stringWidth(text);
+    if (tailBudget < w) return false;
+    tailBudget -= w;
+    return true;
+  };
+  const addTail = (key, text, color) => tail.push({ key, prefix: ' │ ', text, color });
+
+  if (segs.bar && bar && fits(`[${bar}] ${pctText}`)) {
+    addTail('bar', `[${bar}] ${pctText}`, barColor);
   }
 
-  const left = React.createElement(Box, { flexDirection: 'row', width: leftWidth, flexShrink: 1, overflow: 'hidden' },
-    ...chunks.flatMap((c) => [
-      c.prefix ? React.createElement(Text, { key: `${c.key}-sep`, color: t.border }, c.prefix) : null,
-      React.createElement(Text, { key: c.key, color: c.color, wrap: 'truncate-end' }, c.text),
-    ]),
-    ...fitted.flatMap((c) => [
-      React.createElement(Text, { key: `${c.key}-sep`, color: t.border }, c.prefix),
-      React.createElement(Text, { key: c.key, color: c.color, dimColor: c.dim, wrap: 'truncate-end' }, c.text),
-    ]));
+  const startedAt = toMs(runtime && runtime.started_at);
+  const sessionDuration = startedAt > 0 ? formatDurationMs(now - startedAt) : '';
+  if (segs.duration && sessionDuration && fits(`◷ ${sessionDuration}`)) {
+    addTail('duration', `◷ ${sessionDuration}`, t.muted);
+  }
 
-  return React.createElement(Box, { height: 1, width: columns, flexShrink: 0, flexDirection: 'row' },
-    left,
-    showRight ? React.createElement(Text, { key: 'status-sep', color: t.border }, ' ─ ') : null,
-    showRight ? React.createElement(Box, { width: rightWidth, flexShrink: 0 },
-      React.createElement(Text, { color: title ? t.accent : t.label, bold: !!title, wrap: 'truncate-end' }, rightLabel)) : null);
+  const lastActive = toMs(runtime && runtime.last_active_at);
+  if (!busy && lastActive > 0 && fits(`✓ ${formatDurationMs(now - lastActive)}`)) {
+    const idleText = `✓ ${formatDurationMs(now - lastActive)}`;
+    addTail('idle', idleText, t.muted);
+  }
+
+  const warmUntil = u.cache_warm_until;
+  const cacheLive = promptCacheLive(warmUntil, now);
+  if (segs.duration && cacheLive !== undefined) {
+    const cacheText = cacheLive
+      ? `● live ${promptCacheTimeLeft(warmUntil, now)}`
+      : '○ cold';
+    if (fits(cacheText)) addTail('cache', cacheText, cacheLive ? t.ok : t.warn);
+  }
+
+  if (segs.compressions && typeof u.compressions === 'number' && u.compressions > 0
+      && fits(`cmp ${u.compressions}`)) {
+    addTail('compressions', `cmp ${u.compressions}`,
+      u.compressions >= 10 ? t.error : u.compressions >= 5 ? t.warn : t.muted);
+  }
+
+  if (segs.cacheHit && typeof u.cache_hit_pct === 'number'
+      && fits(`◎ ${u.cache_hit_pct}%`)) {
+    addTail('cache-hit', `◎ ${u.cache_hit_pct}%`,
+      u.cache_hit_pct >= 70 ? t.ok : u.cache_hit_pct >= 40 ? t.warn : t.muted);
+  }
+
+  if (segs.latency && typeof u.avg_latency_s === 'number'
+      && fits(`◷ ${u.avg_latency_s.toFixed(1)}s`)) {
+    addTail('latency', `◷ ${u.avg_latency_s.toFixed(1)}s`, t.muted);
+  }
+
+  const tpsValue = typeof u.avg_tps === 'number' && u.avg_tps > 0
+    ? u.avg_tps
+    : (live && typeof live.tps === 'number' ? live.tps : 0);
+  if (segs.tps && tpsValue > 0 && fits(`↑ ${Math.round(tpsValue)} t/s`)) {
+    addTail('tps', `↑ ${Math.round(tpsValue)} t/s`, t.muted);
+  }
+
+  const subagents = typeof u.active_subagents === 'number' ? u.active_subagents : 0;
+  if (segs.subagents && subagents > 0 && fits(`⛓ ${subagents}`)) {
+    addTail('subagents', `⛓ ${subagents}`, t.muted);
+  }
+
+  if (!busy && subagents > 0) {
+    const resume = subagents === 1
+      ? '↩ resumes when subagent finishes'
+      : `↩ resumes when ${subagents} subagents finish`;
+    if (fits(resume)) addTail('resume', resume, t.muted);
+  }
+
+  if (typeof u.dev_credits_spent_micros === 'number') {
+    const credits = `Δ ${(u.dev_credits_spent_micros / 10000).toFixed(1)}¢`;
+    if (fits(credits)) addTail('credits', credits, t.accent);
+  }
+
+  // Stage-only surfaces, after the stock tail so they yield first.
+  if (queuedCount > 0 && fits(`⏸ ${queuedCount} queued`)) {
+    addTail('queued', `⏸ ${queuedCount} queued`, t.muted);
+  }
+  if (capacityInfo && capacityInfo.max) {
+    const cap = `cap ${capacityInfo.max}/${capacityInfo.slots}${capacityInfo.mode === 'serial' ? ' serial' : ''}`;
+    if (fits(cap)) addTail('capacity', cap, t.muted);
+  }
+
+  const left = React.createElement(Box, {
+    flexDirection: 'row',
+    width: leftWidth,
+    flexShrink: 1,
+    overflow: 'hidden',
+  },
+  ...chunks.flatMap((c) => [
+    c.prefix ? React.createElement(Text, { key: `${c.key}-sep`, color: t.border }, c.prefix) : null,
+    React.createElement(Text, { key: c.key, color: c.color, wrap: 'truncate-end' }, c.text),
+  ]),
+  ...tail.flatMap((c) => [
+    React.createElement(Text, { key: `${c.key}-sep`, color: t.border }, c.prefix),
+    React.createElement(Text, { key: c.key, color: c.color, wrap: 'truncate-end' }, c.text),
+  ]));
+
+  return React.createElement(Box, {
+    height: 1,
+    width: columns,
+    flexShrink: 0,
+    flexDirection: 'row',
+  },
+  left,
+  rightWidth > 0
+    ? React.createElement(Text, { key: 'status-sep', color: t.border },
+      separatorWidth >= 3 ? ' ─ ' : ' ')
+    : null,
+  rightWidth > 0
+    ? React.createElement(Box, { width: rightWidth, flexShrink: 0 },
+      React.createElement(Text, {
+        color: title ? t.accent : t.label,
+        bold: !!title,
+        wrap: 'truncate-end',
+      }, rightLabel))
+    : null);
 }

@@ -4,6 +4,22 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.98.0] - 2026-12-15
+
+### Changed
+
+- The focused data row now follows stock Hermes field order and disclosure gates:
+  status, model with effort/fast, context usage, focus badge, context bar and
+  percent, session duration, idle since, prompt cache live/cold, compressions,
+  cache hit, latency, token rate, active subagents, resume hint, and dev credit
+  spend, then Stage-only queue and capacity labels. The right label uses the
+  session title or the stock project/cwd/branch label and yields width before the
+  tail. Battery, voice state, live session count, background-process count, and
+  the delegation HUD are stock app-local fields Stage does not receive; they are
+  omitted rather than fabricated.
+- `session.info` runtime capture now keeps `project`, and model labels are
+  truncated so context and the right label cannot be crushed.
+
 ## [0.97.2] - 2026-12-15
 
 ### Changed

@@ -80,11 +80,13 @@ command, and the private reply body is not mirrored into Stage.
   reduced to a dim `<sender> messages <recipient>` line instead of its raw
   background command.
 - A focused data row for the active profile, fed by the gateway's `session.info`
-  and `session.usage` frames: model and reasoning effort, context usage, token
-  rate, latency, cache hit, compressions, subagents, totals, and capacity. The
-  row is width-budgeted and `/statusbar [on|off|top|bottom]` controls its
-  placement. The brain's `cap n/n serial` label comes from a profile-scoped
-  broker using the profile's own scoped credential (no credential enters Stage).
+  and `session.usage` frames: stock order for model and effort, context usage,
+  context bar, session duration, idle since, prompt cache state, compressions,
+  cache hit, latency, token rate, subagents, resume hint, and credit spend, then
+  Stage-only queue and capacity labels. The row is width-gated and
+  `/statusbar [on|off|top|bottom]` controls its placement. The brain's
+  `cap n/n serial` label comes from a profile-scoped broker using the profile's
+  own scoped credential (no credential enters Stage).
 - Rounds and a reply budget that scales with the seated roster.
 - Live turn feedback: reasoning, tool calls and their output stream into the
   member's bubble as the gateway emits them, ending with the settled reply.
@@ -308,7 +310,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.97.2**
+Current release: **0.98.0**
 
 ## License
 
