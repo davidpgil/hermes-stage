@@ -4,6 +4,8 @@ import { join } from 'node:path';
 export const DEFAULT_WATCH_LEAD_MS = 120000;
 export const DEFAULT_WATCH_HOLD_MS = 300000;
 export const DEFAULT_WATCH_INTERVAL_MS = 60000;
+export const DEFAULT_PENDING_GRACE_MS = 120000;
+export const MAX_PENDING_LATE_MS = 20 * 60 * 1000;
 const PAUSED_STATES = new Set(['paused', 'disabled']);
 
 export function readCronJobs(home) {
@@ -36,6 +38,36 @@ export function nextCronJob(jobs, now = Date.now()) {
 
 export function wakeDelay(at, now = Date.now(), leadMs = DEFAULT_WATCH_LEAD_MS) {
   return Math.max(0, at - leadMs - now);
+}
+
+/**
+ * Profiles with a cron job inside the lead window but still outstanding.
+ *
+ * A job's `next_run_at` stays at the scheduled time until the cron worker
+ * records completion; it then advances (recurring) or becomes null/disabled
+ * (one-shot). While a job is inside the lead window, the profile must stay
+ * awake so its feed can mirror the report when it lands. The bounded late
+ * window prevents a stale store from pinning a profile forever.
+ */
+export function pendingCronProfiles(profiles, now = Date.now(), {
+  leadMs = DEFAULT_WATCH_LEAD_MS,
+  maxLateMs = MAX_PENDING_LATE_MS,
+} = {}) {
+  const byProfile = new Map();
+  for (const profile of profiles || []) {
+    const name = profile.name || profile.profile;
+    if (!name || !profile.home) continue;
+    for (const job of readCronJobs(profile.home)) {
+      if (!isActiveJob(job)) continue;
+      const at = Date.parse(job.next_run_at || '');
+      if (!Number.isFinite(at)) continue;
+      if (at > now + leadMs || at < now - maxLateMs) continue;
+      const entry = byProfile.get(name) || { name, jobs: [] };
+      entry.jobs.push({ job, at });
+      byProfile.set(name, entry);
+    }
+  }
+  return [...byProfile.values()];
 }
 
 /**

@@ -29,13 +29,14 @@ are display lenses over the same transcript, not separate private chats.
   buttons with `▲` / `▼` markers when the roster is taller than the frame; STAGE
   stays fixed at the top.
 - A mention and a due cron job both wake a sleeping profile. Cron wake scans every
-  roster profile: it wakes the profile two minutes before the due time and holds
-  it for five minutes after the due time (seven minutes total). A cron report
-  that lands extends the hold by two more minutes. A background sweep expires the
-  hold every 15 seconds; a profile that is focused, busy, or holding an approval
-  stays awake. Mention, focus, and member-turn wakes have no hold and persist
-  until Stage restarts. Sleeping is a Stage UI state only: the gateway and cron
-  jobs still run for a sleeping profile.
+  roster profile and wakes the profile two minutes before the due time. While a
+  job is inside the lead window or still outstanding, a 10-second pending sweep
+  extends the hold, so a long job or a late report does not lose its feed poll.
+  The late window is bounded at 20 minutes; a two-minute grace after the job
+  clears lets the report land. A profile that is focused, busy, has unread
+  replies, or holds an approval stays awake. Mention, focus, and member-turn
+  wakes have no hold and persist until Stage restarts. Sleeping is a Stage UI
+  state only: the gateway and cron jobs still run for a sleeping profile.
 - The composer wraps a large draft instead of clipping it. It grows to at most
   eight rows and windows around the cursor, so the character being edited is
   always visible; the transcript viewport gives up the rows instead of the

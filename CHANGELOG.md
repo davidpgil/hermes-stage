@@ -4,6 +4,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.97.1] - 2026-12-15
+
+### Fixed
+
+- A cron-woken profile no longer loses its report because the fixed wake hold
+  expired first. A 10-second pending sweep reads each profile's cron store and
+  extends the hold while a job is inside the lead window or still outstanding,
+  with a bounded 20-minute late window. A two-minute grace after the job clears
+  lets the report land. Unread replies also keep the profile awake until the lens
+  is viewed, so a delivered response is not hidden by a sleeping tab.
+
 ## [0.97.0] - 2026-12-15
 
 ### Added

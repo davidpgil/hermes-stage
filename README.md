@@ -68,8 +68,10 @@ command, and the private reply body is not mirrored into Stage.
 - Sending a message while a profile is responding redirects that live turn with the
   typed correction; Ctrl+C clears a draft, interrupts a busy profile, or exits.
 - Sleep/awake presence: the default profile is awake; other members start dim and
-  wake on focus, mention, a member turn, or a due cron job, then sleep again after
-  the cron hold when idle.
+  wake on focus, mention, a member turn, or a due cron job. A cron-woken profile
+  stays awake while its job is outstanding and through a short report grace;
+  focused, busy, approval-holding, and unread profiles also stay awake. A cron
+  wake sleeps after its hold when idle.
 - The profile feed: public Bot Chat speech, cron reports, and background-process /
   delegation notifications mirrored from each profile's `state.db`. Feed polls
   run only for active profiles (default, focused, visible in the rail, or awake),
@@ -304,7 +306,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.97.0**
+Current release: **0.97.1**
 
 ## License
 

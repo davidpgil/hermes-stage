@@ -6,7 +6,7 @@
 import React from 'react';
 import { normalizeEndpoint, makeGate, roomMode } from './capacity.mjs';
 import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
-import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS } from './cron-watch.mjs';
+import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PENDING_GRACE_MS, pendingCronProfiles } from './cron-watch.mjs';
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
@@ -128,6 +128,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   approvalsRef.current = approvals;
   const statusesRef = React.useRef({});
   statusesRef.current = statuses;
+  const unreadRef = React.useRef({});
+  unreadRef.current = unread;
   const focusNameRef = React.useRef('');
   focusNameRef.current = focusName;
   const deadRef = React.useRef(false);
@@ -189,6 +191,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
       for (const bot of botsRef.current) {
         if (bot.primary) locked.add(bot.profile);
         if (approvalsRef.current.some((a) => a && a.bot && a.bot.name === bot.name)) locked.add(bot.profile);
+        if ((unreadRef.current[bot.name] || 0) > 0) locked.add(bot.profile);
         const st = String(statusesRef.current[bot.name] || '');
         if (st.startsWith('streaming') || st.startsWith('waiting') || st.startsWith('queued')) locked.add(bot.profile);
       }
@@ -616,6 +619,23 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     watcher.start();
     return () => watcher.stop();
   }, [rosterKey, markAwake, setNotice]);
+
+  // Keep a cron-woken profile awake while its job is still outstanding. A long
+  // job or a report that lands after the fixed hold would otherwise lose its
+  // feed poll; the pending window extends the hold until the cron store advances
+  // or the bounded late window expires.
+  React.useEffect(() => {
+    if (!rosterKey) return;
+    const timer = setInterval(() => {
+      const profiles = rosterRef.current
+        .filter((r) => !r.isDefault && r.home)
+        .map((r) => ({ name: r.profile, home: r.home }));
+      for (const item of pendingCronProfiles(profiles, Date.now())) {
+        markAwake(item.name, { holdMs: DEFAULT_PENDING_GRACE_MS });
+      }
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [rosterKey, markAwake]);
 
   const normalizeMentions = React.useCallback((text) => {
     let body = String(text);

@@ -35,6 +35,6 @@ export const ROOM_STATE_PATH = process.env.HERMES_STAGE_ROOM_STATE
 export const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
   || (ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json` : '');
 export const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
-export const STAGE_VERSION = '0.97.0';
+export const STAGE_VERSION = '0.97.1';
 
 export const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
