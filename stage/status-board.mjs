@@ -142,18 +142,18 @@ function fmtProjectCwdBranch(cwd, branch, projectName, max = 40) {
   const remaining = max - project.length - separator.length;
   if (remaining < 8) return shortProject(project, max);
   const label = `${project}${separator}${fmtCwdBranch(cwd, branch, remaining)}`;
-  return label.length <= max ? label : fitText(label, max);
+  return stringWidth(label) <= max ? label : fitText(label, max);
 }
 
 /** Width split between pinned left essentials and the right title/cwd label. */
-export function statusRuleWidths(cols, rightLabel, minLeftContent = 0) {
+export function statusRuleWidths(cols, rightLabel, minLeftContent = 0, minTailContent = 0) {
   const width = Math.max(1, Math.floor(cols || 1));
   const desiredSeparatorWidth = width >= 24 ? 3 : 1;
   const baseMinLeft = width >= 24 ? 8 : 1;
   const minLeftWidth = Math.min(width, Math.max(baseMinLeft, Math.floor(minLeftContent)));
-  const maxRightWidth = Math.max(0, width - desiredSeparatorWidth - minLeftWidth);
+  const maxRightWidth = Math.max(0, width - desiredSeparatorWidth - minLeftWidth - minTailContent);
 
-  if (!rightLabel || maxRightWidth < 8) {
+  if (!rightLabel || maxRightWidth < 12) {
     return { leftWidth: width, rightWidth: 0, separatorWidth: 0 };
   }
 
@@ -264,7 +264,7 @@ export function StatusDataRow({
     (sum, c) => sum + stringWidth(c.prefix) + stringWidth(c.text),
     0,
   );
-  const { leftWidth, rightWidth, separatorWidth } = statusRuleWidths(columns, rightLabel, essentialsWidth);
+  const { leftWidth, rightWidth, separatorWidth } = statusRuleWidths(columns, rightLabel, essentialsWidth, 34);
   let tailBudget = Math.max(0, leftWidth - essentialsWidth);
   const tail = [];
   const fitsWidth = (w) => {
@@ -279,6 +279,13 @@ export function StatusDataRow({
     addTail('bar', `[${bar}] ${pctText}`, barColor);
   }
   if (focused && fits('◉ focus')) addTail('focus', '◉ focus', t.warn);
+  if (tool) {
+    const label = activeToolLabel(tool, now);
+    const brief = label ? fitText(label, 10) : '';
+    if (brief && fits(brief)) addTail('tool', brief, t.tool || t.accent);
+  } else if (thinking && fits('◇ Thinking…')) {
+    addTail('thinking', '◇ Thinking…', t.muted);
+  }
 
   const startedAt = toMs(runtime && runtime.started_at);
   const sessionDuration = startedAt > 0 ? formatDurationMs(now - startedAt) : '';
@@ -351,13 +358,6 @@ export function StatusDataRow({
   }
 
   // Stage-only surfaces, after the stock tail so they yield first.
-  if (tool) {
-    const label = activeToolLabel(tool, now);
-    const brief = label ? fitText(label, 40) : '';
-    if (brief && fits(brief)) addTail('tool', brief, t.tool || t.accent);
-  } else if (thinking && fits('◇ Thinking…')) {
-    addTail('thinking', '◇ Thinking…', t.muted);
-  }
   if (queuedCount > 0 && fits(`⏸ ${queuedCount} queued`)) {
     addTail('queued', `⏸ ${queuedCount} queued`, t.muted);
   }

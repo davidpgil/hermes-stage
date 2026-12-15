@@ -28,7 +28,10 @@ function trimPastes(pastes) {
     const room = MAX_PERSISTED_PASTE_CHARS - used;
     if (room <= 0) break;
     const kept = text.slice(0, room);
-    out.push({ ...paste, text: kept });
+    out.push({
+      ...paste,
+      text: kept.length < text.length ? `${kept}\n… [paste body truncated]` : kept,
+    });
     used += kept.length;
   }
   return out.length ? out : undefined;

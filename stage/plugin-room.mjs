@@ -23,7 +23,7 @@ import {
 import { RoomEventStore } from './room-event-store.mjs';
 import { runDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
-import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS } from './paste.mjs';
+import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens } from './paste.mjs';
 
 export { buildMemberPrompt, resolveMentions, MAX_PROMPT_CHARS, MAX_RECENT_MESSAGE_CHARS, TRUNCATION_MARK } from './room-protocol.mjs';
 
@@ -359,9 +359,17 @@ export class PluginRoom {
 
   async send(text, { threadId, displayText, pastes } = {}) {
     const payload = { text, thread_id: threadId };
-    if (displayText != null) payload.display_text = displayText;
-    const safePastes = sanitizePastes(pastes, displayText);
-    if (safePastes) payload.pastes = safePastes;
+    const display = displayText == null ? text : String(displayText);
+    const safePastes = sanitizePastes(pastes, display);
+    const rebuilt = expandTokens(display, safePastes || []);
+    if (rebuilt === text) {
+      if (displayText != null) payload.display_text = display;
+      if (safePastes) payload.pastes = safePastes;
+    } else {
+      // The chip display and the model payload diverged; keep the sent body and
+      // drop the compact display rather than persisting a misleading transcript.
+      payload.display_text = text;
+    }
     const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
     const mentioned = resolveMentions(text, this.members);
     const responders = mentioned.length ? mentioned : this.members.map((m) => m.profile);
@@ -538,9 +546,15 @@ export class PluginRoom {
         thread_id: threadId,
         targets: [member.display_name || member.profile],
       };
-      if (display != null) payload.display_text = display;
-      const pastes = sanitizePastes(opts.pastes, display);
-      if (pastes) payload.pastes = pastes;
+      const displayText = display == null ? text : String(display);
+      const pastes = sanitizePastes(opts.pastes, displayText);
+      const rebuilt = expandTokens(displayText, pastes || []);
+      if (rebuilt === text) {
+        payload.display_text = displayText;
+        if (pastes) payload.pastes = pastes;
+      } else {
+        payload.display_text = text;
+      }
       const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
       row.discussion.recent.push({ speaker: 'You', text });
       this._notify();

@@ -314,7 +314,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.98.2**
+Current release: **0.98.3**
 
 ## License
 

@@ -3,6 +3,8 @@
  * budgets, and member prompt assembly. Extracted verbatim from plugin-room.mjs
  * at v0.94.0.
  */
+import { graphemes } from './text-utils.mjs';
+
 export const ROOM_NAME = 'Hermes Stage Room';
 export const MAX_ROUNDS = 3;
 export const MAX_MESSAGES_FLOOR = 10;
@@ -106,8 +108,9 @@ export function buildMemberPrompt({ roomName, member, members, recent, roundInde
   ];
   for (const msg of recent) {
     const full = String(msg.text || '');
-    const text = full.length > MAX_RECENT_MESSAGE_CHARS
-      ? `${full.slice(0, MAX_RECENT_MESSAGE_CHARS)} ${TRUNCATION_MARK}`
+    const chars = graphemes(full);
+    const text = chars.length > MAX_RECENT_MESSAGE_CHARS
+      ? `${chars.slice(0, MAX_RECENT_MESSAGE_CHARS).join('')} ${TRUNCATION_MARK}`
       : full;
     lines.push(`  ${msg.speaker}: ${text}`);
   }

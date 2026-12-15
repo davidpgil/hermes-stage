@@ -4,6 +4,24 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.98.3] - 2026-12-15
+
+### Fixed
+
+- Status-row focus and live tool indicators now have priority over the optional
+  right label and are no longer evicted first. The tool label is compacted to a
+  short chip so it remains visible at 100-120 columns without clipping model or
+  context. The right label is dropped when fewer than 12 columns remain.
+- `fmtProjectCwdBranch` enforces its maximum in display cells rather than
+  JavaScript code units.
+- Persisted paste bodies that exceed the cap now end with an explicit
+  `… [paste body truncated]` marker instead of being silently cut.
+- Room paste metadata is reconstructed from the display chip and compared with
+  the sent body. A mismatched chip is replaced by the actual body and its paste
+  bodies are dropped.
+- Member-prompt truncation counts grapheme clusters, so a boundary cannot split
+  a surrogate pair.
+
 ## [0.98.2] - 2026-12-15
 
 ### Fixed
