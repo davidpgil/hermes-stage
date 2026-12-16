@@ -9,8 +9,6 @@ it shows every user message and that profile's own replies. A bare message in
 `STAGE` stays in `STAGE` and reaches every seated member. Use `@name` to route
 one message to one profile.
 
-![Hermes Stage room screenshot with private transcript and profile labels pixelated](docs/images/hermes-stage-room.png)
-
 Private room content and profile labels are pixelated; the Stage chrome, STAGE
 button, and date rail remain visible.
 
