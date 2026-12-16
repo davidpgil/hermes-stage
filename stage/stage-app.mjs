@@ -136,6 +136,13 @@ function Stage() {
   const activeProfileRow = room.roster.find((r) => r.name === activeProfileName)
     || room.roster.find((r) => r.profile === activeProfileName);
   const skillsProfile = view === 'stage' ? '' : (activeProfileRow ? activeProfileRow.profile : '');
+  React.useEffect(() => {
+    if (view === 'stage' || !activeProfileRow || !activeProfileRow.profile) return;
+    const timer = setTimeout(() => {
+      feedRefreshRef.current?.(activeProfileRow.profile);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [view, activeProfileRow && activeProfileRow.profile]);
   // Tab order is a render-time projection: the profile that spoke most recently
   // moves to the far left. The frozen room roster itself is not reordered.
   const orderedRoster = orderTabsByLastSpeech(room.roster, room.bubbles);

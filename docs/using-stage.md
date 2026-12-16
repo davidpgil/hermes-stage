@@ -205,8 +205,9 @@ around it stay plugin-side.
   run only for active profiles: the default profile, the focused profile,
   profiles visible in the rail window, and awake profiles. Sleeping profiles
   outside the window are not opened at boot; their latest public row loads on
-  first activation. Member room replies are excluded because the room log carries
-  them.
+  first activation. Opening a profile lens polls that profile immediately instead
+  of waiting for the next interval. Member room replies are excluded because the
+  room log carries them.
 - **Cron:** due jobs wake their profile, and reports appear through the feed.
   Cron scans every roster profile, so a sleeping profile wakes when its job enters
   the lead window regardless of visibility or focus. The gateway runs the job.

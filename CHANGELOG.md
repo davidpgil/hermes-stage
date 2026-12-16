@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.99.8] - 2026-12-16
+
+### Fixed
+
+- Opening a profile lens now polls that profile's feed immediately instead of
+  waiting up to the 15-second feed interval.
+- This removes the delayed appearance of profile feed bubbles when switching to
+  a profile lens. Room bubbles are still loaded from persisted state at startup,
+  not lazily per profile.
+
 ## [0.99.7] - 2026-12-16
 
 ### Fixed

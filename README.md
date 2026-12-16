@@ -31,7 +31,8 @@ body.
 - Large pastes that collapse into chips instead of filling the composer.
 - Per-bubble copy, a clickable timeline, and a draggable scrollbar.
 - In-room approval cards, cron wake, and a profile feed for public speech and
-  background notices.
+  background notices. The feed is active-profile bounded; opening a profile lens
+  polls that profile immediately instead of waiting for the next interval.
 - A focused data row with model, context, cache, latency, token rate, queue, and
   capacity.
 - A per-profile `/` command menu, `/queue`, `/statusbar`, `/stop`, and
@@ -226,7 +227,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **0.99.7**
+Current release: **0.99.8**
 
 ## License
 

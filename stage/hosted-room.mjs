@@ -1172,6 +1172,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     bots: botsRef.current, tools, thinking, unread, clearUnread,
     queues, gates: gatesRef.current, capacity,
-    refreshFeed: () => { feedRef.current?.poll?.(); },
+    refreshFeed: (profile) => { feedRef.current?.poll?.(profile); },
   };
 }
