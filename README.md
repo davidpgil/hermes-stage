@@ -91,8 +91,8 @@ The default profile is always first. Other profiles come from `profiles.list`;
 no profile names are hardcoded.
 
 The boot card centers an MIT-licensed ASCII galaxy 20 columns left of center,
-above the `HERMES-STAGE` wordmark, then a `HOW TO USE` box. The galaxy frame is
-the `galaxy` piece by @bas3line at ascii.rest.
+above the `HERMES-STAGE` wordmark, then a two-column `HOW TO USE` box. The galaxy
+frame is the `galaxy` piece by @bas3line at ascii.rest.
 
 To limit or order the roster:
 
@@ -224,7 +224,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **0.99.4**
+Current release: **0.99.5**
 
 ## License
 

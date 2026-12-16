@@ -229,8 +229,8 @@ authority for final text and approvals.
 
 While the ticket, socket, and roster settle, the boot card centers an
 MIT-licensed ASCII galaxy 20 columns left of center, above the `HERMES-STAGE`
-wordmark, then a `HOW TO USE` box. The galaxy frame is the `galaxy` piece by
-@bas3line at ascii.rest.
+wordmark, then a two-column `HOW TO USE` box. The galaxy frame is the `galaxy`
+piece by @bas3line at ascii.rest.
 
 ```text
 ⠋ Starting room (1/3): minting the gateway ticket. 4s

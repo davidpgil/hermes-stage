@@ -50,55 +50,112 @@ const STAGE_GALAXY = [
 const STAGE_GALAXY_WIDTH = Math.max(...STAGE_GALAXY.map((line) => stringWidth(line)));
 const STAGE_GALAXY_OFFSET = -20;
 
-function galaxyColor(index) {
-  const distance = Math.abs(index - Math.floor(STAGE_GALAXY.length / 2));
-  if (distance <= 2) return 'primary';
-  if (distance <= 5) return 'accent';
-  if (distance <= 8) return 'label';
-  return 'muted';
+const GALAXY_RAMP = ['text', 'primary', 'accent', 'label', 'border', 'muted'];
+
+function parseHex(value) {
+  if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) return null;
+  return [
+    parseInt(value.slice(1, 3), 16),
+    parseInt(value.slice(3, 5), 16),
+    parseInt(value.slice(5, 7), 16),
+  ];
+}
+
+function mixHex(a, b, t) {
+  const pa = parseHex(a);
+  const pb = parseHex(b);
+  if (!pa || !pb) return t < 0.5 ? a : b;
+  const channel = (i) => Math.round(pa[i] + (pb[i] - pa[i]) * t);
+  return `#${channel(0).toString(16).padStart(2, '0')}${channel(1).toString(16).padStart(2, '0')}${channel(2).toString(16).padStart(2, '0')}`;
+}
+
+function galaxyColorAt(x, y, t) {
+  const cx = (STAGE_GALAXY_WIDTH - 1) / 2;
+  const cy = (STAGE_GALAXY.length - 1) / 2;
+  const maxR = Math.hypot(cx, cy);
+  const radius = Math.min(1, Math.hypot((x + 0.5) - cx, (y + 0.5) - cy) / maxR);
+  const scaled = radius * (GALAXY_RAMP.length - 1);
+  const index = Math.min(GALAXY_RAMP.length - 2, Math.floor(scaled));
+  const fraction = scaled - index;
+  return mixHex(t[GALAXY_RAMP[index]], t[GALAXY_RAMP[index + 1]], fraction);
 }
 
 function stageGalaxy(columns, t) {
   const width = Math.max(8, Math.min(STAGE_GALAXY_WIDTH, columns - 2));
   const start = Math.max(0, Math.floor((STAGE_GALAXY_WIDTH - width) / 2));
   const pad = ' '.repeat(Math.max(0, Math.floor((columns - width) / 2) + STAGE_GALAXY_OFFSET));
-  return STAGE_GALAXY.map((line, i) => {
+  return STAGE_GALAXY.map((line, y) => {
     const padded = line.padEnd(STAGE_GALAXY_WIDTH);
     const cropped = padded.slice(start, start + width);
+    const groups = [];
+    for (let i = 0; i < cropped.length; i += 1) {
+      const ch = cropped[i];
+      const color = galaxyColorAt(start + i, y, t);
+      const last = groups[groups.length - 1];
+      if (last && last.color === color) last.text += ch;
+      else groups.push({ color, text: ch });
+    }
     return h(Text, {
-      key: `galaxy-${i}`,
-      color: t[galaxyColor(i)] || t.muted,
+      key: `galaxy-${y}`,
       wrap: 'truncate-end',
-    }, pad + cropped);
+    }, pad, ...groups.map((group, j) => h(Text, {
+      key: `galaxy-${y}-${j}`,
+      color: group.color,
+    }, group.text)));
   });
 }
 
-const STAGE_HELP = [
-  'Enter send  ·  Alt+Enter newline',
-  'Tab / Shift+Tab cycle profiles',
-  '@name route  ·  @ command menu',
-  'Esc STAGE  ·  PgUp/PgDn scroll',
-  'Ctrl+P paste chip  ·  Ctrl+C clear or interrupt',
+const STAGE_HELP_LEFT = [
+  'Enter  send',
+  'Alt+Enter  newline',
+  'Tab / Shift+Tab  profiles',
+  '@name  route',
+  '/  commands',
+  'Esc  STAGE',
+];
+
+const STAGE_HELP_RIGHT = [
+  'PgUp/PgDn  scroll',
+  'Ctrl+P  paste chip',
+  'Ctrl+C  clear/interrupt',
+  'Up/Down  history',
+  'Ctrl+J  newline',
+  'Ctrl+D  exit empty',
 ];
 
 export function StageHelp({ columns, t }) {
   const width = Math.max(20, columns - 2);
   const title = 'HOW TO USE';
   const topDashes = Math.max(0, width - title.length - 5);
-  const textWidth = Math.max(10, width - 4);
+  const inner = Math.max(8, width - 4);
+  const two = inner >= 44;
+  const col = two ? Math.max(12, Math.floor((inner - 1) / 2)) : inner;
+  const rows = Math.max(STAGE_HELP_LEFT.length, STAGE_HELP_RIGHT.length);
+  const cell = (value, color) => {
+    const text = fitText(value, col);
+    return h(Text, { color, wrap: 'truncate-end' },
+      text + ' '.repeat(Math.max(0, col - stringWidth(text))));
+  };
 
   return h(Box, { flexDirection: 'column', marginTop: 1, flexShrink: 0 },
     h(Text, { wrap: 'truncate-end' },
       h(Text, { color: t.border }, '╭─ '),
       h(Text, { color: t.primary, bold: true }, title),
       h(Text, { color: t.border }, ` ${'─'.repeat(topDashes)}╮`)),
-    ...STAGE_HELP.map((item, i) => {
-      const text = fitText(item, textWidth);
-      const pad = ' '.repeat(Math.max(0, width - 4 - stringWidth(text)));
+    ...Array.from({ length: rows }, (_, i) => {
+      if (!two) {
+        return h(Text, { key: `help-${i}`, wrap: 'truncate-end' },
+          h(Text, { color: t.border }, '│ '),
+          cell(STAGE_HELP_LEFT[i] || '', t.muted),
+          h(Text, { color: t.border }, ' │'));
+      }
+      const gap = ' '.repeat(Math.max(1, inner - col * 2));
       return h(Text, { key: `help-${i}`, wrap: 'truncate-end' },
         h(Text, { color: t.border }, '│ '),
-        h(Text, { color: t.muted }, text),
-        h(Text, { color: t.border }, pad + ' │'));
+        cell(STAGE_HELP_LEFT[i] || '', t.label),
+        gap,
+        cell(STAGE_HELP_RIGHT[i] || '', t.muted),
+        h(Text, { color: t.border }, ' │'));
     }),
     h(Text, { color: t.border }, `╰${'─'.repeat(Math.max(0, width - 2))}╯`));
 }

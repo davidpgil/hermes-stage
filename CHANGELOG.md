@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.99.5] - 2026-12-16
+
+### Changed
+
+- The galaxy now uses a radial gradient: the core is lightest, the outer edges
+  are darkest, and the six theme colors interpolate smoothly between them.
+- The `HOW TO USE` box now uses two columns of six short instructions. It falls
+  back to one column on narrow terminals.
+
 ## [0.99.4] - 2026-12-16
 
 ### Changed
