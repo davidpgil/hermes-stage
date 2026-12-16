@@ -227,7 +227,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **0.99.8**
+Current release: **0.99.9**
 
 ## License
 

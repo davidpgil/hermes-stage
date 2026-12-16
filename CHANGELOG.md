@@ -4,6 +4,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.99.9] - 2026-12-16
+
+### Fixed
+
+- Removed the duplicate `MAX_STATE_MESSAGES = 400` default inside
+  `persistence.mjs`. The module now defaults to no bubble-count cap, matching the
+  live `MAX_STATE_MESSAGES = 0` setting.
+- The 64 MB state byte budget remains the only history limit.
+- A running Stage process keeps the old modules in memory; restart it after this
+  release before judging the history or timeline behavior.
+
 ## [0.99.8] - 2026-12-16
 
 ### Fixed

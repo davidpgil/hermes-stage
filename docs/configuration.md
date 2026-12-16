@@ -97,8 +97,10 @@ probe failure gives a single-slot label rather than blocking the room.
 
 The plugin notifies Stage whenever it appends a room event. The UI applies the
 event and state immediately. A slow 15 s poll is only a backstop. The visible
-transcript is persisted locally. There is no per-token stream; the driver reads
-each completed turn with `session.resume`.
+transcript is persisted locally and keeps the full room history; there is no
+400-bubble default. Saved text, parts, and paste bodies are bounded, and the state
+file has a 64 MB byte budget. There is no per-token stream; the driver reads each
+completed turn with `session.resume`.
 
 ## Controls
 

@@ -9,7 +9,9 @@
 
 import { graphemes } from './text-utils.mjs';
 
-export const MAX_STATE_MESSAGES = 400;
+// The room history is not cut by a bubble count. The byte budget below still
+// trims the oldest bubbles if the persisted file exceeds MAX_STATE_BYTES.
+export const MAX_STATE_MESSAGES = 0;
 export const MAX_PERSISTED_PASTE_CHARS = 64000;
 export const MAX_BUBBLE_TEXT_CHARS = 32000;
 export const MAX_PART_CHARS = 8000;
