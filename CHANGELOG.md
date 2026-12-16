@@ -4,6 +4,19 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.99.10] - 2026-12-16
+
+### Changed
+
+- Replaced the flat year/month/day/hour timeline with a year/month/day tree. The
+  selected year expands its months, the selected month expands its days, and
+  unselected branches stay collapsed. Every day with a bubble is clickable.
+- Removed the hourly timeline level.
+- `PgUp` and `PgDn` now scroll by half a viewport, matching stock Hermes.
+- The wheel now moves three rows per event at rest by default. Use
+  `HERMES_STAGE_SCROLL_SPEED` to change the base. Stock acceleration and
+  precision mode remain in place.
+
 ## [0.99.9] - 2026-12-16
 
 ### Fixed

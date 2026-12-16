@@ -46,10 +46,13 @@ export function initWheelAccel(xtermJs = false, base = 1) {
 
 export function readScrollSpeedBase(env = process.env) {
   const raw = String(
-    env.HERMES_TUI_SCROLL_SPEED ?? env.CLAUDE_CODE_SCROLL_SPEED ?? '',
+    env.HERMES_STAGE_SCROLL_SPEED
+      ?? env.HERMES_TUI_SCROLL_SPEED
+      ?? env.CLAUDE_CODE_SCROLL_SPEED
+      ?? '',
   );
   const n = Number.parseFloat(raw);
-  return Number.isFinite(n) && n > 0 ? Math.min(n, 20) : 1;
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 20) : 3;
 }
 
 /** Stock detects xterm.js via XTVERSION; a plugin can only inspect the environment. */

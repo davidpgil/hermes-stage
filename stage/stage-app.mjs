@@ -465,6 +465,7 @@ function Stage() {
   const [skillCatalogError, setSkillCatalogError] = React.useState('');
   const [scrollUp, setScrollUp] = React.useState(0);
   const viewportRef = React.useRef(null);
+  const viewportHeightRef = React.useRef(0);
   const bannerRef = React.useRef(null);
   const scrollMaxRef = React.useRef(0);
   const heightCacheRef = React.useRef(new Map());
@@ -1157,8 +1158,18 @@ function Stage() {
       switchView(tabCursor);
       return;
     }
-    if (key.pageUp) { scrollBy(4); return; }
-    if (key.pageDown) { scrollBy(-4); return; }
+    if (key.pageUp) {
+      const viewport = viewportHeightRef.current || Math.max(6, rows - 8);
+      const step = Math.max(4, Math.floor(viewport / 2));
+      scrollBy(step);
+      return;
+    }
+    if (key.pageDown) {
+      const viewport = viewportHeightRef.current || Math.max(6, rows - 8);
+      const step = Math.max(4, Math.floor(viewport / 2));
+      scrollBy(-step);
+      return;
+    }
     if (key.tab) { cycleView(key.shift ? -1 : 1); return; }
     if (key.escape) {
       if (view !== 'stage') { switchView('stage'); return; }
@@ -1338,6 +1349,7 @@ function Stage() {
     menuRows: menuRowsVisible,
   });
   const viewportHeight = approvalBudget.viewportHeight;
+  viewportHeightRef.current = viewportHeight;
   const approvalBottomSpacer = approvalBudget.bottomSpacer;
 
   const activePerBubble = active.length

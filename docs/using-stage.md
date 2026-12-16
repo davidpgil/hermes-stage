@@ -96,12 +96,14 @@ its reply or round budget.
   its profile; the `▲` and `▼` markers are not clickable.
 - **Esc** returns to `STAGE`. **Shift+Arrow** changes the focused profile.
   **`@focus`** opens the profile picker.
-- **PgUp / PgDn** and the mouse wheel scroll the transcript in timestamp order.
+- **PgUp / PgDn** scroll the transcript by half a viewport, matching stock
+  Hermes.
 - **Over the rail**, the wheel scrolls the profile window by one profile without
-  moving the cursor. **Over the STAGE timeline**, it scrolls the bucket window.
-  Elsewhere, the wheel scrolls the transcript. The wheel moves one line per event
-  at rest, accelerates on sustained native wheels, uses an xterm.js decay curve,
-  and drops to one row per frame when a modifier is held.
+  moving the cursor. **Over the STAGE timeline**, it scrolls the timeline window.
+  Elsewhere, the wheel moves three rows per event at rest by default
+  (`HERMES_STAGE_SCROLL_SPEED` overrides it), accelerates on sustained native
+  wheels, uses an xterm.js decay curve, and drops to one row per frame when a
+  modifier is held.
 - **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a
   newline.
 - **Ctrl+C** clears a non-empty draft. With an empty composer it interrupts the
@@ -139,14 +141,13 @@ clipboard using OSC 52 plus `xclip` when a display is available. The transcript
 is a virtual window, not a full render of every stored bubble.
 
 In `STAGE`, the scrollbar is the far-right column and is clickable and draggable.
-A year, month, day, and hour timeline sits immediately to its left. Clicking a
-bucket jumps the transcript to that point and selects the bucket: its row is
-highlighted and the other rows dim. The wheel over the timeline scrolls its
-window. The current year and month are pinned at the top, so context remains
-visible when the day and hour window is at the bottom. The pinned rows are
-clickable. A bucket click locks the rail in place, so its columns do not shift
-under the pointer. Plain `▲` and `▼` markers show overflow beyond the visible
-rail.
+A year, month, and day tree sits immediately to its left. The selected year
+expands its months, the selected month expands its days, and unselected branches
+stay collapsed. Clicking a year or month selects and expands it; clicking a day
+jumps the transcript to the first bubble on that date. Every date with a bubble
+is available as a day row; there is no hourly level. The wheel over the timeline
+scrolls the tree window. Plain `▲` and `▼` markers show overflow beyond the
+visible rail.
 
 The same right-rail layout is reserved in profile lenses, so the scrollbar column
 does not move when switching views. Ordinary refreshes are incremental. Ink

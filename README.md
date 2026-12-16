@@ -120,14 +120,16 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   use `@name`, `@focus`, or a cron wake to bring one back.
 - **Esc** returns to `STAGE`. **Shift+Arrow** changes the focused profile.
   **`@focus`** opens the profile picker.
-- **PgUp / PgDn** and the mouse wheel scroll the transcript. The wheel moves one
-  line at rest, accelerates on sustained native wheels, and uses one-row
-  precision mode when a modifier is held. Over the rail it scrolls profiles; over
-  the STAGE timeline it scrolls the timeline window.
+- **PgUp / PgDn** scroll the transcript by half a viewport, matching stock
+  Hermes. The mouse wheel moves three rows per event at rest by default,
+  accelerates on sustained native wheels, uses an xterm.js decay curve, and
+  drops to one row per frame when a modifier is held. Set
+  `HERMES_STAGE_SCROLL_SPEED` to change the base; over the rail the wheel scrolls
+  profiles, and over the STAGE timeline it scrolls the timeline window.
 - **Enter** sends. **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus
   **Enter** inserts a newline.
 - Each dialogue bubble's `⧉` icon copies its text. The STAGE scrollbar is
-  clickable and draggable; timeline buckets jump to their time.
+  clickable and draggable; timeline date rows jump to their time.
 - **`/`** opens the active profile's command menu. It lists gateway commands,
   plugin rows such as `/queue` and `/statusbar`, and that profile's skills. A
   skill row loads through the gateway as a single-member turn.
@@ -227,7 +229,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **0.99.9**
+Current release: **0.99.10**
 
 ## License
 

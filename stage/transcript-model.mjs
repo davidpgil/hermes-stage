@@ -209,7 +209,6 @@ export function timeBuckets(items) {
   let year = null;
   let month = null;
   let day = null;
-  let hour = null;
   items.forEach((item, index) => {
     const ms = Number(item && item.at);
     if (!Number.isFinite(ms)) return;
@@ -218,22 +217,17 @@ export function timeBuckets(items) {
     const y = date.getFullYear();
     const m = date.getMonth();
     const d = date.getDate();
-    const h = date.getHours();
     if (y !== year) {
-      out.push({ level: 0, label: String(y), index, key: `y${y}` });
-      year = y; month = null; day = null; hour = null;
+      out.push({ level: 0, label: String(y), index, key: `y${y}`, year: y, month: null, day: null });
+      year = y; month = null; day = null;
     }
     if (m !== month) {
-      out.push({ level: 1, label: MONTH_LABELS[m], index, key: `m${y}-${m}` });
-      month = m; day = null; hour = null;
+      out.push({ level: 1, label: MONTH_LABELS[m], index, key: `m${y}-${m}`, year: y, month: m, day: null });
+      month = m; day = null;
     }
     if (d !== day) {
-      out.push({ level: 2, label: String(d).padStart(2, '0'), index, key: `d${y}-${m}-${d}` });
-      day = d; hour = null;
-    }
-    if (h !== hour) {
-      out.push({ level: 3, label: `${String(h).padStart(2, '0')}h`, index, key: `h${y}-${m}-${d}-${h}` });
-      hour = h;
+      out.push({ level: 2, label: String(d).padStart(2, '0'), index, key: `d${y}-${m}-${d}`, year: y, month: m, day: d });
+      day = d;
     }
   });
   return out;
@@ -243,7 +237,7 @@ export function timelinePrefix(level) {
   if (Number(level) === 0) return '';
   if (Number(level) === 1) return '├ ';
   if (Number(level) === 2) return '│ ├ ';
-  return '│ │ └ ';
+  return '';
 }
 
 /** Nearest year and month buckets at or before the active bucket. */
