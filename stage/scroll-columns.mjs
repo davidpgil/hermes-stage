@@ -48,27 +48,30 @@ export function TimelineRail({
 }) {
   const [scroll, setScroll] = React.useState(0);
   const ref = React.useRef(null);
-  const context = timelineContext(buckets, activeBucket);
+  const manualRef = React.useRef(false);
   const [selectedBucket, setSelectedBucket] = React.useState(() =>
     buckets.length ? Math.max(0, Math.min(buckets.length - 1, Number(activeBucket) || 0)) : null);
-  const headerRows = context.yearLabel ? (context.monthLabel ? 2 : 1) : 0;
+
+  // The year and month headers are pinned. Reserving both rows regardless of
+  // which bucket is selected stops a click from changing the bucket window and
+  // shifting the rail under the pointer.
+  const headerRows = buckets.length ? 2 : 0;
   const markerBudget = height >= 4 ? 2 : 0;
   const windowSize = Math.max(1, height - headerRows - markerBudget);
   const scrollMode = buckets.length > windowSize;
-  const maxScroll = Math.max(0, scrollMode ? buckets.length - 1 : 0);
-  const rawStart = scroll;
-  const headerEnd = headerRows
-    ? Math.max(context.yearIndex, context.monthIndex) + 1
-    : 0;
-  const windowStart = rawStart === 0 && headerRows ? Math.max(rawStart, headerEnd) : rawStart;
+  const maxScroll = Math.max(0, buckets.length - 1);
+  const clampedScroll = Math.max(0, Math.min(maxScroll, Number(scroll) || 0));
+  const windowStart = headerRows
+    ? Math.max(headerRows, clampedScroll)
+    : clampedScroll;
   const actualWindow = buckets.length
     ? Math.max(0, Math.min(windowSize, buckets.length - windowStart))
     : 0;
-  const manualRef = React.useRef(false);
+  const context = timelineContext(buckets, Math.min(windowStart, Math.max(0, buckets.length - 1)));
 
   React.useEffect(() => {
-    // The initial window follows the transcript. Once the user clicks a bucket
-    // or wheels the rail, the rail stays put so its columns do not jump.
+    // Follow the transcript until the user clicks or wheels the rail. After
+    // that, freeze the rail window so its segment does not jump.
     if (!scrollMode) {
       manualRef.current = false;
       if (scroll !== 0) setScroll(0);
@@ -85,8 +88,9 @@ export function TimelineRail({
         if (buckets[j].level === 2) { anchor = j; break; }
       }
     }
-    setScroll(Math.max(0, Math.min(maxScroll, anchor)));
-  }, [scrollMode, actualWindow, activeBucket, buckets.length, scroll, maxScroll]);
+    const next = Math.max(headerRows, Math.min(maxScroll, anchor));
+    if (next !== scroll) setScroll(next);
+  }, [scrollMode, actualWindow, activeBucket, buckets.length, scroll, maxScroll, headerRows]);
 
   React.useEffect(() => {
     if (!manualRef.current && buckets.length) {
@@ -94,7 +98,7 @@ export function TimelineRail({
     }
   }, [activeBucket, buckets.length]);
 
-  const hasAbove = markerBudget > 0 && scrollMode && rawStart > 0;
+  const hasAbove = markerBudget > 0 && scrollMode && windowStart > headerRows;
   const hasBelow = markerBudget > 0 && scrollMode && windowStart + actualWindow < buckets.length;
   const windowItems = buckets.slice(windowStart, windowStart + actualWindow);
   const rows = [];
@@ -130,10 +134,10 @@ export function TimelineRail({
       },
       onScroll: (delta) => {
         manualRef.current = true;
-        setScroll((current) => Math.max(0, Math.min(maxScroll, current + delta)));
+        setScroll((current) => Math.max(headerRows, Math.min(maxScroll, current + delta)));
       },
     }),
-    deps: [scroll, bucketsKey, rows.length, actualWindow, maxScroll, onJump],
+    deps: [scroll, bucketsKey, rows.length, actualWindow, maxScroll, onJump, headerRows],
   });
 
   const marker = (glyph, key) => h(Text, {

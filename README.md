@@ -25,8 +25,9 @@ body.
 
 - One transcript for the whole roster, with a filtered lens for each profile.
 - Per-profile member sessions created on demand, hidden from the session picker.
-- A local transcript that survives restarts, with bounded text, parts, paste
-  bodies, and state size.
+- Full local transcript history across restarts. The log is not cut at 400
+  bubbles; saved text, parts, and paste bodies are bounded, and the state file is
+  budgeted at 64 MB.
 - Large pastes that collapse into chips instead of filling the composer.
 - Per-bubble copy, a clickable timeline, and a draggable scrollbar.
 - In-room approval cards, cron wake, and a profile feed for public speech and
@@ -224,7 +225,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **0.99.5**
+Current release: **0.99.6**
 
 ## License
 

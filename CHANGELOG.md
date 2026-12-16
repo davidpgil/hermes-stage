@@ -4,6 +4,20 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.99.6] - 2026-12-16
+
+### Fixed
+
+- Removed the 400-bubble history cap. `MAX_STATE_MESSAGES` is now `0`, so the room
+  keeps the full transcript in memory and persistence. The 64 MB state byte budget
+  trims only the oldest bubbles if the state file exceeds it.
+- Frozen the timeline rail window after a bucket click or wheel. The year/month
+  header rows are reserved, and clicking no longer recomputes the bucket window
+  from the active transcript bucket, so the rail segment does not shift under the
+  pointer.
+- Kept sleeping-profile bubbles visible. Sleeping only hides the rail button; the
+  `STAGE` transcript still renders every stored bubble.
+
 ## [0.99.5] - 2026-12-16
 
 ### Changed

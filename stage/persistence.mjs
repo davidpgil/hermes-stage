@@ -13,7 +13,7 @@ export const MAX_STATE_MESSAGES = 400;
 export const MAX_PERSISTED_PASTE_CHARS = 64000;
 export const MAX_BUBBLE_TEXT_CHARS = 32000;
 export const MAX_PART_CHARS = 8000;
-export const MAX_STATE_BYTES = 4_000_000;
+export const MAX_STATE_BYTES = 64_000_000;
 
 function sliceGraphemes(value, max) {
   const chars = graphemes(String(value ?? ''));

@@ -13,7 +13,8 @@ lenses.
 The left rail reorders at render time: the member that spoke most recently is
 topmost. Members that have not spoken keep their frozen roster order behind the
 spoken ones. The room roster itself never changes order. The rail hides sleeping
-profiles; a mention, `@focus`, a turn, or a cron wake brings the profile back.
+profiles, not their bubbles; the transcript in `STAGE` still shows them. A
+mention, `@focus`, a turn, or a cron wake brings the profile button back.
 
 The active profile is a three-row framed button: top border, label, bottom
 border. A status, unread, or approval glyph sits at the far left, then a

@@ -79,7 +79,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   const bubblesRef = React.useRef(bubbles);
   const setLog = React.useCallback((updater) => {
     const next = typeof updater === 'function' ? updater(bubblesRef.current) : updater;
-    const trimmed = next.length > MAX_STATE_MESSAGES ? next.slice(-MAX_STATE_MESSAGES) : next;
+    const trimmed = MAX_STATE_MESSAGES > 0 && next.length > MAX_STATE_MESSAGES
+      ? next.slice(-MAX_STATE_MESSAGES)
+      : next;
     bubblesRef.current = trimmed;
     setBubbles(trimmed);
   }, []);
