@@ -156,6 +156,7 @@ function Stage() {
   const copyBubble = React.useCallback((text) => {
     const ok = copyToClipboard(text);
     room.setNotice(ok ? 'copied bubble' : 'copy failed');
+    return ok;
   }, [room.setNotice]);
   const [approvalSel, setApprovalSel] = React.useState(0);
   const approvalSelRef = React.useRef(0);

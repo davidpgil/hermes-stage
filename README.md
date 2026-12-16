@@ -129,7 +129,8 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **Enter** sends. **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus
   **Enter** inserts a newline.
 - Each dialogue bubble's `⧉` icon copies its text. The STAGE scrollbar is
-  clickable and draggable; timeline date rows jump to their time.
+  clickable and draggable; timeline date rows jump to their time. A successful
+  copy briefly turns the `⧉` icon into a checked `☑` box, then restores it.
 - **`/`** opens the active profile's command menu. It lists gateway commands,
   plugin rows such as `/queue` and `/statusbar`, and that profile's skills. A
   skill row loads through the gateway as a single-member turn.
@@ -229,7 +230,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **0.99.10**
+Current release: **0.99.11**
 
 ## License
 

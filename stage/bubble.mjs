@@ -177,14 +177,32 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
   const copyRef = React.useRef(null);
   const copyKey = `copy:${b.id}`;
   const clipboardText = copyText == null ? String(b.text || '') : String(copyText);
+  const [copied, setCopied] = React.useState(false);
+  const copiedTimerRef = React.useRef(null);
+  const showCopied = React.useCallback(() => {
+    setCopied(true);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopied(false);
+    }, 1200);
+  }, []);
+  React.useEffect(() => () => {
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+  }, []);
 
   useClickArea(copyRef, {
     key: copyKey,
     kind: 'copy',
     registerClickArea,
     offset: Number(hitOffset || 0),
-    build: () => ({ onCopy: () => onCopy(clipboardText) }),
-    deps: [onCopy, clipboardText],
+    build: () => ({
+      onCopy: () => {
+        const ok = onCopy(clipboardText);
+        if (ok !== false) showCopied();
+      },
+    }),
+    deps: [onCopy, clipboardText, showCopied],
   });
   const parts = bubbleParts(b, displayText);
   const hasDiff = parts.some((part) => part.kind === 'diff');
@@ -249,7 +267,11 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
                 : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
                   `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`)),
           h(Box, { ref: copyRef, width: 2, flexShrink: 0, justifyContent: 'flex-end' },
-            h(Text, { color: t.muted, dimColor: true }, '⧉'))),
+            h(Text, {
+              color: copied ? (t.ok || '#4caf50') : t.muted,
+              dimColor: !copied,
+              bold: copied,
+            }, copied ? '☑' : '⧉'))),
         b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
         parts.map((part, i) => {
           if (part.kind === 'reasoning') {

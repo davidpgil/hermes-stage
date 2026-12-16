@@ -137,7 +137,8 @@ its reply or round budget.
 
 Completed bubbles always render their full frame. There is no collapse toggle.
 Each dialogue bubble has a clickable `⧉` icon that writes its text to the
-clipboard using OSC 52 plus `xclip` when a display is available. The transcript
+clipboard using OSC 52 plus `xclip` when a display is available. A successful
+copy briefly changes the icon to a checked `☑` box, then restores it. The transcript
 is a virtual window, not a full render of every stored bubble.
 
 In `STAGE`, the scrollbar is the far-right column and is clickable and draggable.

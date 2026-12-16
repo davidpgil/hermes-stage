@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.99.11] - 2026-12-16
+
+### Added
+
+- A successful bubble copy now briefly changes the `⧉` icon to a checked `☑`
+  box, then restores the copy icon after about 1.2 seconds.
+- A failed copy leaves the copy icon unchanged and still reports `copy failed`.
+
 ## [0.99.10] - 2026-12-16
 
 ### Changed
