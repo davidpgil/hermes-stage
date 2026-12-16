@@ -44,7 +44,7 @@ command, and the private reply body is not mirrored into Stage.
   more lines, or 2000 or more characters), so a long paste no longer fills the
   draft or the transcript. The chip body is sent to the model up to the room
   prompt cap (32K total, 8K per message); a larger body is truncated with an
-  explicit marker. The room
+  explicit marker. The submitted room body is capped at the same prompt limit. The room
   bubble keeps the compact chip; **Ctrl+P** expands or folds it.
 - Completed transcript bubbles always show their full frame. There is no
   collapse/expand toggle, but each dialogue bubble has a clickable `⧉` copy icon

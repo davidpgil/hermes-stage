@@ -52,6 +52,7 @@ are display lenses over the same transcript, not separate private chats.
   or folds the edited text back into a chip. Persisted paste bodies are bounded;
   an oversized saved body ends with an explicit truncation marker. Pasted content
   is not routed as a slash command or mention; routing uses the visible draft.
+  Room submissions also cap the expanded body at the prompt limit.
 - A bare message in `STAGE` triggers all members when nobody is mentioned.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.

@@ -17,13 +17,13 @@
 import { finalBubbleText, ensureFinalText } from './turn-parts.mjs';
 import { retryRpc } from './rpc-retry.mjs';
 import {
-  ROOM_NAME, TURN_TIMEOUT_MS, POLL_MS, TICK_MS, MAX_EVENTS,
+  ROOM_NAME, TURN_TIMEOUT_MS, POLL_MS, TICK_MS, MAX_EVENTS, MAX_PROMPT_CHARS,
   pickRuntimeFields, generationOf, resolveMentions,
 } from './room-protocol.mjs';
 import { RoomEventStore } from './room-event-store.mjs';
 import { runDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
-import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens } from './paste.mjs';
+import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens, sliceGraphemes } from './paste.mjs';
 
 export { buildMemberPrompt, resolveMentions, MAX_PROMPT_CHARS, MAX_RECENT_MESSAGE_CHARS, TRUNCATION_MARK } from './room-protocol.mjs';
 
@@ -36,8 +36,8 @@ function sanitizePastes(pastes, displayText = '') {
     if (!paste || typeof paste.label !== 'string' || typeof paste.text !== 'string') continue;
     if (display && !display.includes(paste.label)) continue;
     out.push({
-      label: paste.label.slice(0, 160),
-      text: paste.text.slice(0, MAX_PASTE_CHARS),
+      label: sliceGraphemes(paste.label, 160),
+      text: sliceGraphemes(paste.text, MAX_PASTE_CHARS),
     });
   }
   return out.length ? out : null;
@@ -358,19 +358,20 @@ export class PluginRoom {
   }
 
   async send(text, { threadId, displayText, pastes, routeText } = {}) {
-    const payload = { text, thread_id: threadId };
-    const display = displayText == null ? text : String(displayText);
+    const bodyText = sliceGraphemes(String(text), MAX_PROMPT_CHARS);
+    const payload = { text: bodyText, thread_id: threadId };
+    const display = displayText == null ? bodyText : String(displayText);
     const safePastes = sanitizePastes(pastes, display);
     const rebuilt = expandTokens(display, safePastes || []);
-    if (rebuilt.trim().toLowerCase() === String(text).trim().toLowerCase()) {
+    if (rebuilt.trim().toLowerCase() === bodyText.trim().toLowerCase()) {
       if (displayText != null) payload.display_text = display;
       if (safePastes) payload.pastes = safePastes;
     } else {
       // The chip display and the model payload diverged; keep the sent body and
       // drop the compact display rather than persisting a misleading transcript.
-      payload.display_text = text;
+      payload.display_text = bodyText;
     }
-    const route = routeText == null ? text : String(routeText);
+    const route = routeText == null ? bodyText : String(routeText);
     const mentioned = resolveMentions(route, this.members);
     const targets = mentioned.map((profile) => {
       const member = this.members.find((m) => m.profile === profile);
@@ -386,7 +387,7 @@ export class PluginRoom {
       cited: new Set(responders),
       heard: new Set(),
       messages: 0,
-      recent: [{ speaker: 'You', text }],
+      recent: [{ speaker: 'You', text: bodyText }],
     };
     this.discussions.set(threadId ?? disc.eventId, disc);
     this.discussionByEvent.set(disc.eventId, disc);
@@ -538,31 +539,32 @@ export class PluginRoom {
     if (!row || !Number.isFinite(generation)) {
       return { status: 'inactive', redirected: false };
     }
+    const bodyText = sliceGraphemes(String(text), MAX_PROMPT_CHARS);
     const response = await this.rpc('session.redirect', {
       session_id: row.sessionId,
       profile: member.profile,
       execution_generation: generation,
-      text,
+      text: bodyText,
     });
     const status = response && response.status;
     if (status === 'redirected' || status === 'queued') {
       const threadId = row.discussion.threadId;
       const payload = {
-        text,
+        text: bodyText,
         thread_id: threadId,
         targets: [member.display_name || member.profile],
       };
-      const displayText = display == null ? text : String(display);
+      const displayText = display == null ? bodyText : String(display);
       const pastes = sanitizePastes(opts.pastes, displayText);
       const rebuilt = expandTokens(displayText, pastes || []);
-      if (rebuilt.trim().toLowerCase() === text.trim().toLowerCase()) {
+      if (rebuilt.trim().toLowerCase() === bodyText.trim().toLowerCase()) {
         payload.display_text = displayText;
         if (pastes) payload.pastes = pastes;
       } else {
-        payload.display_text = text;
+        payload.display_text = bodyText;
       }
       const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
-      row.discussion.recent.push({ speaker: 'You', text });
+      row.discussion.recent.push({ speaker: 'You', text: bodyText });
       this._notify();
       return { status, redirected: true, event: userEvent };
     }

@@ -32,6 +32,9 @@ All notable changes to Hermes Stage are documented here. The format follows
 - Done bubbles render their final text even when stored parts contain only
   reasoning or tools.
 - Persisted bubble text, parts, paste bodies, and total state size are bounded.
+- The submitted room body and redirect text are grapheme-capped at the prompt
+  limit. Explicit `routeText` drives member routing, so an expanded paste body
+  does not wake profiles.
 - The ticket broker and cron watcher use bounded reads and size checks.
 - Node launchers enforce Node 22.5+, matching the manifest and README.
 - Documentation and module listings were reconciled with the live code.
