@@ -163,7 +163,8 @@ The default profile is awake. Other members start asleep and wake on focus, a
 mention, a member turn, or a due cron job. A cron-woken profile stays awake while
 its job is outstanding and through a short report grace. Focused, busy, and
 approval-holding profiles also stay awake. Sleeping is a UI state: the gateway
-and cron jobs still run for a sleeping profile.
+and cron jobs still run for a sleeping profile. Sleeping removes the rail button,
+not the transcript bubbles; `STAGE` still shows every stored bubble.
 
 ## Approvals
 
