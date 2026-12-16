@@ -11,6 +11,8 @@ All notable changes to Hermes Stage are documented here. The format follows
 - A successful bubble copy now briefly changes the `⧉` icon to a checked `☑`
   box, then restores the copy icon after about 1.2 seconds.
 - A failed copy leaves the copy icon unchanged and still reports `copy failed`.
+- The README now includes a privacy-censored room screenshot; private transcript
+  and profile labels are pixelated.
 
 ## [0.99.10] - 2026-12-16
 

@@ -9,6 +9,11 @@ it shows every user message and that profile's own replies. A bare message in
 `STAGE` stays in `STAGE` and reaches every seated member. Use `@name` to route
 one message to one profile.
 
+![Hermes Stage room screenshot with private transcript and profile labels pixelated](docs/images/hermes-stage-room.png)
+
+Private room content and profile labels are pixelated; the Stage chrome, STAGE
+button, and date rail remain visible.
+
 The plugin opens one host-scoped gateway connection. For each profile it creates
 a member session with `session.create {profile}`, submits turns with
 `prompt.submit {profile}`, and reads the settled turn with
