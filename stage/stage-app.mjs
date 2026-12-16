@@ -1399,7 +1399,7 @@ function Stage() {
     return h(MemoBubble, bubbleProps(b, shown, room.tick, shown, copyHitOffset));
   });
   if (win.includeBanner) {
-    transcriptBubbles.unshift(h(StageBanner, { key: 'stage-banner', ref: bannerRef, columns: transcriptWidth, t }));
+    transcriptBubbles.unshift(h(StageBanner, { key: 'stage-banner', ref: bannerRef, columns: transcriptWidth, t, rows }));
   }
 
   const buckets = view === 'stage' ? timeBuckets(orderedTranscript) : [];

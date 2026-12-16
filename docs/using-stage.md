@@ -227,8 +227,10 @@ authority for final text and approvals.
 
 ## Startup
 
-While the ticket, socket, and roster settle, the boot card shows a compact
-`HERMES-STAGE` wordmark, three room notes, and a five-line key panel.
+While the ticket, socket, and roster settle, the boot card centers an
+MIT-licensed ASCII galaxy above the `HERMES-STAGE` wordmark, then three room
+notes and a five-line key panel. The galaxy frame is the `galaxy` piece by
+@bas3line at ascii.rest.
 
 ```text
 ⠋ Starting room (1/3): minting the gateway ticket. 4s

@@ -22,6 +22,56 @@ const STAGE_ART = [
 const STAGE_ART_WIDTH = Math.max(...STAGE_ART.map((line) => line.length));
 const STAGE_ART_COLORS = ['primary', 'primary', 'accent', 'accent', 'border', 'border'];
 
+const STAGE_GALAXY = [
+  '+                                    .',
+  '                                                    .',
+  '          +',
+  '                                       .',
+  '                                .:.::::::-+:::....',
+  '                          . ..:--==+#+++++===+--::::..',
+  ' .                        .:-++**###%****++++*===--=::...',
+  '                        .:=*####*+==-=:::----====+=--:::..',
+  '                       .-+#%#*=:.....      ....::---==:::...',
+  '                      .-+#%#=:------::..        ...::+::-...',
+  '        .             .=#%%++*#####*+=-:..         ..::-:....',
+  '    .....         .   .-*%%*#%@@@@%%%%*=:.           .:......',
+  '   .........          .:=*%%%%@@@@%#*%%*-.           . .....',
+  '   ....::-...         ..:-=+*#####*++%%#=..',
+  '    ...:::-:-...    .   ..::------:=#%#+-.',
+  '    ...:::---=-::....      .....:=*#%#+-.',
+  '      ..:::--+=====---=:::--==+*####*==.:',
+  '       ...::==-===+++++*****###**++-:.',
+  '          ...:::--=#==++++++*==--:..',
+  '              .:..:::-:::::::...',
+  '                    .   .',
+  '                                                          +',
+  '       .',
+];
+const STAGE_GALAXY_WIDTH = Math.max(...STAGE_GALAXY.map((line) => stringWidth(line)));
+
+function galaxyColor(index) {
+  const distance = Math.abs(index - Math.floor(STAGE_GALAXY.length / 2));
+  if (distance <= 2) return 'primary';
+  if (distance <= 5) return 'accent';
+  if (distance <= 8) return 'label';
+  return 'muted';
+}
+
+function stageGalaxy(columns, t) {
+  const width = Math.max(8, Math.min(STAGE_GALAXY_WIDTH, columns - 2));
+  const start = Math.max(0, Math.floor((STAGE_GALAXY_WIDTH - width) / 2));
+  const pad = ' '.repeat(Math.max(0, Math.floor((columns - width) / 2)));
+  return STAGE_GALAXY.map((line, i) => {
+    const padded = line.padEnd(STAGE_GALAXY_WIDTH);
+    const cropped = padded.slice(start, start + width);
+    return h(Text, {
+      key: `galaxy-${i}`,
+      color: t[galaxyColor(i)] || t.muted,
+      wrap: 'truncate-end',
+    }, pad + cropped);
+  });
+}
+
 const STAGE_NOTES = [
   'One room and one transcript. Profile tabs are lenses, not separate chats.',
   'A bare message reaches the room. @name routes one profile.',
@@ -82,20 +132,23 @@ export function StageFeatures({ columns, t }) {
     h(Text, { color: t.border }, `╰${'─'.repeat(Math.max(0, width - 2))}╯`));
 }
 
-export function StageBanner({ columns, t, ref = null }) {
+export function StageBanner({ columns, t, ref = null, rows = null }) {
+  const compact = rows != null && rows < 44;
   if (columns >= STAGE_ART_WIDTH + 2) {
     return h(Box, { ref, flexDirection: 'column', marginBottom: 0 },
+      ...stageGalaxy(columns, t),
       ...STAGE_ART.map((line, i) => h(Text, {
         key: `logo-${i}`,
         color: t[STAGE_ART_COLORS[i]] || t.muted,
         wrap: 'truncate-end',
       }, line)),
       h(Text, { color: t.muted }, 'one room, many profiles'),
-      h(StageFeatures, { columns, t }),
-      h(StageHelp, { columns, t }));
+      compact ? null : h(StageFeatures, { columns, t }),
+      compact ? null : h(StageHelp, { columns, t }));
   }
   const w = Math.max(20, Math.min(columns - 2, 72));
   return h(Box, { ref, flexDirection: 'column', marginBottom: 0 },
+    ...stageGalaxy(columns, t),
     h(Text, { color: t.primary, bold: true }, 'HERMES-STAGE'),
     h(Text, { color: t.muted }, 'one room, many profiles'),
     h(Text, { color: t.border }, '─'.repeat(w)));
@@ -127,7 +180,7 @@ export function BootFrame({ columns, t, notice, focusedName, total, view, rows, 
   return h(Box, { flexDirection: 'column', paddingX: 1, height: rows, flexShrink: 0 },
     h(StagePanelBar, { focusedName, total, view, t, columns, version: STAGE_VERSION }),
     h(Box, { key: 'boot-banner-space', height: 1, flexShrink: 0 }),
-    h(StageBanner, { columns, t }),
+    h(StageBanner, { columns, t, rows }),
     h(Text, { color: t.muted }, `${spinner} Starting room (${bootStep(phase)}/3): ${bootPhaseLabel(phase)}. ${elapsed}s`),
     h(Text, { color: t.muted, dimColor: true }, 'Other profiles join after the default profile connects.'),
     notice ? h(Text, { color: t.error }, notice) : null);
