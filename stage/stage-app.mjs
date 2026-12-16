@@ -18,7 +18,7 @@ import { copyToClipboard } from './clipboard.mjs';
 import { isEnterKey, approvalAction, approvalCardRows, approvalLayout, ApprovalCard } from './approval-card.mjs';
 import { TranscriptScrollbar, BlankColumn, TimelineRail } from './scroll-columns.mjs';
 import { buildTheme, displayBubble, lensBubbles, resolveUserTargets, approvalsForProfile } from './stage-model.mjs';
-import { BootFrame, StageBanner } from './stage-chrome.mjs';
+import { BootFrame, StageTitleScreen } from './stage-chrome.mjs';
 import { useHostedRoom } from './hosted-room.mjs';
 import { STAGE_VERSION } from './stage-config.mjs';
 
@@ -98,6 +98,7 @@ function Stage() {
   const app = useApp();
   const { columns, rows } = useWindowSize();
   const [view, setView] = React.useState('stage');
+  const [titleScreenOpen, setTitleScreenOpen] = React.useState(true);
   const {
     sidebarWidth, rightRailWidth, bodyWidth, reserveTimeline, showTimeline,
     transcriptWidth, bubbleWidth,
@@ -461,7 +462,6 @@ function Stage() {
   const scrollMaxRef = React.useRef(0);
   const heightCacheRef = React.useRef(new Map());
   const viewportMetrics = useBoxMetrics(viewportRef);
-  const bannerMetrics = useBoxMetrics(bannerRef);
   const scrollBy = React.useCallback((delta) => {
     setScrollUp((s) => Math.max(0, Math.min(scrollMaxRef.current, s + delta)));
   }, []);
@@ -1027,6 +1027,13 @@ function Stage() {
       app.exit();
       return;
     }
+    if (titleScreenOpen) {
+      if (key.space || input === ' ') {
+        setTitleScreenOpen(false);
+        return;
+      }
+      return;
+    }
     if (ctrl && (input === 'j' || input === '\n')) { insertText('\n'); return; }
 
     if (viewApproval) {
@@ -1257,6 +1264,9 @@ function Stage() {
       tick: room.tick,
     });
   }
+  if (titleScreenOpen) {
+    return h(StageTitleScreen, { columns, t, rows, ref: bannerRef });
+  }
   const primary = bots.find((b) => b.primary) || bots[0];
   const primaryName = primary ? primary.name : 'primary bot';
   const focused = bots.find((b) => b.name === room.focusName) || null;
@@ -1351,7 +1361,7 @@ function Stage() {
   });
   const contentViewportHeight = viewportHeight;
   const orderedTranscript = transcriptOrder(lens);
-  const bannerHeight = bannerMetrics.height || 3;
+  const bannerHeight = 0;
 
   // Precompute bubble line heights once per bubble; a streaming bubble's cached
   // height is invalidated by its changing display text. The shown bubble is the
@@ -1398,9 +1408,6 @@ function Stage() {
     const shown = displayTextFor(b);
     return h(MemoBubble, bubbleProps(b, shown, room.tick, shown, copyHitOffset));
   });
-  if (win.includeBanner) {
-    transcriptBubbles.unshift(h(StageBanner, { key: 'stage-banner', ref: bannerRef, columns: transcriptWidth, t, rows }));
-  }
 
   const buckets = view === 'stage' ? timeBuckets(orderedTranscript) : [];
   let activeBucket = 0;

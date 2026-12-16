@@ -48,6 +48,7 @@ const STAGE_GALAXY = [
   '       .',
 ];
 const STAGE_GALAXY_WIDTH = Math.max(...STAGE_GALAXY.map((line) => stringWidth(line)));
+const STAGE_GALAXY_OFFSET = -20;
 
 function galaxyColor(index) {
   const distance = Math.abs(index - Math.floor(STAGE_GALAXY.length / 2));
@@ -60,7 +61,7 @@ function galaxyColor(index) {
 function stageGalaxy(columns, t) {
   const width = Math.max(8, Math.min(STAGE_GALAXY_WIDTH, columns - 2));
   const start = Math.max(0, Math.floor((STAGE_GALAXY_WIDTH - width) / 2));
-  const pad = ' '.repeat(Math.max(0, Math.floor((columns - width) / 2)));
+  const pad = ' '.repeat(Math.max(0, Math.floor((columns - width) / 2) + STAGE_GALAXY_OFFSET));
   return STAGE_GALAXY.map((line, i) => {
     const padded = line.padEnd(STAGE_GALAXY_WIDTH);
     const cropped = padded.slice(start, start + width);
@@ -152,6 +153,23 @@ export function StageBanner({ columns, t, ref = null, rows = null }) {
     h(Text, { color: t.primary, bold: true }, 'HERMES-STAGE'),
     h(Text, { color: t.muted }, 'one room, many profiles'),
     h(Text, { color: t.border }, '─'.repeat(w)));
+}
+
+export function StageTitleScreen({ columns, t, rows, ref = null }) {
+  const hint = 'PRESS SPACE TO BEGIN';
+  const width = Math.max(20, columns - 2);
+  const pad = ' '.repeat(Math.max(0, Math.floor((width - stringWidth(hint)) / 2)));
+  return h(Box, {
+    ref,
+    flexDirection: 'column',
+    height: rows,
+    paddingX: 1,
+    flexShrink: 0,
+  },
+    h(StageBanner, { columns, t, rows }),
+    h(Box, { flexGrow: 1 }),
+    h(Text, { color: t.primary, bold: true }, pad + hint),
+    h(Box, { height: 1 }));
 }
 
 /**

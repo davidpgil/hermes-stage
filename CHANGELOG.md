@@ -4,12 +4,22 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.99.3] - 2026-12-16
+
+### Added
+
+- The title screen now waits for Space instead of auto-entering the room.
+  `PRESS SPACE TO BEGIN` sits at the bottom of the card.
+- Space dismisses the title screen and starts the room. The title banner is not
+  re-added to the transcript after dismissal.
+
 ## [0.99.2] - 2026-12-16
 
 ### Added
 
-- Centered a 64-column ASCII galaxy above the HERMES-STAGE title card. The
-  galaxy comes from the MIT-licensed `galaxy` piece by @bas3line at ascii.rest.
+- Centered a 64-column ASCII galaxy above the HERMES-STAGE title card, offset
+  20 columns left of center. The galaxy comes from the MIT-licensed `galaxy`
+  piece by @bas3line at ascii.rest.
 - Narrow terminals crop the galaxy's sides instead of scaling it. The full frame
   stays undistorted. On terminals shorter than 44 rows, the boot card keeps the
   galaxy and wordmark and omits the notes and key panels.

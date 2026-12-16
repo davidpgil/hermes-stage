@@ -90,9 +90,9 @@ there.
 The default profile is always first. Other profiles come from `profiles.list`;
 no profile names are hardcoded.
 
-The boot card centers an MIT-licensed ASCII galaxy above the `HERMES-STAGE`
-wordmark, then three room notes and a five-line key panel. The galaxy frame is
-the `galaxy` piece by @bas3line at ascii.rest.
+The boot card centers an MIT-licensed ASCII galaxy 20 columns left of center,
+above the `HERMES-STAGE` wordmark, then three room notes and a five-line key
+panel. The galaxy frame is the `galaxy` piece by @bas3line at ascii.rest.
 
 To limit or order the roster:
 
@@ -183,6 +183,9 @@ Stage paints a boot frame while it starts:
 The steps are `(1/3)` minting the gateway ticket, `(2/3)` connecting to the
 gateway, and `(3/3)` seating the profiles.
 
+When the room is online, the title screen waits. Press **Space** to enter the
+room.
+
 The gateway dial target is cached per profile home in the Stage state directory.
 Later launches and reconnects mint only the host-scoped ticket. A gateway restart
 falls back to the full attach path. The first launch starts
@@ -221,7 +224,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **0.99.2**
+Current release: **0.99.3**
 
 ## License
 

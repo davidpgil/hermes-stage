@@ -228,9 +228,9 @@ authority for final text and approvals.
 ## Startup
 
 While the ticket, socket, and roster settle, the boot card centers an
-MIT-licensed ASCII galaxy above the `HERMES-STAGE` wordmark, then three room
-notes and a five-line key panel. The galaxy frame is the `galaxy` piece by
-@bas3line at ascii.rest.
+MIT-licensed ASCII galaxy 20 columns left of center, above the `HERMES-STAGE`
+wordmark, then three room notes and a five-line key panel. The galaxy frame is
+the `galaxy` piece by @bas3line at ascii.rest.
 
 ```text
 ⠋ Starting room (1/3): minting the gateway ticket. 4s
@@ -238,6 +238,9 @@ notes and a five-line key panel. The galaxy frame is the `galaxy` piece by
 
 The steps are `(1/3)` minting the gateway ticket, `(2/3)` connecting to the
 gateway, and `(3/3)` seating the profiles.
+
+When the room is online, the title screen waits. Press **Space** to enter the
+room. The hint sits at the bottom of the card: `PRESS SPACE TO BEGIN`.
 
 The dial URL, protocol, and ticket subprotocol prefix come from the documented
 `gateway attach` reply and are cached per profile home in the Stage state
