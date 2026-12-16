@@ -7,6 +7,8 @@
  * chip back into editable text and folds it back.
  */
 
+import { graphemes } from './text-utils.mjs';
+
 export const LARGE_PASTE_LINES = 5;
 export const LARGE_PASTE_CHARS = 2000;
 export const MAX_PASTE_CHARS = 8000;
@@ -14,13 +16,27 @@ export const MAX_PASTE_TOKENS = 8;
 
 const WS_RE = /\s+/g;
 
+export function graphemeLength(value) {
+  return graphemes(String(value ?? '')).length;
+}
+
+export function sliceGraphemes(value, max) {
+  const limit = Math.max(0, Math.floor(Number(max) || 0));
+  return graphemes(String(value ?? '')).slice(0, limit).join('');
+}
+
+/** Stock strips incidental trailing newlines from a clipboard paste. */
+export function stripTrailingPasteNewlines(value) {
+  return String(value ?? '').replace(/[\r\n]+$/, '');
+}
+
 /** Single-line head/tail preview used inside the chip label. */
 export function edgePreview(s, head = 16, tail = 28) {
   const one = String(s == null ? '' : s).replace(WS_RE, ' ').trim().replace(/\]\]/g, '] ]');
   if (!one) return '';
-  return one.length <= head + tail + 4
-    ? one
-    : `${one.slice(0, head).trimEnd()}.. ${one.slice(-tail).trimStart()}`;
+  const chars = graphemes(one);
+  if (chars.length <= head + tail + 4) return one;
+  return `${chars.slice(0, head).join('').trimEnd()}.. ${chars.slice(-tail).join('').trimStart()}`;
 }
 
 /** `[[ <preview> N lines ]]` chip label for a collapsed paste. */
@@ -35,7 +51,18 @@ export function pasteTokenLabel(text, lineCount) {
 }
 
 export function shouldCollapsePaste(text, lineCount) {
-  return lineCount >= LARGE_PASTE_LINES || String(text).length >= LARGE_PASTE_CHARS;
+  return lineCount >= LARGE_PASTE_LINES || graphemeLength(text) >= LARGE_PASTE_CHARS;
+}
+
+export function stripPasteChips(value) {
+  return String(value ?? '').replace(/\[\[[^\n]*?\]\]/g, ' ');
+}
+
+export function capPasteBody(value, limit = MAX_PASTE_CHARS) {
+  const text = String(value ?? '');
+  if (graphemeLength(text) <= limit) return text;
+  const marker = '\n… [paste truncated]';
+  return sliceGraphemes(text, Math.max(0, limit - graphemeLength(marker))) + marker;
 }
 
 /**
@@ -127,7 +154,7 @@ export function collapsePasteSpan(value, span, tokens) {
     return null;
   }
 
-  const text = value.slice(span.start, span.end);
+  const text = capPasteBody(value.slice(span.start, span.end));
   const label = pasteTokenLabel(text, text.split('\n').length);
   const token = { kind: 'paste', label, text };
   const before = value.slice(0, span.start).split(label).length - 1;

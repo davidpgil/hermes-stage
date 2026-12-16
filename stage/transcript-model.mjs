@@ -7,7 +7,7 @@
 import stringWidth from 'string-width';
 import wrapAnsi from 'wrap-ansi';
 import { wrapDisplayLine, trimTrailingSpaces } from './text-utils.mjs';
-import { hasToolPartInArray, hasDiffPartInArray } from './turn-parts.mjs';
+import { hasToolPartInArray, hasDiffPartInArray, ensureFinalText } from './turn-parts.mjs';
 
 export function isAmbientMachine(b) {
   return Boolean(b && b.machine === true && b.peerIndicator !== true);
@@ -86,6 +86,14 @@ export function wrappedLineCount(value, width) {
   return Math.max(1, count);
 }
 
+export function bubbleParts(b, shownDisplay = null) {
+  const parts = Array.isArray(b.parts) && b.parts.length
+    ? b.parts
+    : [{ kind: 'text', text: shownDisplay == null ? b.text : shownDisplay }];
+  if (b && b.done && b.text) return ensureFinalText(parts, b.text);
+  return parts;
+}
+
 export function bubbleLineBudget(b, bubbleWidth, displayText = null, bodyWidth = bubbleWidth) {
   // Done bubbles are rendered with their stored parts, not a streaming display
   // string. Do not apply the streaming diff-hiding rule to them.
@@ -96,9 +104,7 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null, bodyWidth =
     return machineRowLines(text, Math.max(8, bodyWidth)).length + metaRow + 1;
   }
   const width = Math.max(8, bubbleWidth - 2);
-  const parts = Array.isArray(b.parts) && b.parts.length
-    ? b.parts
-    : [{ kind: 'text', text: shownDisplay == null ? b.text : shownDisplay }];
+  const parts = bubbleParts(b, shownDisplay);
   const lastTextIndex = parts.reduce((idx, part, i) => (part.kind === 'text' ? i : idx), -1);
   const hasDiff = parts.some((part) => part.kind === 'diff');
   let lines = 0;

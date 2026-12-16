@@ -20,6 +20,7 @@ stage/room-protocol.mjs Room constants, runtime projections, mentions, prompt as
 stage/room-event-store.mjs Room sequence, cursor, bounded event log, subscribers
 stage/discussion-scheduler.mjs Round loop and bounded/stop settlement
 stage/turn-runner.mjs  Member turn serialization, admission binding, stream frames
+stage/turn-parts.mjs   Turn-part assembly and stream projection
 stage/capacity.mjs     Display-only capacity gate helpers
 stage/profile-capacity.py  Profile-scoped capacity broker (model block + scoped key via agent.secret_scope; local/LAN probe)
 stage/profile-capacity.mjs Node wrapper for the broker
@@ -28,6 +29,7 @@ stage/reconnect.mjs    Bounded reconnect policy
 stage/status.mjs       Status-board source resolution
 stage/rpc-retry.mjs    Retry policy for idempotent RPC reads
 stage/cron-watch.mjs   Non-LLM cron due-time watcher
+stage/presence.mjs     Awake/sleep hold and expiry state
 stage/profile-feed.mjs Public profile speech, cron, and notification feed
 stage/ticket-broker.py  Warm host-scoped gateway ticket broker
 stage/room-members.mjs Frozen roster member-list helpers

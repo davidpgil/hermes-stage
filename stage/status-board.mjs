@@ -260,10 +260,25 @@ export function StatusDataRow({
       28,
     );
 
-  const essentialsWidth = chunks.reduce(
+  const essentialWidth = () => chunks.reduce(
     (sum, c) => sum + stringWidth(c.prefix) + stringWidth(c.text),
     0,
   );
+  for (const key of ['state', 'model', 'ctx']) {
+    let total = essentialWidth();
+    if (total <= columns) break;
+    const chunk = chunks.find((entry) => entry.key === key);
+    if (!chunk) continue;
+    const minText = key === 'state' ? 8 : key === 'model' ? 10 : 6;
+    const prefixWidth = stringWidth(chunk.prefix);
+    const current = prefixWidth + stringWidth(chunk.text);
+    const floor = prefixWidth + minText;
+    const reduce = Math.min(total - columns, current - floor);
+    if (reduce <= 0) continue;
+    chunk.text = fitText(chunk.text, Math.max(minText, stringWidth(chunk.text) - reduce));
+  }
+
+  const essentialsWidth = essentialWidth();
   const { leftWidth, rightWidth, separatorWidth } = statusRuleWidths(columns, rightLabel, essentialsWidth, 34);
   let tailBudget = Math.max(0, leftWidth - essentialsWidth);
   const tail = [];

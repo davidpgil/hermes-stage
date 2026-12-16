@@ -119,7 +119,8 @@ export function buildMemberPrompt({ roomName, member, members, recent, roundInde
     'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, mention them by @handle. Do not repeat points already made.',
   );
   const body = lines.join('\n');
-  return body.length > MAX_PROMPT_CHARS
-    ? `${body.slice(0, MAX_PROMPT_CHARS)} ${TRUNCATION_MARK}`
+  const chars = graphemes(body);
+  return chars.length > MAX_PROMPT_CHARS
+    ? `${chars.slice(0, MAX_PROMPT_CHARS).join('')} ${TRUNCATION_MARK}`
     : body;
 }

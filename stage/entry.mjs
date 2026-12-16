@@ -26,34 +26,6 @@ import { toolTrailLabel, formatToolCall, activeToolLabel } from './tool-labels.m
 import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, deleteWordForward, sanitizeComposerInput } from './composer.mjs';
 import Stage from './stage-app.mjs';
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 export { Bubble, MemoBubble, mentionSegments, displayPath, splitDiffFences, upsertToolPart } from './bubble.mjs';
 export { clipboardEscape, copyToClipboard } from './clipboard.mjs';
 export { isEnterKey, isEscapeKey, approvalAction, approvalAnswer, approvalCommandLines, approvalCardRows, approvalLayout, ApprovalCard } from './approval-card.mjs';
@@ -63,12 +35,6 @@ export { bootPhaseLabel, bootStep, StageHelp, StageFeatures, StageBanner } from 
 export { useTransientNotice, useHostedRoom } from './hosted-room.mjs';
 export { Stage };
 
-
-
-
-
-
-
 const h = React.createElement;
 
 export function acknowledgementFor(bot) {
@@ -76,7 +42,6 @@ export function acknowledgementFor(bot) {
   const phrase = String(branding.pass_ack || '').trim();
   return phrase || '*nods*';
 }
-
 
 let mouseTrackingEnabled = false;
 
@@ -92,7 +57,6 @@ function disableMouseTracking() {
   process.stdout.write('\x1b[?1006l\x1b[?1002l\x1b[?1000l');
   mouseTrackingEnabled = false;
 }
-
 
 function main() {
   if (!process.stdout.isTTY) {

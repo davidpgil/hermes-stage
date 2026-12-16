@@ -31,7 +31,9 @@ display metadata to Stage. Stage never receives a profile credential.
   refused.
 - Stage does hold the one host-scoped gateway ticket it must dial; the ticket is
   never printed or logged.
-- The occupancy `/slots` read remains unauthenticated.
+- The display-only capacity probe requests `/props`; it sends the profile-scoped
+  Bearer key when `key_env` exists and otherwise runs unauthenticated. Every
+  redirect is refused.
 - Stage's host environment and the Hermes CLI environment are allowlisted; provider
   secrets are not passed through Stage's environment. The capacity helper resolves
   one profile key through that profile's own scoped secret mapping, uses it for the

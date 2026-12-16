@@ -11,11 +11,11 @@ import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { StagePanelBar, StatusDataRow } from './status-board.mjs';
 import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, layoutComposer, COMPOSER_MAX_LINES } from './composer.mjs';
-import { shouldCollapsePaste, pasteTokenLabel, pasteChips, shiftSpan, expandPasteChip, collapsePasteSpan, expandTokens, MAX_PASTE_CHARS, MAX_PASTE_TOKENS } from './paste.mjs';
+import { shouldCollapsePaste, pasteTokenLabel, pasteChips, shiftSpan, expandPasteChip, collapsePasteSpan, expandTokens, capPasteBody, graphemeLength, sliceGraphemes, stripTrailingPasteNewlines, stripPasteChips, MAX_PASTE_CHARS, MAX_PASTE_TOKENS } from './paste.mjs';
 import { initWheelAccelForHost, computeWheelStep, initPrecisionWheel, computePrecisionWheelStep, wheelDirection, WHEEL_SCROLL_STEP } from './wheel.mjs';
 import { MemoBubble } from './bubble.mjs';
 import { copyToClipboard } from './clipboard.mjs';
-import { isEnterKey, approvalAction, approvalCardRows, approvalLayout, ApprovalCard, APPROVAL_CARD_CHROME_ROWS } from './approval-card.mjs';
+import { isEnterKey, approvalAction, approvalCardRows, approvalLayout, ApprovalCard } from './approval-card.mjs';
 import { TranscriptScrollbar, BlankColumn, TimelineRail } from './scroll-columns.mjs';
 import { buildTheme, displayBubble, lensBubbles, resolveUserTargets, approvalsForProfile } from './stage-model.mjs';
 import { BootFrame, StageBanner } from './stage-chrome.mjs';
@@ -212,6 +212,10 @@ function Stage() {
         pasteSpanRef.current = shiftSpan(before, text, pasteSpanRef.current);
       }
     }
+    if (text === '' && before !== '') {
+      pasteTokensRef.current = [];
+      pasteSpanRef.current = null;
+    }
     commitComposer(text, nextCaret);
   }, [commitComposer, pushUndoSnapshot]);
 
@@ -225,14 +229,29 @@ function Stage() {
     if (!value) return;
     const base = composerRef.current;
     const cursor = composerCursorRef.current;
+    if (!pasteSpanRef.current) {
+      const chip = pasteChips(base, pasteTokensRef.current)
+        .find((entry) => cursor > entry.at && cursor < entry.at + entry.token.label.length);
+      if (chip) {
+        const expanded = expandPasteChip(base, chip.at, pasteTokensRef.current);
+        if (expanded) {
+          pushUndoSnapshot();
+          pasteTokensRef.current = expanded.tokens;
+          pasteSpanRef.current = expanded.span;
+          const next = expanded.value.slice(0, expanded.cursor) + value + expanded.value.slice(expanded.cursor);
+          setComposerText(next, expanded.cursor + value.length, false);
+          return;
+        }
+      }
+    }
     setComposerText(base.slice(0, cursor) + value + base.slice(cursor), cursor + value.length, record);
-  }, [setComposerText]);
+  }, [pushUndoSnapshot, setComposerText]);
 
   // Stock TUI parity: a large paste lands as one `[[ … N lines ]]` chip, with
   // the body kept for the model payload. Editing inside an expanded chip stays
   // ordinary text until Ctrl+P folds it back.
   const pasteIntoComposer = React.useCallback((raw) => {
-    const text = sanitizeComposerInput(raw);
+    let text = stripTrailingPasteNewlines(sanitizeComposerInput(raw));
     if (!text) return;
     if (roomRef.current && roomRef.current.approvals.length) return;
     if (pickerOpenRef.current) {
@@ -244,6 +263,17 @@ function Stage() {
     const base = composerRef.current;
     const cursor = composerCursorRef.current;
     if (pasteSpanRef.current) {
+      const span = pasteSpanRef.current;
+      const spanText = base.slice(span.start, span.end);
+      const remaining = MAX_PASTE_CHARS - graphemeLength(spanText);
+      if (remaining <= 0) {
+        roomRef.current?.setNotice?.(`paste limit reached (${MAX_PASTE_CHARS} characters)`);
+        return;
+      }
+      if (graphemeLength(text) > remaining) {
+        text = sliceGraphemes(text, remaining);
+        roomRef.current?.setNotice?.(`paste truncated to ${MAX_PASTE_CHARS} characters`);
+      }
       setComposerText(
         base.slice(0, cursor) + text + base.slice(cursor),
         cursor + text.length,
@@ -257,8 +287,8 @@ function Stage() {
         roomRef.current?.setNotice?.(`paste chip limit reached (${MAX_PASTE_TOKENS})`);
         return;
       }
-      const body = text.length > MAX_PASTE_CHARS ? text.slice(0, MAX_PASTE_CHARS) : text;
-      if (body.length < text.length) {
+      const body = capPasteBody(text);
+      if (graphemeLength(text) > MAX_PASTE_CHARS) {
         roomRef.current?.setNotice?.(`paste truncated to ${MAX_PASTE_CHARS} characters`);
       }
       const label = pasteTokenLabel(body, body.split('\n').length);
@@ -294,6 +324,10 @@ function Stage() {
         pasteSpanRef.current = null;
         return true;
       }
+      if (collapsed.tokens.length > MAX_PASTE_TOKENS) {
+        roomRef.current?.setNotice?.(`paste chip limit reached (${MAX_PASTE_TOKENS})`);
+        return true;
+      }
       pushUndoSnapshot();
       pasteTokensRef.current = collapsed.tokens;
       pasteSpanRef.current = null;
@@ -311,21 +345,54 @@ function Stage() {
 
   usePaste((text) => pasteIntoComposer(text));
 
+  const resetComposerAfterSend = React.useCallback(() => {
+    clearPastes();
+    undoRef.current = [];
+    redoRef.current = [];
+    historyIndexRef.current = null;
+    historyDraftRef.current = '';
+    historyDraftTokensRef.current = [];
+    historyDraftSpanRef.current = null;
+    setSlashOpen(false);
+    setComposerText('', 0);
+    setScrollUp(0);
+  }, [clearPastes, setComposerText]);
+
   const deleteBackward = React.useCallback((word = false) => {
     const base = composerRef.current;
     const cursor = composerCursorRef.current;
     if (cursor <= 0) return;
+    if (!pasteSpanRef.current && !word) {
+      const chip = pasteChips(base, pasteTokensRef.current)
+        .find((entry) => cursor - 1 >= entry.at && cursor - 1 < entry.at + entry.token.label.length);
+      if (chip) {
+        pushUndoSnapshot();
+        pasteTokensRef.current = pasteTokensRef.current.filter((token) => token !== chip.token);
+        setComposerText(base.slice(0, chip.at) + base.slice(chip.at + chip.token.label.length), chip.at, false);
+        return;
+      }
+    }
     const from = word ? wordLeft(base, cursor) : cursor - 1;
     setComposerText(base.slice(0, from) + base.slice(cursor), from, true);
-  }, [setComposerText]);
+  }, [pushUndoSnapshot, setComposerText]);
 
   const deleteForward = React.useCallback((word = false) => {
     const base = composerRef.current;
     const cursor = composerCursorRef.current;
     if (cursor >= base.length) return;
+    if (!pasteSpanRef.current && !word) {
+      const chip = pasteChips(base, pasteTokensRef.current)
+        .find((entry) => cursor >= entry.at && cursor < entry.at + entry.token.label.length);
+      if (chip) {
+        pushUndoSnapshot();
+        pasteTokensRef.current = pasteTokensRef.current.filter((token) => token !== chip.token);
+        setComposerText(base.slice(0, chip.at) + base.slice(chip.at + chip.token.label.length), chip.at, false);
+        return;
+      }
+    }
     const to = word ? wordRight(base, cursor) : cursor + 1;
     setComposerText(base.slice(0, cursor) + base.slice(to), cursor, true);
-  }, [setComposerText]);
+  }, [pushUndoSnapshot, setComposerText]);
 
   const undoComposer = React.useCallback(() => {
     const prev = undoRef.current.pop();
@@ -486,17 +553,17 @@ function Stage() {
   const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + composerRows + 1 + (room.notice ? 1 : 0);
   const menuBudget = Math.max(0, rows - 1 - fixedChromeRows - 3);
   const approval = viewApproval;
-  const approvalChoices = approval && approval.choices && approval.choices.length
-    ? approval.choices
-    : ['once', 'deny'];
   const maxApprovalRows = approval
     ? Math.min(Math.max(10, rows - fixedChromeRows - 3), rows - fixedChromeRows - 1)
     : 0;
+  const approvalChromeRows = approval
+    ? approvalCardRows(approval, bodyWidth, 0)
+    : 0;
   const maxApprovalCommandRows = approval
-    ? Math.max(1, maxApprovalRows - APPROVAL_CARD_CHROME_ROWS - approvalChoices.length)
+    ? Math.max(0, maxApprovalRows - approvalChromeRows)
     : 0;
   const approvalRows = approval
-    ? approvalCardRows(approval, columns, maxApprovalCommandRows)
+    ? approvalCardRows(approval, bodyWidth, maxApprovalCommandRows)
     : 0;
   const respondApproval = React.useCallback((choice, target = approval) => {
     if (target) room.respond(choice, target);
@@ -617,22 +684,14 @@ function Stage() {
     }
     const tokens = pasteTokensRef.current.filter((token) => displayRaw.includes(token.label));
     const displayText = displayRaw.trim();
-    const trimmed = expandTokens(displayRaw, tokens).trim();
-    clearPastes();
-    undoRef.current = [];
-    redoRef.current = [];
-    historyIndexRef.current = null;
-    historyDraftRef.current = '';
-    historyDraftTokensRef.current = [];
-    historyDraftSpanRef.current = null;
+    const expandedText = expandTokens(displayRaw, tokens).trim();
+    const commandText = stripPasteChips(displayText).replace(/\s+/g, ' ').trim();
     setSlashOpen(false);
-    setComposerText('', 0);
-    setScrollUp(0);
-    if (trimmed === '/quit' || trimmed === '/exit') {
+    if (commandText === '/quit' || commandText === '/exit') {
       app.exit();
       return;
     }
-    const statusbar = parseStatusbarCommand(trimmed);
+    const statusbar = parseStatusbarCommand(commandText);
     if (statusbar) {
       const { arg } = statusbar;
       if (!arg) {
@@ -650,21 +709,27 @@ function Stage() {
       } else {
         room.setNotice('usage: /statusbar [on|off|top|bottom]');
       }
+      resetComposerAfterSend();
       return;
     }
-    if (trimmed === '/stop') {
+    if (commandText === '/stop') {
       if (view !== 'stage' && skillsProfile) {
         const stopped = await room.interruptProfile(skillsProfile);
-        if (!stopped) room.setNotice('no active turn for this profile');
+        if (!stopped) {
+          room.setNotice('no active turn for this profile');
+          return;
+        }
       } else {
-        await room.submit(trimmed, null);
+        const ok = await room.submit(commandText, null);
+        if (!ok) return;
       }
+      resetComposerAfterSend();
       return;
     }
     // /queue is a gateway session command that the gateway's viewer verdict
     // refuses on slash.exec. Stage handles the prompt form locally: the payload
     // is submitted as the member's next turn, which queues behind a live turn.
-    const queueCommand = parseQueueCommand(trimmed);
+    const queueCommand = parseQueueCommand(displayText);
     if (queueCommand) {
       if (!queueCommand.payload) {
         room.setNotice('usage: /queue <prompt>');
@@ -674,24 +739,37 @@ function Stage() {
         room.setNotice('queue list/edit/rm/move/clear are not available in Stage; use the profile chat.');
         return;
       }
-      const queueDisplay = parseQueueCommand(displayText);
+      const queueDisplay = queueCommand.payload;
+      const queuePayload = expandTokens(queueDisplay, tokens).trim();
+      if (!queuePayload) {
+        room.setNotice('usage: /queue <prompt>');
+        return;
+      }
       const ok = await room.submit(
-        queueCommand.payload,
+        queuePayload,
         view === 'stage' ? null : view,
-        { displayText: queueDisplay?.payload || queueCommand.payload, pastes: tokens },
+        {
+          displayText: queueDisplay,
+          pastes: tokens,
+          routeText: stripPasteChips(queueDisplay),
+        },
       );
-      if (ok) room.setNotice(view === 'stage' ? 'queued for the room' : 'queued for this profile');
+      if (ok) {
+        resetComposerAfterSend();
+        room.setNotice(view === 'stage' ? 'queued for the room' : 'queued for this profile');
+      }
       return;
     }
-    if (trimmed.startsWith('/') && trimmed !== '/continue') {
+    if (commandText.startsWith('/') && commandText !== '/continue') {
       if (!skillsProfile) {
         room.setNotice('Commands load from a profile tab.');
         return;
       }
-      await room.submitSkill(skillsProfile, trimmed.slice(1), trimmed);
+      const ok = await room.submitSkill(skillsProfile, commandText.slice(1), commandText);
+      if (ok) resetComposerAfterSend();
       return;
     }
-    const mentionCmd = trimmed.match(/^@mention(?:\s+(.+))?$/i);
+    const mentionCmd = commandText.match(/^@mention(?:\s+(.+))?$/i);
     if (mentionCmd) {
       const arg = (mentionCmd[1] || '').trim();
       if (!arg) {
@@ -710,7 +788,7 @@ function Stage() {
       setComposerText(`@${hit.name.split(' · ')[0]} `);
       return;
     }
-    const focusCmd = displayRaw.trim().match(/^@focus(?:\s+(.+))?$/i);
+    const focusCmd = commandText.match(/^@focus(?:\s+(.+))?$/i);
     if (focusCmd) {
       const arg = (focusCmd[1] || '').trim();
       if (!arg) {
@@ -723,7 +801,7 @@ function Stage() {
           setLastProfile(next.profile);
           room.setFocus(next.name, true);
         }
-        setComposerText('', 0);
+        resetComposerAfterSend();
         return;
       }
       const hit = room.roster.find((o) =>
@@ -736,17 +814,32 @@ function Stage() {
       }
       room.setFocus(hit.name, true);
       setLastProfile(hit.profile);
-      setComposerText('', 0);
+      resetComposerAfterSend();
       return;
     }
-    const mentioned = resolveUserTargets(trimmed, room.roster);
+    const routeText = stripPasteChips(displayText).replace(/\s+/g, ' ').trim();
+    const mentioned = resolveUserTargets(routeText, room.roster);
     const targetsCurrent = !mentioned.length || mentioned.includes(activeProfileRow?.name);
-    if (view !== 'stage' && skillsProfile && targetsCurrent && !trimmed.startsWith('/')) {
-      const redirected = await room.redirectProfile(skillsProfile, trimmed, displayText, { pastes: tokens });
-      if (redirected === 'redirected' || redirected === 'rejected' || redirected === 'error') return;
+    if (view !== 'stage' && skillsProfile && targetsCurrent && !commandText.startsWith('/')) {
+      const redirected = await room.redirectProfile(
+        skillsProfile,
+        expandedText,
+        displayText,
+        { pastes: tokens, routeText },
+      );
+      if (redirected === 'redirected') {
+        resetComposerAfterSend();
+        return;
+      }
+      if (redirected === 'rejected' || redirected === 'error') return;
     }
-    await room.submit(trimmed, view === 'stage' ? null : view, { displayText, pastes: tokens });
-  }, [room, openPicker, view, skillsProfile, activeProfileRow, clearPastes]);
+    const ok = await room.submit(
+      expandedText,
+      view === 'stage' ? null : view,
+      { displayText, pastes: tokens, routeText },
+    );
+    if (ok) resetComposerAfterSend();
+  }, [room, openPicker, view, skillsProfile, activeProfileRow, resetComposerAfterSend, statusBarMode]);
 
   const commitPicker = React.useCallback((option) => {
     if (!option) return;

@@ -23,6 +23,7 @@ import argparse
 import fcntl
 import json
 import os
+import select
 import signal
 import socket
 import subprocess
@@ -31,6 +32,7 @@ import time
 from pathlib import Path
 
 IDLE_SECONDS = 3600
+READ_TIMEOUT = 10.0
 SOCKET_NAME = "hs-ticket.sock"
 LOCK_NAME = "hs-ticket.lock"
 
@@ -47,6 +49,21 @@ def cli_env(home: str) -> dict[str, str]:
            if k in CLI_ENV_KEEP or k.startswith("HERMES_STAGE_")}
     env["HERMES_HOME"] = home
     return env
+
+
+def read_line_bounded(stream, timeout: float = READ_TIMEOUT) -> str | None:
+    """Read one line without allowing a wedged gateway child to block forever."""
+    try:
+        fd = stream.fileno()
+    except (AttributeError, OSError):
+        return None
+    try:
+        ready, _, _ = select.select([fd], [], [], timeout)
+    except (OSError, ValueError):
+        return None
+    if not ready:
+        return None
+    return stream.readline()
 
 
 class TicketChild:
@@ -75,7 +92,9 @@ class TicketChild:
         self.instance = ""
         assert self.proc.stdout is not None
         while True:
-            line = self.proc.stdout.readline()
+            line = read_line_bounded(self.proc.stdout)
+            if line is None:
+                raise RuntimeError("timeout waiting for gateway ticket hello")
             if not line:
                 raise RuntimeError("gateway ticket child exited before hello")
             try:
@@ -104,7 +123,9 @@ class TicketChild:
                 self.proc.stdin.write(json.dumps({"id": self.counter, "purpose": "interactive"}) + "\n")
                 self.proc.stdin.flush()
                 while True:
-                    line = self.proc.stdout.readline()
+                    line = read_line_bounded(self.proc.stdout)
+                    if line is None:
+                        raise RuntimeError("timeout waiting for gateway ticket")
                     if not line:
                         raise RuntimeError("gateway ticket child exited")
                     try:

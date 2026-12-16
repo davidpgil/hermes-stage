@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const DEFAULT_WATCH_LEAD_MS = 120000;
@@ -6,14 +6,25 @@ export const DEFAULT_WATCH_HOLD_MS = 300000;
 export const DEFAULT_WATCH_INTERVAL_MS = 60000;
 export const DEFAULT_PENDING_GRACE_MS = 120000;
 export const MAX_PENDING_LATE_MS = 20 * 60 * 1000;
+export const MAX_CRON_FILE_BYTES = 512 * 1024;
 const PAUSED_STATES = new Set(['paused', 'disabled']);
+const cronCache = new Map();
 
 export function readCronJobs(home) {
   try {
-    const raw = readFileSync(join(home, 'cron', 'jobs.json'), 'utf8');
+    const path = join(home, 'cron', 'jobs.json');
+    const stat = statSync(path);
+    if (!stat.isFile() || stat.size > MAX_CRON_FILE_BYTES) return [];
+    const key = `${path}:${stat.mtimeMs}:${stat.size}`;
+    const cached = cronCache.get(key);
+    if (cached) return cached;
+    const raw = readFileSync(path, 'utf8');
     const data = JSON.parse(raw);
     const jobs = Array.isArray(data) ? data : (data && Array.isArray(data.jobs) ? data.jobs : []);
-    return jobs.filter((job) => job && typeof job === 'object');
+    const filtered = jobs.filter((job) => job && typeof job === 'object');
+    cronCache.set(key, filtered);
+    if (cronCache.size > 512) cronCache.clear();
+    return filtered;
   } catch {
     return [];
   }

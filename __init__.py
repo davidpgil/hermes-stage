@@ -126,13 +126,15 @@ def _handler(args) -> int:
             timeout=5,
         )
         version = probe.stdout.strip()
-        major = int(version.lstrip("v").split(".")[0])
+        parts = version.lstrip("v").split(".")
+        major = int(parts[0])
+        minor = int(parts[1]) if len(parts) > 1 else 0
     except Exception:
         print("Hermes Stage: could not determine the Node version.", file=sys.stderr)
         return 2
-    if major < 22:
+    if major < 22 or (major == 22 and minor < 5):
         print(
-            f"Hermes Stage: Node 22+ required (found {version or 'unknown'}).",
+            f"Hermes Stage: Node 22.5+ required (found {version or 'unknown'}).",
             file=sys.stderr,
         )
         return 2

@@ -8,12 +8,6 @@ import { dirname } from 'node:path';
 import { ROOT, PY, RPC_TIMEOUT_MS, GRANT_CACHE_PATH, RESERVED_SLOTS, RECONNECT_MAX } from './stage-config.mjs';
 import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
 
-
-
-
-
-
-
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
 // ticket subprotocol prefix. It is reused while the gateway instance is unchanged.
 const grantCache = new Map();
@@ -108,7 +102,6 @@ export async function getGrant(home) {
 }
 
 loadGrantCache();
-
 
 export async function connectRaw(home, onEvent, onRequest, onClose, onPhase) {
   onPhase?.('ticket');

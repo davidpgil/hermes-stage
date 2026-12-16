@@ -10,6 +10,7 @@ import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PEND
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
+import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacity } from './profile-capacity.mjs';
 import { connectRaw } from './gateway-client.mjs';
@@ -677,14 +678,19 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     }
     let body = normalizeMentions(trimmed);
     let display = opts.displayText != null
-      ? normalizeMentions(String(opts.displayText).trim())
+      ? String(opts.displayText).trim()
       : body;
+    let routeText = opts.routeText != null
+      ? stripPasteChips(String(opts.routeText))
+      : stripPasteChips(display);
+    routeText = normalizeMentions(routeText).replace(/\s+/g, ' ').trim();
     if (defaultTarget) {
       const target = [...membersRef.current.values()].find(
         (m) => m.name === defaultTarget || m.profile === defaultTarget);
       if (target && !new RegExp(`@${escapeRe(target.profile)}\\b`, 'i').test(body)) {
         body = `@${target.profile} ${body}`;
         display = `@${target.profile} ${display}`;
+        routeText = `@${target.profile} ${routeText}`.trim();
       }
     }
     try {
@@ -693,6 +699,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         eventId: newId('u'),
         displayText: display,
         pastes: opts.pastes,
+        routeText,
       });
       if (result && result.event) applyEvents([result.event]);
       return true;
@@ -1099,8 +1106,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           try {
             const { events, state } = await client.poll();
             if (cancelled) return;
-            applyEvents(events);
             applyState(state);
+            applyEvents(events);
           } catch (e) {
             if (!cancelled) setNotice(`room: ${e.message}`);
           }

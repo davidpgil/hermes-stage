@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { serializeRoomBubbles, restoreRoomBubbles } from './persistence.mjs';
 import {
-  appendTextPart, appendReasoningPart, upsertToolPartInArray, finalBubbleText,
+  appendTextPart, appendReasoningPart, upsertToolPartInArray, finalBubbleText, ensureFinalText,
 } from './turn-parts.mjs';
 import { cleanInlineDiff } from './text-utils.mjs';
 import { MAX_STATE_MESSAGES, ROOM_STATE_PATH } from './stage-config.mjs';
@@ -257,16 +257,18 @@ export function finalizeTurnBubble(log, { turnId, member, payload, at = Date.now
   const index = list.findIndex((b) => b.id === id);
   let bubble = index >= 0 ? list[index] : (member ? makeTurnBubble(turnId, member, at) : null);
   if (!bubble) return list;
-  const parts = incoming && incoming.length
+  const baseParts = incoming && incoming.length
     ? incoming
     : (Array.isArray(bubble.parts) ? bubble.parts : []);
-  const text = finalBubbleText(parts, data.text);
+  const text = finalBubbleText(baseParts, data.text);
   const passed = data.passed === true;
+  const finalText = passed && !text ? '(pass)' : text;
+  const parts = ensureFinalText(baseParts, finalText);
   const next = {
     ...bubble,
     at,
-    text: passed && !text ? '(pass)' : text,
-    parts: parts.length ? parts : [{ kind: 'text', text: passed ? '(pass)' : text }],
+    text: finalText,
+    parts: parts.length ? parts : [{ kind: 'text', text: finalText }],
     done: true,
     streaming: false,
     passed,

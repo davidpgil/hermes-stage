@@ -7,14 +7,36 @@
  * can never finish.
  */
 
+import { graphemes } from './text-utils.mjs';
+
 export const MAX_STATE_MESSAGES = 400;
 export const MAX_PERSISTED_PASTE_CHARS = 64000;
+export const MAX_BUBBLE_TEXT_CHARS = 32000;
+export const MAX_PART_CHARS = 8000;
+export const MAX_STATE_BYTES = 4_000_000;
+
+function sliceGraphemes(value, max) {
+  const chars = graphemes(String(value ?? ''));
+  if (chars.length <= max) return String(value ?? '');
+  return `${chars.slice(0, max).join('')} … [truncated]`;
+}
 
 function validBubble(b) {
   return b && typeof b === 'object'
     && typeof b.id === 'string'
     && typeof b.speaker === 'string'
     && typeof b.text === 'string';
+}
+
+function trimPart(part) {
+  if (!part || typeof part !== 'object') return part;
+  const out = { ...part };
+  for (const key of ['text', 'summary', 'result_text', 'context', 'args_text', 'diff']) {
+    if (typeof out[key] === 'string' && out[key].length > MAX_PART_CHARS) {
+      out[key] = sliceGraphemes(out[key], MAX_PART_CHARS);
+    }
+  }
+  return out;
 }
 
 /** Bound paste bodies in persisted state; live bubbles keep the full body. */
@@ -27,10 +49,11 @@ function trimPastes(pastes) {
     if (!text) continue;
     const room = MAX_PERSISTED_PASTE_CHARS - used;
     if (room <= 0) break;
-    const kept = text.slice(0, room);
+    const chars = graphemes(text);
+    const kept = chars.slice(0, room).join('');
     out.push({
       ...paste,
-      text: kept.length < text.length ? `${kept}\n… [paste body truncated]` : kept,
+      text: chars.length > room ? `${kept}\n… [paste body truncated]` : kept,
     });
     used += kept.length;
   }
@@ -38,16 +61,27 @@ function trimPastes(pastes) {
 }
 
 export function serializeRoomBubbles(bubbles, limit = MAX_STATE_MESSAGES) {
-  return (Array.isArray(bubbles) ? bubbles : [])
+  const out = (Array.isArray(bubbles) ? bubbles : [])
     .filter(validBubble)
     .map((b) => {
-      const out = { ...b, done: true, interrupted: Boolean(b.interrupted || b.done === false) };
+      const next = {
+        ...b,
+        text: sliceGraphemes(b.text, MAX_BUBBLE_TEXT_CHARS),
+        done: true,
+        interrupted: Boolean(b.interrupted || b.done === false),
+      };
+      if (Array.isArray(b.parts)) next.parts = b.parts.map(trimPart);
       const pastes = trimPastes(b.pastes);
-      if (pastes) out.pastes = pastes;
-      else delete out.pastes;
-      return out;
+      if (pastes) next.pastes = pastes;
+      else delete next.pastes;
+      return next;
     })
     .slice(-limit);
+
+  while (out.length > 1 && JSON.stringify({ bubbles: out }).length > MAX_STATE_BYTES) {
+    out.shift();
+  }
+  return out;
 }
 
 export function restoreRoomBubbles(list, limit = MAX_STATE_MESSAGES) {

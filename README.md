@@ -154,6 +154,10 @@ Profile plugins remain available through the gateway; the launcher skips only th
 CLI-side plugin loader and command registration. Use `--profile <name>` for a
 named profile, or omit it to use the current `HERMES_STAGE_HOME`/`HERMES_HOME`.
 
+On plugin-host installs, the registry may skip `ctx.register_cli_command()`, so
+`hermes stage` can be absent from the CLI parser. Use `scripts/hermes-stage` in
+that case.
+
 The default profile is always first. Other profiles are included from
 `profiles.list`; no profile names are hardcoded.
 
@@ -314,7 +318,7 @@ printf '\033[?1006l\033[?1002l\033[?1000l'
 
 ## Version
 
-Current release: **0.98.3**
+Current release: **0.99.0**
 
 ## License
 

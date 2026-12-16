@@ -189,7 +189,16 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       return false;
     }
 
-    const opening = await room.resume(member, sessionId);
+    let opening;
+    try {
+      opening = await room.resume(member, sessionId);
+    } catch (err) {
+      room._append('member.unavailable', {
+        error: `${member.display_name || member.profile}: could not resume session — ${err.message}`,
+        reason_code: 'session_resume_failed',
+      });
+      return false;
+    }
     const baseline = Array.isArray(opening.messages) ? opening.messages.length : 0;
     room.syncApprovals(member, sessionId, opening);
 

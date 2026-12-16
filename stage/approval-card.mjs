@@ -95,7 +95,6 @@ const APPROVAL_LABELS = {
   deny: 'Deny',
 };
 
-export const APPROVAL_CARD_CHROME_ROWS = 4;
 
 export function approvalCommandLines(approval, columns, maxLines = 6) {
   const innerWidth = Math.max(20, columns - 8);
@@ -111,7 +110,14 @@ export function approvalCommandLines(approval, columns, maxLines = 6) {
 
 export function approvalCardRows(approval, columns, maxLines = 6) {
   const choices = approval.choices && approval.choices.length ? approval.choices : ['once', 'deny'];
-  return APPROVAL_CARD_CHROME_ROWS + approvalCommandLines(approval, columns, maxLines).length + choices.length;
+  const botName = (approval.bot && approval.bot.name) || 'profile';
+  const header = `⚠ Approval required · ${botName}${approval.tool_name ? ` · ${toolTrailLabel(approval.tool_name)}` : ''}`;
+  const hint = `↑/↓ select · Enter confirm · 1-${choices.length} pick · Esc deny`;
+  const innerWidth = Math.max(10, columns - 6);
+  const headerRows = Math.max(1, wrapDisplayLine(header, innerWidth).length);
+  const hintRows = Math.max(1, wrapDisplayLine(hint, innerWidth).length);
+  // Top and bottom border rows, wrapped header, command rows, wrapped hint, choices.
+  return 2 + headerRows + approvalCommandLines(approval, columns, maxLines).length + hintRows + choices.length;
 }
 
 /**

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Profile-scoped, unauthenticated capacity probe for Hermes Stage.
+"""Profile-scoped, display-only capacity probe for Hermes Stage.
 
 The Stage UI never reads a profile's config, `.env`, or credential. It calls this
 helper with one profile home. The helper reads only that profile's top-level

@@ -4,6 +4,38 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.99.0] - 2026-12-15
+
+### Fixed
+
+- Expanded paste spans now enforce the 8,000-character and 8-chip limits, and
+  collapsed chips are capped before submission. Paste bodies are stripped of
+  incidental trailing newlines, so a trailing newline no longer drops the chip.
+- Display chips survive mention normalization: the raw display is preserved and
+  the rebuilt body is compared case-insensitively. Paste metadata is dropped when
+  the chip cannot rebuild the sent body.
+- Chips are atomic in the composer: Backspace or Delete removes the whole chip,
+  typing inside a chip expands it first, and reset paths clear span and tokens.
+- Slash commands and mentions are routed from the visible draft, not the expanded
+  paste body. A paste containing `/foo` or `@name` no longer executes a command or
+  wakes a profile.
+- The composer and paste state are cleared only after a successful send, redirect,
+  queue, or skill command. A failed send preserves the draft.
+- Approval-card row budgeting now uses the rendered body width and counts wrapped
+  header and hint rows.
+- Member-prompt and paste-body truncation are grapheme-aware, including the total
+  prompt cap.
+- `turn.failed` status patches are applied after driver state, so the error glyph
+  remains visible.
+- A failed `session.resume` marks one member unavailable instead of aborting the
+  whole discussion.
+- Done bubbles render their final text even when stored parts contain only
+  reasoning or tools.
+- Persisted bubble text, parts, paste bodies, and total state size are bounded.
+- The ticket broker and cron watcher use bounded reads and size checks.
+- Node launchers enforce Node 22.5+, matching the manifest and README.
+- Documentation and module listings were reconciled with the live code.
+
 ## [0.98.3] - 2026-12-15
 
 ### Fixed

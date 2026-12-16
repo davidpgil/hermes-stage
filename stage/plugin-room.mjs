@@ -357,12 +357,12 @@ export class PluginRoom {
     return { choice };
   }
 
-  async send(text, { threadId, displayText, pastes } = {}) {
+  async send(text, { threadId, displayText, pastes, routeText } = {}) {
     const payload = { text, thread_id: threadId };
     const display = displayText == null ? text : String(displayText);
     const safePastes = sanitizePastes(pastes, display);
     const rebuilt = expandTokens(display, safePastes || []);
-    if (rebuilt === text) {
+    if (rebuilt.trim().toLowerCase() === String(text).trim().toLowerCase()) {
       if (displayText != null) payload.display_text = display;
       if (safePastes) payload.pastes = safePastes;
     } else {
@@ -370,8 +370,14 @@ export class PluginRoom {
       // drop the compact display rather than persisting a misleading transcript.
       payload.display_text = text;
     }
+    const route = routeText == null ? text : String(routeText);
+    const mentioned = resolveMentions(route, this.members);
+    const targets = mentioned.map((profile) => {
+      const member = this.members.find((m) => m.profile === profile);
+      return member ? (member.display_name || profile) : profile;
+    });
+    if (targets.length) payload.targets = targets;
     const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
-    const mentioned = resolveMentions(text, this.members);
     const responders = mentioned.length ? mentioned : this.members.map((m) => m.profile);
     const disc = {
       eventId: userEvent.event_id,
@@ -549,7 +555,7 @@ export class PluginRoom {
       const displayText = display == null ? text : String(display);
       const pastes = sanitizePastes(opts.pastes, displayText);
       const rebuilt = expandTokens(displayText, pastes || []);
-      if (rebuilt === text) {
+      if (rebuilt.trim().toLowerCase() === text.trim().toLowerCase()) {
         payload.display_text = displayText;
         if (pastes) payload.pastes = pastes;
       } else {

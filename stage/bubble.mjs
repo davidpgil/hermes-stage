@@ -5,7 +5,7 @@
 import React from 'react';
 import { Box, Text } from 'ink';
 import {
-  isAmbientMachine, bubbleAlignment, machineRowLines, formatBubbleStamp, MAX_DIFF_LINES,
+  isAmbientMachine, bubbleAlignment, bubbleParts, machineRowLines, formatBubbleStamp, MAX_DIFF_LINES,
 } from './transcript-model.mjs';
 import { trimTrailingSpaces, stripAnsi, compactPreview } from './text-utils.mjs';
 import { toolTrailLabel } from './tool-labels.mjs';
@@ -186,9 +186,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
     build: () => ({ onCopy: () => onCopy(clipboardText) }),
     deps: [onCopy, clipboardText],
   });
-  const parts = Array.isArray(b.parts) && b.parts.length
-    ? b.parts
-    : [{ kind: 'text', text: displayText == null ? b.text : displayText }];
+  const parts = bubbleParts(b, displayText);
   const hasDiff = parts.some((part) => part.kind === 'diff');
   const lastTextIndex = parts.reduce((idx, part, i) => (part.kind === 'text' ? i : idx), -1);
   const dots = b.done ? '' : '.'.repeat(1 + (tick % 3));
