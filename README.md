@@ -5,9 +5,9 @@ belongs to the plugin, not to the gateway's `groups.*` room, so the roster is no
 limited to six members and no sharding is needed.
 
 `STAGE` shows the full room. Each profile tab is a lens over the same transcript:
-it shows messages aimed at that profile and that profile's own replies. A bare
-message in `STAGE` stays in `STAGE` and reaches every seated member. Use `@name`
-to route one message to one profile.
+it shows every user message and that profile's own replies. A bare message in
+`STAGE` stays in `STAGE` and reaches every seated member. Use `@name` to route
+one message to one profile.
 
 The plugin opens one host-scoped gateway connection. For each profile it creates
 a member session with `session.create {profile}`, submits turns with
@@ -226,7 +226,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **0.99.6**
+Current release: **0.99.7**
 
 ## License
 

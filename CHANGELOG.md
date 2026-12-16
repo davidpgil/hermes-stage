@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.99.7] - 2026-12-16
+
+### Fixed
+
+- Profile lenses no longer filter user messages by target. Every `You` bubble is
+  visible in `STAGE` and in every profile lens. Bot replies remain filtered to
+  their own profile, and sleeping profiles still hide only the rail button.
+
 ## [0.99.6] - 2026-12-16
 
 ### Fixed

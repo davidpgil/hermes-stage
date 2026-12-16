@@ -129,7 +129,7 @@ export function admitDelta(cursor, payload, text) {
 export function lensBubbles(all, view) {
   if (view === 'stage') return all;
   return all.filter((b) => {
-    if (b.role === 'user') return Array.isArray(b.targets) && b.targets.includes(view);
+    if (b.role === 'user') return true;
     return b.role === 'bot' && b.speaker === view;
   });
 }
