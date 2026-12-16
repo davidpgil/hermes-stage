@@ -78,10 +78,14 @@ export function serializeRoomBubbles(bubbles, limit = MAX_STATE_MESSAGES) {
     })
     .slice(-limit);
 
-  while (out.length > 1 && JSON.stringify({ bubbles: out }).length > MAX_STATE_BYTES) {
-    out.shift();
+  const sizes = out.map((bubble) => JSON.stringify(bubble).length + 1);
+  let total = sizes.reduce((sum, size) => sum + size, 20);
+  let drop = 0;
+  while (drop < out.length - 1 && total > MAX_STATE_BYTES) {
+    total -= sizes[drop];
+    drop += 1;
   }
-  return out;
+  return out.slice(drop);
 }
 
 export function restoreRoomBubbles(list, limit = MAX_STATE_MESSAGES) {

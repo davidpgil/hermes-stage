@@ -90,7 +90,14 @@ export function bubbleParts(b, shownDisplay = null) {
   const parts = Array.isArray(b.parts) && b.parts.length
     ? b.parts
     : [{ kind: 'text', text: shownDisplay == null ? b.text : shownDisplay }];
-  if (b && b.done && b.text) return ensureFinalText(parts, b.text);
+  if (b && b.done && b.text) {
+    const current = parts
+      .filter((part) => part && part.kind === 'text')
+      .map((part) => String(part.text || ''))
+      .join('')
+      .trim();
+    if (current !== String(b.text).trim()) return ensureFinalText(parts, b.text);
+  }
   return parts;
 }
 

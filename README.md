@@ -39,7 +39,8 @@ command, and the private reply body is not mirrored into Stage.
   pointer is over it.
 - Member sessions created per profile on demand, titled `Group: <room>`, hidden
   from the session picker.
-- Local transcript persistence across Stage restarts.
+- Local transcript persistence across Stage restarts. Saved text, parts, and paste
+  bodies are bounded, and the state file is byte-budgeted.
 - Large pastes collapse to a `[[ … N lines … ]]` chip in the composer (five or
   more lines, or 2000 or more characters), so a long paste no longer fills the
   draft or the transcript. The chip body is sent to the model up to the room
