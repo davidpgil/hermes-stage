@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.99.4] - 2026-12-16
+
+### Changed
+
+- The HERMES STAGE wordmark now uses a six-step gradient from lightest to
+  darkest: `text`, `primary`, `accent`, `label`, `border`, `muted`.
+- Removed the `one room, many profiles` tagline.
+- Restored the `HOW TO USE` instruction box directly under the logo and removed
+  the separate room-notes panel.
+
 ## [0.99.3] - 2026-12-16
 
 ### Added

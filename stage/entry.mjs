@@ -31,7 +31,7 @@ export { clipboardEscape, copyToClipboard } from './clipboard.mjs';
 export { isEnterKey, isEscapeKey, approvalAction, approvalAnswer, approvalCommandLines, approvalCardRows, approvalLayout, ApprovalCard } from './approval-card.mjs';
 export { TranscriptScrollbar, BlankColumn, TimelineRail } from './scroll-columns.mjs';
 export { admitDelta, lensBubbles, displayBubble, turnBubbleId, makeTurnBubble, applyTurnStream, finalizeTurnBubble, resolveUserTargets, approvalsForProfile } from './stage-model.mjs';
-export { bootPhaseLabel, bootStep, StageHelp, StageFeatures, StageBanner } from './stage-chrome.mjs';
+export { bootPhaseLabel, bootStep, StageHelp, StageBanner, StageTitleScreen } from './stage-chrome.mjs';
 export { useTransientNotice, useHostedRoom } from './hosted-room.mjs';
 export { Stage };
 

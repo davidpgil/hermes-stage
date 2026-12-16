@@ -20,7 +20,7 @@ const STAGE_ART = [
   '╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝ ── ╚══════╝   ╚═╝   ╚═╝  ╚═╝ ╚═════╝ ╚══════╝',
 ];
 const STAGE_ART_WIDTH = Math.max(...STAGE_ART.map((line) => line.length));
-const STAGE_ART_COLORS = ['primary', 'primary', 'accent', 'accent', 'border', 'border'];
+const STAGE_ART_COLORS = ['text', 'primary', 'accent', 'label', 'border', 'muted'];
 
 const STAGE_GALAXY = [
   '+                                    .',
@@ -73,12 +73,6 @@ function stageGalaxy(columns, t) {
   });
 }
 
-const STAGE_NOTES = [
-  'One room and one transcript. Profile tabs are lenses, not separate chats.',
-  'A bare message reaches the room. @name routes one profile.',
-  'Approvals, cron reports, and peer replies appear in the room.',
-];
-
 const STAGE_HELP = [
   'Enter send  ·  Alt+Enter newline',
   'Tab / Shift+Tab cycle profiles',
@@ -89,7 +83,7 @@ const STAGE_HELP = [
 
 export function StageHelp({ columns, t }) {
   const width = Math.max(20, columns - 2);
-  const title = 'KEYS';
+  const title = 'HOW TO USE';
   const topDashes = Math.max(0, width - title.length - 5);
   const textWidth = Math.max(10, width - 4);
 
@@ -109,32 +103,8 @@ export function StageHelp({ columns, t }) {
     h(Text, { color: t.border }, `╰${'─'.repeat(Math.max(0, width - 2))}╯`));
 }
 
-export function StageFeatures({ columns, t }) {
-  const width = Math.max(20, columns - 2);
-  const title = 'ROOM';
-  const topDashes = Math.max(0, width - title.length - 5);
-  const textWidth = Math.max(10, width - 6);
-
-  return h(Box, { flexDirection: 'column', marginTop: 0, flexShrink: 0 },
-    h(Text, { wrap: 'truncate-end' },
-      h(Text, { color: t.border }, '╭─ '),
-      h(Text, { color: t.primary, bold: true }, title),
-      h(Text, { color: t.border }, ` ${'─'.repeat(topDashes)}╮`)),
-    ...STAGE_NOTES.map((item, i) => {
-      const text = fitText(item, textWidth);
-      const plain = `• ${text}`;
-      const pad = ' '.repeat(Math.max(0, width - 4 - stringWidth(plain)));
-      return h(Text, { key: `note-${i}`, wrap: 'truncate-end' },
-        h(Text, { color: t.border }, '│ '),
-        h(Text, { color: t.accent }, '• '),
-        h(Text, { color: t.muted }, text),
-        h(Text, { color: t.border }, pad + ' │'));
-    }),
-    h(Text, { color: t.border }, `╰${'─'.repeat(Math.max(0, width - 2))}╯`));
-}
-
 export function StageBanner({ columns, t, ref = null, rows = null }) {
-  const compact = rows != null && rows < 44;
+  const showHelp = rows == null || rows >= 38;
   if (columns >= STAGE_ART_WIDTH + 2) {
     return h(Box, { ref, flexDirection: 'column', marginBottom: 0 },
       ...stageGalaxy(columns, t),
@@ -143,16 +113,12 @@ export function StageBanner({ columns, t, ref = null, rows = null }) {
         color: t[STAGE_ART_COLORS[i]] || t.muted,
         wrap: 'truncate-end',
       }, line)),
-      h(Text, { color: t.muted }, 'one room, many profiles'),
-      compact ? null : h(StageFeatures, { columns, t }),
-      compact ? null : h(StageHelp, { columns, t }));
+      showHelp ? h(StageHelp, { columns, t }) : null);
   }
-  const w = Math.max(20, Math.min(columns - 2, 72));
   return h(Box, { ref, flexDirection: 'column', marginBottom: 0 },
     ...stageGalaxy(columns, t),
     h(Text, { color: t.primary, bold: true }, 'HERMES-STAGE'),
-    h(Text, { color: t.muted }, 'one room, many profiles'),
-    h(Text, { color: t.border }, '─'.repeat(w)));
+    showHelp ? h(StageHelp, { columns, t }) : null);
 }
 
 export function StageTitleScreen({ columns, t, rows, ref = null }) {
