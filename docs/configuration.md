@@ -1,65 +1,58 @@
 # Configuration
 
-Stage reads the roster from Hermes profiles and uses profile skins for presentation.
-No profile names are hardcoded.
+Stage reads the roster from Hermes profiles and uses profile skins for
+presentation. It does not hardcode profile names.
 
-## Gateway prerequisites
+## Gateway
 
-Stage uses one plugin-owned hosted room over a host-scoped gateway connection. The
-plugin's `host-grant.py` helper mints that ticket through the documented CLI: it
-calls `hermes gateway attach --json --start` for the dial URL, then
-`hermes gateway tickets --serve` with purpose `interactive` for the host-scoped
-grant. No `hosted_rooms.profiles` entries are required, and the helper imports no
-Hermes internals — so a Hermes release that moves core modules does not break it.
-Set `HERMES_STAGE_HERMES_BIN` if the `hermes` CLI is not on `PATH`.
+Stage uses one plugin-owned hosted room over a host-scoped gateway connection.
+The plugin's `host-grant.py` calls `hermes gateway attach --json --start` for the
+dial URL and `hermes gateway tickets --serve` with purpose `interactive` for the
+host-scoped grant. You do not need `hosted_rooms.profiles` entries. The helper
+imports no Hermes internals, so a Hermes release that moves core modules does not
+break it. Set `HERMES_STAGE_HERMES_BIN` if the `hermes` CLI is not on `PATH`.
 
-The first launch also starts `stage/ticket-broker.py`. It keeps one
-`hermes gateway tickets --serve` child and serves later launches a fresh ticket
-over an owner-only Unix socket (`$HERMES_HOME/state/hs-ticket.sock`,
-mode `0600`). The broker exits after an hour without requests and never logs or
-writes a ticket. If it is absent or stale, `host-grant.py` falls back to the
-documented CLI mint.
+The first launch starts `stage/ticket-broker.py`. It keeps one
+`hermes gateway tickets --serve` child and serves later launches over an
+owner-only Unix socket at `$HERMES_HOME/state/hs-ticket.sock` (`0600`). The
+broker exits after an hour without requests and never logs or writes a ticket.
+If the broker is absent or stale, `host-grant.py` falls back to the documented
+CLI.
 
-Every roster profile must be served by that gateway. On the normal multiplex
-gateway, the host-scoped ticket serves every served profile, and the plugin creates
-member sessions with `session.create {profile}`.
+The gateway must serve every roster profile. On the normal multiplex gateway, one
+host-scoped ticket serves every served profile, and the plugin creates member
+sessions with `session.create {profile}`. A standalone profile
+gateway can serve its own profile; profiles owned by another gateway need that
+gateway's owner to be reachable. Stage does not use `groups.*` room membership.
 
-A standalone profile gateway can still serve its own profile; profiles owned by
-another gateway would need that gateway's owner to be reachable. Stage does not use
-`groups.*` room membership.
-
-## Discussion limits
-
-The plugin sets rounds and budget in `stage/plugin-room.mjs`:
-`MAX_ROUNDS = 3` and `budgetFor(rosterSize) = max(10, rosterSize × 3)`.
-There is no gateway `hosted_rooms` setting and no six-member roster cap. A full
-round of the seated roster fits the budget.
-
-## Roster filtering
+## Roster
 
 ```sh
 HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
 ```
 
-- The default profile is always included and placed first.
-- `HERMES_STAGE_PROFILES=all` selects the full roster.
-- Without the variable, every profile in `profiles.list` is included.
+The default profile is always included and placed first.
+`HERMES_STAGE_PROFILES=all` selects the full roster. If the variable is unset,
+Stage includes every profile in `profiles.list`.
 
-## Large rosters
-
-Profile metadata is read for the full roster, but feed stores are opened only for
+Stage reads profile metadata for the full roster. It opens feed stores only for
 active profiles: the default profile, the focused profile, profiles visible in
-the rail window, and awake profiles. Sleeping profiles outside the window are not
-opened at boot; their latest public feed row loads on first activation. Cron wake
-still scans every roster profile, so a sleeping profile wakes when its job enters
-the lead window; the gateway runs the job. Feed work stays bounded for hundreds
-of profiles.
+the rail window, and awake profiles. Sleeping profiles outside the window open
+on first activation. Cron wake still scans every roster profile, so a sleeping
+profile wakes when its job enters the lead window. The gateway runs the job.
 
-## Terminal mouse mode
+## Discussion limits
+
+The plugin sets `MAX_ROUNDS = 3` and
+`budgetFor(rosterSize) = max(10, rosterSize × 3)`. There is no gateway
+`hosted_rooms` setting and no six-member cap. A full round of the seated roster
+fits the budget.
+
+## Mouse mode
 
 Terminal mouse tracking is always on so rail buttons and approval choices are
-clickable. Native terminal drag selection is therefore not available. Per-bubble
-copy is implemented; arbitrary app-level text selection is not.
+clickable. Native terminal drag selection is not available. Per-bubble copy is
+implemented; arbitrary app-level text selection is not.
 
 ## Profile skins
 
@@ -70,9 +63,7 @@ A profile's skin lives under that profile:
 ```
 
 The default profile uses the Hermes home's skin directory because its home is the
-Hermes home itself.
-
-Relevant presentation fields:
+Hermes home itself. Relevant presentation fields:
 
 ```yaml
 branding:
@@ -85,62 +76,56 @@ colors:
 ## Profile model and capacity
 
 `profiles.list` returns an empty `model` for non-default profiles, and the hosted
-room exposes no per-member session runtime. Stage therefore asks a **plugin-local,
-profile-scoped capacity broker** (`stage/profile-capacity.py`) for:
+room has no per-member session runtime. Stage asks a plugin-local, profile-scoped
+capacity broker (`stage/profile-capacity.py`) for:
 
 - the model label shown in the focused data row when the gateway runtime is absent;
 - the `base_url` for the brain's `cap n/n serial` label;
 - the endpoint's slot count and context window.
 
-The broker runs inside one profile's own home. It reads only that profile's top-level
+The broker runs inside one profile's home. It reads only that profile's top-level
 `model:` block, binds the profile's own secret scope through `agent.secret_scope`,
-reads the declared `key_env` with `get_secret`, and probes only a local/LAN endpoint.
-The key is used for that probe request only and is never returned; Stage never
-receives a credential. The plugin does not read `.env` directly; it binds the
-profile's scope through the public `agent.secret_scope` API. Remote endpoints are
-not probed; the probe degrades to the one-slot label, and every redirect is refused.
-Slot counts are a llama-server feature. The data row updates the focused profile's
-model label from the gateway runtime, falling back to the broker after startup.
+and probes only a local or LAN endpoint. The key is used for that probe only and
+is never returned. Remote endpoints are not probed; the probe falls back to a
+one-slot label, and every redirect is refused. Slot counts are a llama-server
+feature.
 
-The probe is display-only: the gateway's Discussion policy owns admission. A probe
-failure degrades to a single-slot label rather than blocking the room.
+The probe is display-only. The gateway's discussion policy owns admission. A
+probe failure gives a single-slot label rather than blocking the room.
 
 ## Room updates
 
-The plugin notifies Stage immediately whenever it appends a room event; the UI
-applies the new event and state right away. A slow 15 s poll remains only as a
-backstop. The visible transcript is persisted locally. There is no per-token
-stream; the driver reads each completed turn with `session.resume`.
+The plugin notifies Stage whenever it appends a room event. The UI applies the
+event and state immediately. A slow 15 s poll is only a backstop. The visible
+transcript is persisted locally. There is no per-token stream; the driver reads
+each completed turn with `session.resume`.
 
 ## Controls
 
-- Arrow keys move the rail cursor; Enter on an empty composer activates it. Tab /
-  Shift+Tab activates directly; clicking a rail button activates it.
-- **Mouse clicks** activate rail buttons and approval choices. The mouse wheel
-  over the rail scrolls the profile window by one profile without moving the
-  cursor; elsewhere it scrolls the transcript. Tracking is always on, so native
-  terminal drag selection is not available; per-bubble copy is implemented, while
-  arbitrary app-level text selection is not.
+- Arrow keys move the rail cursor; Enter on an empty composer activates it.
+- Tab / Shift+Tab activates the next lens directly. Clicking a rail button also
+  activates it.
+- The mouse wheel over the rail scrolls the profile window without moving the
+  cursor. Elsewhere it scrolls the transcript.
 - `/statusbar [on|off|top|bottom]` toggles or moves the focused data row.
-- `/stop` — cancels the discussion and interrupts active member sessions.
-- `/continue` — resumes a bounded discussion with a fresh budget.
-- Approvals — read from `session.resume` prompts per member session (each card
-  carries `prompt_id` and `execution_generation`), answered with canonical
-  `approval.respond`; the card is shown only in that member's lens.
-- `@name` — routed by the plugin room's handles; display names are normalized to
-  profile handles before sending.
+- `/stop` cancels the discussion and interrupts active member sessions.
+- `/continue` resumes a bounded discussion with a fresh budget.
+- Approvals come from each member's `session.resume` prompts and answer with
+  `approval.respond`. The card appears only in that member's lens.
+- `@name` routes through the plugin room handles. Display names are normalized
+  to profile handles before sending.
 
-## Legacy session-per-profile design
+## Legacy design
 
 The older session-per-profile build is retired. Current Stage owns one room log
-and drives each profile through gateway sessions as described above. The local
-room-state JSON is a UI transcript cache, not the gateway session source; the
-gateway's session and durable room data remain authoritative.
+and drives each profile through gateway sessions. The local room-state JSON is a
+UI transcript cache, not the gateway session source. The gateway's session and
+durable room data remain authoritative.
 
-## Theme and colors
+## Theme
 
-Stage builds its palette from the active profile skin and terminal theme. Tool-call
-headers and summaries intentionally use the fixed gray `#8A8F98`; mention tokens use
-blue `#4DA6FF`.
+Stage builds its palette from the active profile skin and terminal theme. Tool
+headers and summaries use the fixed gray `#8A8F98`; mention tokens use
+`#4DA6FF`.
 
 See also: [Using Stage](using-stage.md), [Development](development.md).

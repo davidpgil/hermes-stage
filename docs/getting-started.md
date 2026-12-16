@@ -1,15 +1,16 @@
-# Getting Started
+# Getting started
 
-This page covers the shortest path from a clean checkout to a running room.
+This is the shortest path from a checkout to a running room.
 
 ## Requirements
 
-- Hermes Agent whose gateway serves the roster profiles. Stage mints a host-scoped
-  ticket from the public attach API; `groups.*` methods are not required.
-- **Node 22.5+** on `PATH` (Node 26 tested).
-- The Stage dependencies installed once with npm.
-- Every non-default profile must be served by the gateway (see
-  [Configuration](configuration.md)).
+- Hermes Agent with a gateway that serves the roster profiles. Stage mints a
+  host-scoped ticket through the public attach API. `groups.*` methods are not
+  required.
+- **Node 22.5+** on `PATH`. Node 26 is tested.
+- The Stage npm dependencies installed once.
+- Every non-default profile served by the gateway. See
+  [Configuration](configuration.md).
 
 ## Install from a local checkout
 
@@ -35,10 +36,10 @@ hermes plugins enable hermes-stage
 hermes stage
 ```
 
-Stage connects once with a host-scoped gateway ticket and owns one plugin room.
-Every roster profile becomes a room member; the driver creates member sessions with
-`session.create {profile}` and reads turns with `session.resume`. The roster is not
-hardcoded and is not capped at six.
+Stage opens one gateway connection and one plugin room. Each roster profile
+becomes a member. The plugin creates member sessions with
+`session.create {profile}` and reads settled turns with `session.resume`. The
+roster is not hardcoded and is not capped at six.
 
 To restrict or order the roster:
 
@@ -50,7 +51,7 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 
 ## Relaunching
 
-Relaunching reuses the same room and member sessions. If the room was deliberately
+A relaunch reuses the room and member sessions. If the room was deliberately
 disbanded, Stage falls back to the next stable room generation.
 
 See also: [Using Stage](using-stage.md), [Configuration](configuration.md).

@@ -4,6 +4,20 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.99.1] - 2026-12-16
+
+### Changed
+
+- Rewrote the README and docs in direct prose. Removed the feature-tone filler,
+  repeated lists, and marketing phrasing while keeping the operational details.
+- Replaced the boot banner's long feature list with three room notes and a short
+  key list. The narrow-terminal card now reads `HERMES-STAGE` and `one room, many
+  profiles`.
+- Changed boot progress to plain sentences: `Starting room (1/3): minting the
+  gateway ticket. 4s`. The roster note now says other profiles join after the
+  default profile connects.
+- Added the banner subtitle `one room, many profiles`.
+
 ## [0.99.0] - 2026-12-15
 
 ### Fixed

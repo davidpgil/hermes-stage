@@ -22,67 +22,45 @@ const STAGE_ART = [
 const STAGE_ART_WIDTH = Math.max(...STAGE_ART.map((line) => line.length));
 const STAGE_ART_COLORS = ['primary', 'primary', 'accent', 'accent', 'border', 'border'];
 
-const STAGE_FEATURES = [
-  'Runs inside a terminal over SSH or a headless session.',
-  'Fast startup and lightweight footprint, lower resource overhead.',
-  'Keyboard-first operation; no window management or pointer dependency.',
-  'Persistent terminal/tmux session that survives disconnects, preserving room state.',
-  'Text-native transcript that is easy to copy, grep, log, or automate.',
-  'Compact layout with the room, status, tabs, and composer in one frame.',
-  'Theme and colors derived from the profile skin and terminal palette.',
-  'Straightforward CLI launch and environment-configured roster.',
-  'More predictable behavior on remote or low-resource machines.',
-  'One user-centered multi-profile room with a single shared transcript.',
-  'Unfiltered room view plus per-profile lens views over the same log.',
-  'Public @name addressing and opt-in peer pull-in.',
-  'Bounded whole-room context per member, with each reply posted once.',
-  'Concurrent turns for different profiles, with queued messages for a busy profile.',
-  'Focused-profile status board: thinking/tool activity, queue state, and unread indicators.',
-  'Profile-lens switching, focus control, and a separate STAGE room row.',
+const STAGE_NOTES = [
+  'One room and one transcript. Profile tabs are lenses, not separate chats.',
+  'A bare message reaches the room. @name routes one profile.',
+  'Approvals, cron reports, and peer replies appear in the room.',
+];
+
+const STAGE_HELP = [
+  'Enter send  ·  Alt+Enter newline',
+  'Tab / Shift+Tab cycle profiles',
+  '@name route  ·  @ command menu',
+  'Esc STAGE  ·  PgUp/PgDn scroll',
+  'Ctrl+P paste chip  ·  Ctrl+C clear or interrupt',
 ];
 
 export function StageHelp({ columns, t }) {
   const width = Math.max(20, columns - 2);
-  const col = Math.max(14, Math.floor((width - 6) / 2));
-  const gap = Math.max(0, width - (2 * col + 6));
-  const title = 'HOW TO USE';
+  const title = 'KEYS';
   const topDashes = Math.max(0, width - title.length - 5);
-
-  const row = (leftKey, leftDesc, rightKey, rightDesc, key) => {
-    const descLeftWidth = Math.max(6, col - stringWidth(leftKey) - 2);
-    const descRightWidth = Math.max(6, col - stringWidth(rightKey) - 2);
-    const leftDescFit = fitText(leftDesc, descLeftWidth);
-    const rightDescFit = fitText(rightDesc, descRightWidth);
-    const leftPlain = `${leftKey}  ${leftDescFit}`;
-    const rightPlain = `${rightKey}  ${rightDescFit}`;
-    const leftPad = ' '.repeat(Math.max(0, col - stringWidth(leftPlain)));
-    const rightPad = ' '.repeat(Math.max(0, col - stringWidth(rightPlain)));
-    return h(Text, { key, wrap: 'truncate-end' },
-      h(Text, { color: t.border }, '│ '),
-      h(Text, { color: t.label }, leftKey),
-      h(Text, { color: t.muted }, `  ${leftDescFit}`),
-      h(Text, { color: t.border }, leftPad + '  '),
-      h(Text, { color: t.label }, rightKey),
-      h(Text, { color: t.muted }, `  ${rightDescFit}`),
-      h(Text, { color: t.border }, rightPad + ' '.repeat(gap) + ' │'));
-  };
+  const textWidth = Math.max(10, width - 4);
 
   return h(Box, { flexDirection: 'column', marginTop: 1, flexShrink: 0 },
     h(Text, { wrap: 'truncate-end' },
       h(Text, { color: t.border }, '╭─ '),
       h(Text, { color: t.primary, bold: true }, title),
       h(Text, { color: t.border }, ` ${'─'.repeat(topDashes)}╮`)),
-    row('@', 'command menu', 'Shift+Arrow', 'focus profile', 'help-1'),
-    row('Tab / Shift+Tab', 'cycle lenses', '↑ ↓ ← →', 'select tab', 'help-2'),
-    row('@name', 'route one message', 'Esc', 'STAGE room', 'help-3'),
-    row('Enter', 'send / open tab', 'Alt+Enter', 'newline', 'help-4'),
-    row('Ctrl+J', 'newline', 'PgUp/PgDn', 'scroll', 'help-5'),
+    ...STAGE_HELP.map((item, i) => {
+      const text = fitText(item, textWidth);
+      const pad = ' '.repeat(Math.max(0, width - 4 - stringWidth(text)));
+      return h(Text, { key: `help-${i}`, wrap: 'truncate-end' },
+        h(Text, { color: t.border }, '│ '),
+        h(Text, { color: t.muted }, text),
+        h(Text, { color: t.border }, pad + ' │'));
+    }),
     h(Text, { color: t.border }, `╰${'─'.repeat(Math.max(0, width - 2))}╯`));
 }
 
 export function StageFeatures({ columns, t }) {
   const width = Math.max(20, columns - 2);
-  const title = 'FEATURES';
+  const title = 'ROOM';
   const topDashes = Math.max(0, width - title.length - 5);
   const textWidth = Math.max(10, width - 6);
 
@@ -91,11 +69,11 @@ export function StageFeatures({ columns, t }) {
       h(Text, { color: t.border }, '╭─ '),
       h(Text, { color: t.primary, bold: true }, title),
       h(Text, { color: t.border }, ` ${'─'.repeat(topDashes)}╮`)),
-    ...STAGE_FEATURES.map((item, i) => {
+    ...STAGE_NOTES.map((item, i) => {
       const text = fitText(item, textWidth);
       const plain = `• ${text}`;
       const pad = ' '.repeat(Math.max(0, width - 4 - stringWidth(plain)));
-      return h(Text, { key: `feature-${i}`, wrap: 'truncate-end' },
+      return h(Text, { key: `note-${i}`, wrap: 'truncate-end' },
         h(Text, { color: t.border }, '│ '),
         h(Text, { color: t.accent }, '• '),
         h(Text, { color: t.muted }, text),
@@ -112,13 +90,14 @@ export function StageBanner({ columns, t, ref = null }) {
         color: t[STAGE_ART_COLORS[i]] || t.muted,
         wrap: 'truncate-end',
       }, line)),
+      h(Text, { color: t.muted }, 'one room, many profiles'),
       h(StageFeatures, { columns, t }),
       h(StageHelp, { columns, t }));
   }
   const w = Math.max(20, Math.min(columns - 2, 72));
   return h(Box, { ref, flexDirection: 'column', marginBottom: 0 },
-    h(Text, { color: t.primary, bold: true }, '─ HERMES STAGE ─'),
-    h(Text, { color: t.muted }, 'multi-bot room'),
+    h(Text, { color: t.primary, bold: true }, 'HERMES-STAGE'),
+    h(Text, { color: t.muted }, 'one room, many profiles'),
     h(Text, { color: t.border }, '─'.repeat(w)));
 }
 
@@ -133,7 +112,7 @@ export function StageBanner({ columns, t, ref = null }) {
 
 export function bootPhaseLabel(phase) {
   if (phase === 'connecting') return 'connecting to the gateway';
-  if (phase === 'roster') return 'seating the roster';
+  if (phase === 'roster') return 'seating the profiles';
   return 'minting the gateway ticket';
 }
 
@@ -149,8 +128,8 @@ export function BootFrame({ columns, t, notice, focusedName, total, view, rows, 
     h(StagePanelBar, { focusedName, total, view, t, columns, version: STAGE_VERSION }),
     h(Box, { key: 'boot-banner-space', height: 1, flexShrink: 0 }),
     h(StageBanner, { columns, t }),
-    h(Text, { color: t.muted }, `${spinner} starting room… [${bootStep(phase)}/3] ${bootPhaseLabel(phase)} · ${elapsed}s`),
-    h(Text, { color: t.muted, dimColor: true }, 'the rest of the crew joins once the default profile is ready'),
+    h(Text, { color: t.muted }, `${spinner} Starting room (${bootStep(phase)}/3): ${bootPhaseLabel(phase)}. ${elapsed}s`),
+    h(Text, { color: t.muted, dimColor: true }, 'Other profiles join after the default profile connects.'),
     notice ? h(Text, { color: t.error }, notice) : null);
 }
 
