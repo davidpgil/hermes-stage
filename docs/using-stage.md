@@ -227,8 +227,8 @@ authority for final text and approvals.
 
 ## Startup
 
-While the ticket, socket, and roster settle, the frame shows the current step and
-elapsed seconds:
+While the ticket, socket, and roster settle, the boot card shows a compact
+`HERMES-STAGE` wordmark, three room notes, and a five-line key panel.
 
 ```text
 ⠋ Starting room (1/3): minting the gateway ticket. 4s

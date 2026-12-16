@@ -90,6 +90,9 @@ there.
 The default profile is always first. Other profiles come from `profiles.list`;
 no profile names are hardcoded.
 
+The boot card uses a compact `HERMES-STAGE` wordmark, three room notes, and a
+five-line key panel.
+
 To limit or order the roster:
 
 ```sh

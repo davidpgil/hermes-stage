@@ -12,7 +12,7 @@ All notable changes to Hermes Stage are documented here. The format follows
   repeated lists, and marketing phrasing while keeping the operational details.
 - Replaced the boot banner's long feature list with three room notes and a short
   key list. The narrow-terminal card now reads `HERMES-STAGE` and `one room, many
-  profiles`.
+  profiles`. The wide wordmark carries a baseline dash between HERMES and STAGE.
 - Changed boot progress to plain sentences: `Starting room (1/3): minting the
   gateway ticket. 4s`. The roster note now says other profiles join after the
   default profile connects.
