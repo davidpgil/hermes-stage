@@ -103,11 +103,12 @@ The default profile is always first. Other profiles come from `profiles.list`;
 no profile names are hardcoded.
 
 The boot card shows an MIT-licensed ASCII galaxy above the `HERMES-STAGE`
-wordmark, then a two-column `HOW TO USE` box. When the block-letter logotype fits,
-the galaxy is stretched to the logotype width and left-aligned with it; narrow
-terminals keep the native galaxy width, cropped when needed, left-aligned with
-the text fallback. The galaxy frame is the `galaxy` piece by @bas3line at
-ascii.rest.
+wordmark, then a `HOW TO USE` box capped to the logotype width: 4 columns when
+they fit inside it, else 3, then 2 truncated columns, then 1. When the
+block-letter logotype fits, the galaxy is stretched to the logotype width and
+left-aligned with it; narrow terminals keep the native galaxy width, cropped
+when needed, left-aligned with the text fallback. The galaxy frame is the
+`galaxy` piece by @bas3line at ascii.rest.
 
 To limit or order the roster:
 
@@ -268,7 +269,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.3.0**
+Current release: **1.3.1**
 
 ## License
 

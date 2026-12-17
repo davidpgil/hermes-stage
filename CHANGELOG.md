@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-17
+
+### Changed
+
+- The `HOW TO USE` box is capped to the logotype width and uses 4 columns of 3
+  rows when they fit without truncation, else 3 columns of 4 rows, then 2
+  truncated columns, then 1 column. On a wide terminal the box fits inside the
+  wordmark's 97-column, 6-row footprint.
+
 ## [1.3.0] - 2026-12-17
 
 ### Changed

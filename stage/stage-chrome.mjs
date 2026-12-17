@@ -158,18 +158,65 @@ const STAGE_HELP_RIGHT = [
   'Ctrl+D  exit empty',
 ];
 
-export function StageHelp({ columns, t }) {
-  const width = Math.max(20, columns - 2);
-  const title = 'HOW TO USE';
-  const topDashes = Math.max(0, width - title.length - 5);
+const STAGE_HELP_ENTRIES = [...STAGE_HELP_LEFT, ...STAGE_HELP_RIGHT];
+
+/**
+ * Layout for the HOW TO USE box. The box width is capped to the logotype width
+ * so the whole help block fits inside the `HERMES-STAGE` art's width and row
+ * budget. It uses as many columns as fit without truncating an entry (4, then
+ * 3), then falls back to two truncated columns, then one column on narrow
+ * terminals.
+ */
+export function stageHelpLayout(columns) {
+  const width = Math.min(STAGE_ART_WIDTH, Math.max(20, columns - 2));
   const inner = Math.max(8, width - 4);
-  const two = inner >= 44;
-  const col = two ? Math.max(12, Math.floor((inner - 1) / 2)) : inner;
-  const rows = Math.max(STAGE_HELP_LEFT.length, STAGE_HELP_RIGHT.length);
-  const cell = (value, color) => {
-    const text = fitText(value, col);
-    return h(Text, { color, wrap: 'truncate-end' },
-      text + ' '.repeat(Math.max(0, col - stringWidth(text))));
+  const entries = STAGE_HELP_ENTRIES;
+  for (const count of [4, 3]) {
+    const rows = Math.ceil(entries.length / count);
+    const cols = [];
+    for (let c = 0; c < count; c += 1) {
+      const items = entries.slice(c * rows, (c + 1) * rows);
+      cols.push({ items, width: Math.max(...items.map((item) => stringWidth(item)), 0) });
+    }
+    const total = cols.reduce((sum, col) => sum + col.width, 0);
+    if (total + (count - 1) * 2 <= inner) {
+      return {
+        width,
+        inner,
+        count,
+        rows,
+        cols,
+        gap: Math.floor((inner - total) / (count - 1)),
+        truncate: false,
+      };
+    }
+  }
+  const count = inner >= 44 ? 2 : 1;
+  const rows = Math.ceil(entries.length / count);
+  const colWidth = count === 2 ? Math.max(12, Math.floor((inner - 1) / 2)) : inner;
+  const cols = [];
+  for (let c = 0; c < count; c += 1) {
+    cols.push({ items: entries.slice(c * rows, (c + 1) * rows), width: colWidth });
+  }
+  return {
+    width,
+    inner,
+    count,
+    rows,
+    cols,
+    gap: count === 2 ? Math.max(1, inner - colWidth * 2) : 0,
+    truncate: true,
+  };
+}
+
+export function StageHelp({ columns, t }) {
+  const grid = stageHelpLayout(columns);
+  const title = 'HOW TO USE';
+  const topDashes = Math.max(0, grid.width - title.length - 5);
+  const cell = (value, colWidth, color, key) => {
+    const text = grid.truncate ? fitText(value, colWidth) : value;
+    return h(Text, { key, color, wrap: 'truncate-end' },
+      text + ' '.repeat(Math.max(0, colWidth - stringWidth(text))));
   };
 
   return h(Box, { flexDirection: 'column', marginTop: 1, flexShrink: 0 },
@@ -177,22 +224,23 @@ export function StageHelp({ columns, t }) {
       h(Text, { color: t.border }, '╭─ '),
       h(Text, { color: t.primary, bold: true }, title),
       h(Text, { color: t.border }, ` ${'─'.repeat(topDashes)}╮`)),
-    ...Array.from({ length: rows }, (_, i) => {
-      if (!two) {
-        return h(Text, { key: `help-${i}`, wrap: 'truncate-end' },
-          h(Text, { color: t.border }, '│ '),
-          cell(STAGE_HELP_LEFT[i] || '', t.muted),
-          h(Text, { color: t.border }, ' │'));
+    ...Array.from({ length: grid.rows }, (_, i) => {
+      const cells = [];
+      for (let c = 0; c < grid.count; c += 1) {
+        if (c > 0) cells.push(' '.repeat(grid.gap));
+        const col = grid.cols[c];
+        cells.push(cell(col.items[i] || '', col.width, c === 0 ? t.label : t.muted, `help-${i}-${c}`));
       }
-      const gap = ' '.repeat(Math.max(1, inner - col * 2));
+      const used = grid.cols.reduce((sum, col) => sum + col.width, 0)
+        + grid.gap * (grid.count - 1);
+      const tail = ' '.repeat(Math.max(0, grid.inner - used));
       return h(Text, { key: `help-${i}`, wrap: 'truncate-end' },
         h(Text, { color: t.border }, '│ '),
-        cell(STAGE_HELP_LEFT[i] || '', t.label),
-        gap,
-        cell(STAGE_HELP_RIGHT[i] || '', t.muted),
+        ...cells,
+        tail,
         h(Text, { color: t.border }, ' │'));
     }),
-    h(Text, { color: t.border }, `╰${'─'.repeat(Math.max(0, width - 2))}╯`));
+    h(Text, { color: t.border }, `╰${'─'.repeat(Math.max(0, grid.width - 2))}╯`));
 }
 
 export function StageBanner({ columns, t, ref = null, rows = null }) {
