@@ -16,6 +16,15 @@ export function profileAvatarColor(name) {
   return PROFILE_COLORS[hash % PROFILE_COLORS.length];
 }
 
+/**
+ * The exact avatar-block color for a rail tab. Pass the profile id (not the
+ * display name) so it is the same hex as `profileColorMap(roster)` gives the
+ * profile's chat-bubble edge.
+ */
+export function tabAvatarColor(tab) {
+  return profileAvatarColor(tab && (tab.profile || tab.name));
+}
+
 /** Map a roster's display names to the same accent color their rail avatar uses. */
 export function profileColorMap(roster) {
   const map = new Map();
@@ -157,7 +166,7 @@ export function ProfileSidebar({
       key: item.name,
       kind: 'profile',
       label: item.name.split(' · ')[0],
-      color: profileAvatarColor(item.profile || item.name),
+      color: tabAvatarColor(item),
       active: view === item.name,
       pending: view !== item.name && cursor === item.name,
       asleep: st === 'not-ready',

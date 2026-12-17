@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.3] - 2026-12-17
+
+### Fixed
+
+- The rail avatar block and the chat-bubble edge now use the same exact hex
+  color per profile. Rail tabs carry the profile id, so the avatar color is
+  computed from the same key as the bubble edge instead of the display name.
+
 ## [1.3.2] - 2026-12-17
 
 ### Fixed

@@ -23,7 +23,8 @@ A mention, `@focus`, a member turn, or a cron wake wakes a sleeping profile.
 The active profile is a three-row framed button: top border, label, bottom
 border. A status, unread, or approval glyph sits at the far left, then a
 deterministic `██` avatar block, then the label. The avatar block uses the same
-accent color as that profile's chat-bubble edge. The whole button paints
+exact hex color as that profile's chat-bubble edge, keyed by the profile id so the
+rail and the bubble cannot drift apart. The whole button paints
 `#262626` with a gold border when active. Inactive buttons, scroll markers, and
 the rail column leave the background unset, so they use the terminal surface.
 `STAGE` is a full-width room button with no avatar block. A one-row spacer

@@ -1286,6 +1286,7 @@ function Stage() {
   // spoken ones in roster order; each tab un-dims as its profile connects.
   const tabs = tabRoster.map((r) => ({
     name: r.name,
+    profile: r.profile,
     icon: r.icon || '',
     primary: !!r.isDefault,
     connected: !!r.connected,
