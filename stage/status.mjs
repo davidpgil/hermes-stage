@@ -6,6 +6,28 @@
  * keeps the row visible and degraded instead.
  */
 
+/**
+ * True when a visible animation depends on time advancing: boot progress, a
+ * streaming bubble, a live or queued status, or a connecting blink. Pure ready,
+ * asleep, and error states do not need a timer, so an idle Stage root does not
+ * re-render once per second.
+ */
+export function needsAnimationTick({
+  online = true, bubbles = [], statuses = {}, thinking = {},
+} = {}) {
+  if (!online) return true;
+  if (Array.isArray(bubbles) && bubbles.some((b) => b && b.done === false)) return true;
+  for (const status of Object.values(statuses || {})) {
+    const raw = String(status || '');
+    if (raw === 'ready' || raw === 'not-ready' || raw === 'offline' || raw === 'error') continue;
+    if (raw === '') continue;
+    // `connecting` blinks; streaming, queued, waiting, and any other transient
+    // label draws a spinner.
+    return true;
+  }
+  return Object.values(thinking || {}).some(Boolean);
+}
+
 export function resolveStatusSource(bots, roster, focusName) {
   const list = Array.isArray(bots) ? bots : [];
   const focused = list.find((b) => b.name === focusName) || null;

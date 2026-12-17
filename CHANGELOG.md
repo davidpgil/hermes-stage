@@ -4,6 +4,18 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-17
+
+### Changed
+
+- The Stage root no longer re-renders once a second when the room is idle. The
+  animation tick runs only while boot progress, a spinner, a streaming bubble,
+  or a connecting blink is visible.
+- Transcript derivation is memoized on its inputs: the lens, active set, tab
+  order, transcript order, bubble heights, and timeline buckets are reused
+  across renders. Bubble heights are cached per bubble object, so a STAGE/lens
+  switch re-wraps only the bubbles whose displayed text changed.
+
 ## [1.1.0] - 2026-12-17
 
 ### Changed

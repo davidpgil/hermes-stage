@@ -94,6 +94,22 @@ export function stageWidths(columns, view = 'stage') {
   };
 }
 
+/**
+ * Keep one derived value across renders until a dependency changes. This is a
+ * ref comparison, not a hook, so it is safe in the render body after the early
+ * boot returns. Dependencies are compared with Object.is.
+ */
+function memoFrom(holder, deps, compute) {
+  const prev = holder.current;
+  if (prev && prev.deps.length === deps.length
+    && prev.deps.every((value, index) => Object.is(value, deps[index]))) {
+    return prev.value;
+  }
+  const value = compute();
+  holder.current = { deps, value };
+  return value;
+}
+
 function Stage() {
   const app = useApp();
   const { columns, rows } = useWindowSize();
@@ -108,6 +124,10 @@ function Stage() {
   viewRef.current = view;
   const roomRef = React.useRef(null);
   const visibleProfilesRef = React.useRef(new Set());
+  const orderedRosterRef = React.useRef(null);
+  const lensRef = React.useRef(null);
+  const lastResponseRef = React.useRef(null);
+  const activeRef = React.useRef(null);
   const getActiveProfiles = React.useCallback(() => {
     const r = roomRef.current;
     if (!r) return new Set();
@@ -145,7 +165,8 @@ function Stage() {
   }, [view, activeProfileRow && activeProfileRow.profile]);
   // Tab order is a render-time projection: the profile that spoke most recently
   // moves to the far left. The frozen room roster itself is not reordered.
-  const orderedRoster = orderTabsByLastSpeech(room.roster, room.bubbles);
+  const orderedRoster = memoFrom(orderedRosterRef, [room.roster, room.bubbles], () =>
+    orderTabsByLastSpeech(room.roster, room.bubbles));
   // Only awake (or just-woken) profiles get a tab. A sleeping profile stays
   // reachable through @mention / @focus, which wakes it and brings it back.
   const tabRoster = orderedRoster.filter((r) => r.connected);
@@ -469,7 +490,8 @@ function Stage() {
   const viewportHeightRef = React.useRef(0);
   const bannerRef = React.useRef(null);
   const scrollMaxRef = React.useRef(0);
-  const heightCacheRef = React.useRef(new Map());
+  const heightCacheRef = React.useRef(new WeakMap());
+  const transcriptRef = React.useRef(null);
   const viewportMetrics = useBoxMetrics(viewportRef);
   const scrollBy = React.useCallback((delta) => {
     setScrollUp((s) => Math.max(0, Math.min(scrollMaxRef.current, s + delta)));
@@ -1245,10 +1267,10 @@ function Stage() {
   });
 
   const all = room.bubbles;
-  const lens = lensBubbles(all, view);
-  const lastResponse = view === 'stage'
+  const lens = memoFrom(lensRef, [all, view], () => lensBubbles(all, view));
+  const lastResponse = memoFrom(lastResponseRef, [lens, view], () => (view === 'stage'
     ? null
-    : lens.filter((b) => b.speaker === view && b.text && b.text.trim()).slice(-1)[0];
+    : lens.filter((b) => b.speaker === view && b.text && b.text.trim()).slice(-1)[0]));
   const lastLine = lastResponse
     ? fitText(String(lastResponse.text).replace(/\s+/g, ' ').trim(), Math.max(20, columns - 8))
     : '';
@@ -1333,7 +1355,7 @@ function Stage() {
     return texts.length ? texts[texts.length - 1].text : b.text;
   };
 
-  const active = lens.filter((b) => !b.done);
+  const active = memoFrom(activeRef, [lens], () => lens.filter((b) => !b.done));
 
   // Fixed chrome: one version row, one scroll-hint row, the status board,
   // three composer rows, and three bottom rows. Menu rows are budgeted separately.
@@ -1380,13 +1402,14 @@ function Stage() {
     hitOffset,
   });
   const contentViewportHeight = viewportHeight;
-  const orderedTranscript = transcriptOrder(lens);
   const bannerHeight = 0;
 
-  // Precompute bubble line heights once per bubble; a streaming bubble's cached
-  // height is invalidated by its changing display text. The shown bubble is the
-  // one the renderer actually draws, including the peer-DM machine rewrite.
-  const heights = orderedTranscript.map((b) => {
+  // Bubble heights are cached per bubble object and re-derived only when the
+  // layout inputs change. The virtual window limits drawing; this keeps the
+  // height pass from re-wrapping a warm transcript on every tick or keystroke.
+  // The stamp omits the view, so a STAGE/lens switch reuses every unchanged
+  // bubble's height; only a peer-DM summary rewrite pays for a new wrap.
+  const heightFor = (b) => {
     const shown = b.done ? displayBubble(b, view) : b;
     const display = b.done ? shown.text : displayTextFor(b);
     const partsKey = (Array.isArray(shown.parts) ? shown.parts : []).map((part) => [
@@ -1398,16 +1421,36 @@ function Stage() {
       String(part.diff || '').length,
       String(part.summary || part.result_text || '').length,
     ].join(':')).join('|');
-    const cacheKey = `${b.id}\u001f${view}\u001f${bubbleWidth}\u001f${transcriptWidth}\u001f${b.done ? 1 : 0}\u001f${shown.machine ? 1 : 0}\u001f${shown.tag || ''}\u001f${partsKey}\u001f${String(display)}`;
-    const cached = heightCacheRef.current.get(cacheKey);
+    const stamp = `${bubbleWidth}\u001f${transcriptWidth}\u001f${activePerBubble}\u001f${b.done ? 1 : 0}\u001f${shown.machine ? 1 : 0}\u001f${shown.tag || ''}\u001f${partsKey}\u001f${String(display).length}`;
+    let byStamp = heightCacheRef.current.get(b);
+    const cached = byStamp && byStamp.get(stamp);
     if (cached != null) return cached;
     const value = bubbleLineBudget(shown, bubbleWidth, display, transcriptWidth);
-    if (heightCacheRef.current.size > 5000) heightCacheRef.current.clear();
-    heightCacheRef.current.set(cacheKey, value);
+    if (!byStamp) {
+      byStamp = new Map();
+      heightCacheRef.current.set(b, byStamp);
+    }
+    if (byStamp.size > 24) byStamp.clear();
+    byStamp.set(stamp, value);
     return value;
-  });
-
-  const totalHeight = bannerHeight + heights.reduce((sum, h) => sum + h, 0);
+  };
+  const transcriptLayout = memoFrom(
+    transcriptRef,
+    [lens, view, bubbleWidth, transcriptWidth, viewportHeight, activePerBubble],
+    () => {
+      const ordered = transcriptOrder(lens);
+      const heights = ordered.map((b) => heightFor(b));
+      return {
+        orderedTranscript: ordered,
+        heights,
+        totalHeight: bannerHeight + heights.reduce((sum, h) => sum + h, 0),
+        buckets: view === 'stage' ? timeBuckets(ordered) : [],
+      };
+    },
+  );
+  const orderedTranscript = transcriptLayout.orderedTranscript;
+  const heights = transcriptLayout.heights;
+  const totalHeight = transcriptLayout.totalHeight;
   const maxScroll = Math.max(0, totalHeight - viewportHeight);
   scrollMaxRef.current = maxScroll;
   const scrollLine = Math.min(scrollUp, maxScroll);
@@ -1429,7 +1472,7 @@ function Stage() {
     return h(MemoBubble, bubbleProps(b, shown, room.tick, shown, copyHitOffset));
   });
 
-  const buckets = view === 'stage' ? timeBuckets(orderedTranscript) : [];
+  const buckets = transcriptLayout.buckets;
   let activeBucket = 0;
   if (buckets.length) {
     for (let i = 0; i < buckets.length; i += 1) {

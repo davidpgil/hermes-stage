@@ -215,7 +215,13 @@ is the backstop. A presence wake is a no-op when the member is already awake.
 
 The dead `useRoom` implementation was removed. The hosted room is the only active
 path. The transcript viewport is virtualized and the visible tail is rendered
-with precomputed bubble heights. The animation tick runs every second. Streamed
+with precomputed bubble heights. Bubble heights are cached per bubble object and
+re-derived only when the layout width, streaming tail budget, or displayed text
+changes; a STAGE/lens switch reuses the unchanged heights. The transcript order,
+lens, active set, tab order, and timeline buckets are memoized on their inputs,
+so an already-laid-out render does no transcript work. The animation tick runs
+only while boot progress, a spinner, a streaming bubble, or a connecting blink
+is visible, so an idle ready room does not re-render once a second. Streamed
 turn frames (`reasoning.delta`, `message.delta`, `tool.*`) are pushed as they
 arrive, not on the tick.
 

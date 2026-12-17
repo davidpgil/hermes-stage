@@ -17,6 +17,7 @@ import { connectRaw } from './gateway-client.mjs';
 import { loadRoomSnapshot, saveRoomState, skinAgentName, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
+import { needsAnimationTick } from './status.mjs';
 
 // A cron report keeps its profile visible briefly after the report lands; the
 // wake hold alone expires relative to the scheduler lead, not the report.
@@ -175,10 +176,15 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     syncPresence();
   }, [syncPresence]);
 
+  // The 1 s tick drives spinners, streaming dots, the connecting blink, and
+  // boot elapsed time. Run it only while one of those is visible; an idle room
+  // re-renders on real state changes instead of once a second.
+  const animateTick = needsAnimationTick({ online, bubbles, statuses, thinking });
   React.useEffect(() => {
+    if (!animateTick) return undefined;
     const timer = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [animateTick]);
 
   React.useEffect(() => {
     const t = setTimeout(() => {
