@@ -4,6 +4,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-17
+
+### Fixed
+
+- User bubbles with no recorded targets (bare `STAGE` messages persisted before
+  lens targeting existed) are now attributed to the member who spoke most
+  recently before them, matching the bare-message routing rule, instead of
+  appearing in every profile lens. Before anyone has spoken
+  they still appear in every lens; passes, machine rows, and mirrored feed
+  bubbles do not count as speech.
+
 ## [1.2.0] - 2026-12-17
 
 ### Changed

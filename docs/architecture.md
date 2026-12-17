@@ -67,7 +67,10 @@ its partial reply with `*[interrupted]*`.
 Rail buttons render a filtered view of the same room log: user messages addressed
 to that profile and that profile's own replies. A bare `STAGE` message resolves to
 the member it reached, and its user bubble is visible only in that member's lens.
-Older persisted user bubbles without recorded targets stay visible in every lens.
+User bubbles without recorded targets (older persisted bare `STAGE` messages)
+are attributed to the member who spoke most recently before them; before anyone
+has spoken they appear in every lens. Passes, machine rows, and mirrored feed
+bubbles do not count as speech for that attribution.
 The lens excludes bot replies from other profiles.
 
 Stage projects the rail at render time into last-speech order: the most recent

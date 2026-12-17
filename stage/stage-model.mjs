@@ -138,14 +138,51 @@ export function admitDelta(cursor, payload, text) {
 }
 
 
+/** Member speech that can be the last speaker for bare-message routing. */
+function isLensMemberSpeech(b) {
+  return Boolean(b && b.role === 'bot' && b.speaker && b.speaker !== 'You'
+    && b.machine !== true && b.auto !== true && b.passed !== true);
+}
+
+/**
+ * Display name of the member who spoke most recently before `index`, or null
+ * before anyone has spoken. Timestamps order the log, with array order as the
+ * tie-break for equal or missing timestamps.
+ */
+function lastSpeakerBefore(all, index) {
+  const at = Number(all[index] && all[index].at);
+  const hasAt = Number.isFinite(at) && at > 0;
+  let best = null;
+  let bestAt = -Infinity;
+  let bestIndex = -1;
+  for (let i = 0; i < all.length; i += 1) {
+    if (i === index) continue;
+    const b = all[i];
+    if (!isLensMemberSpeech(b)) continue;
+    const t = Number(b.at);
+    if (hasAt && Number.isFinite(t)) {
+      if (t > at || (t === at && i >= index)) continue;
+    } else if (i >= index) continue;
+    const order = hasAt && Number.isFinite(t) ? t : -Infinity;
+    if (bestIndex < 0 || order > bestAt || (order === bestAt && i > bestIndex)) {
+      best = b;
+      bestAt = order;
+      bestIndex = i;
+    }
+  }
+  return best ? best.speaker : null;
+}
+
 export function lensBubbles(all, view) {
   if (view === 'stage') return all;
-  return all.filter((b) => {
+  return all.filter((b, index) => {
     if (b.role === 'user') {
       const targets = Array.isArray(b.targets) ? b.targets.filter(Boolean) : [];
-      // Older persisted room-wide bubbles have no recorded targets; keep them
-      // visible in every lens. New bubbles always carry their resolved targets.
-      return targets.length === 0 || targets.includes(view);
+      if (targets.length) return targets.includes(view);
+      // Older persisted bare STAGE messages carry no targets. Attribute them
+      // by the same rule bare routing uses: the member who spoke before them.
+      const speaker = lastSpeakerBefore(all, index);
+      return speaker ? speaker === view : true;
     }
     return b.role === 'bot' && b.speaker === view;
   });
