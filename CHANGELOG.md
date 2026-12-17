@@ -30,6 +30,8 @@ All notable changes to Hermes Stage are documented here. The format follows
   connected client.
 - Removed the unused `scheduleRoomStateSave` helper that could clear dialogue and
   member cursors.
+- The 64 MB room-state budget counts UTF-8 bytes and reserves the dialogue recap
+  and member-cursor payload before trimming bubbles.
 
 ### Changed
 

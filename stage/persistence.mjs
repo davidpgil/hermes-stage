@@ -62,7 +62,7 @@ function trimPastes(pastes) {
   return out.length ? out : undefined;
 }
 
-export function serializeRoomBubbles(bubbles, limit = MAX_STATE_MESSAGES) {
+export function serializeRoomBubbles(bubbles, limit = MAX_STATE_MESSAGES, reservedBytes = 0) {
   const out = (Array.isArray(bubbles) ? bubbles : [])
     .filter(validBubble)
     .map((b) => {
@@ -80,8 +80,9 @@ export function serializeRoomBubbles(bubbles, limit = MAX_STATE_MESSAGES) {
     })
     .slice(-limit);
 
-  const sizes = out.map((bubble) => JSON.stringify(bubble).length + 1);
-  let total = sizes.reduce((sum, size) => sum + size, 20);
+  const reserved = Math.max(0, Number(reservedBytes) || 0);
+  const sizes = out.map((bubble) => Buffer.byteLength(JSON.stringify(bubble), 'utf8') + 1);
+  let total = sizes.reduce((sum, size) => sum + size, 20 + reserved);
   let drop = 0;
   while (drop < out.length - 1 && total > MAX_STATE_BYTES) {
     total -= sizes[drop];

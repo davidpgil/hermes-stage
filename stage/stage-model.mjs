@@ -43,16 +43,20 @@ export function loadRoomState() {
 export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PATH) {
   if (!path) return;
   try {
-    const clean = serializeRoomBubbles(bubbles, MAX_STATE_MESSAGES);
+    const savedAt = new Date().toISOString();
     const source = dialogueState && typeof dialogueState === 'object' ? dialogueState : {};
     const dialogue = normalizeDialogueEntries(source.dialogue);
     const memberCursors = normalizeMemberCursors(source.memberCursors);
+    const reservedBytes = Buffer.byteLength(JSON.stringify({
+      version: 1, savedAt, bubbles: [], dialogue, memberCursors,
+    }), 'utf8');
+    const clean = serializeRoomBubbles(bubbles, MAX_STATE_MESSAGES, reservedBytes);
     const dir = dirname(path);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const tmp = `${path}.tmp`;
     writeFileSync(tmp, JSON.stringify({
       version: 1,
-      savedAt: new Date().toISOString(),
+      savedAt,
       bubbles: clean,
       dialogue,
       memberCursors,

@@ -33,6 +33,8 @@ profile the gateway serves.
 `PluginRoom` owns the room log, sequence, roster, rounds, message budget, member
 activity, and approvals. The log is local. The UI persists the visible transcript,
 the bounded dialogue recap, and the member cursors in `state/hermes-stage-room.json`.
+The 64 MB budget counts UTF-8 bytes and reserves the dialogue recap plus cursors
+before trimming bubbles.
 
 For each profile the driver creates a session with `session.create {profile}`,
 submits prompts with `prompt.submit {profile}`, and reads the completed turn with

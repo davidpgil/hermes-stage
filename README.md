@@ -241,7 +241,8 @@ six-member cap. A full round of the seated roster fits the budget.
 - Room dialogue is public by design. User messages and member replies enter other
   members' catch-up prompts; machine rows, peer-DM bodies, background-process
   output, cron output, approval rows, command output, and review summaries never
-  do.
+  do. The 64 MB state budget counts UTF-8 bytes, including the dialogue recap and
+  member cursors.
 
 ## Documentation
 
