@@ -45,8 +45,8 @@ The composer wraps a large draft instead of clipping it. It grows to at most
 eight rows and windows around the cursor, so the character being edited stays
 visible. The transcript viewport gives up the rows. The composer, data row, and
 panel bar fill the body width. The transcript and dialogue bubbles grow with the
-terminal width. Ordinary refreshes are incremental, and a resize recalculates
-the layout and redraws the frame.
+terminal width. Ordinary refreshes are incremental; a resize recalculates the
+layout and redraws only the changed frame lines.
 
 A paste of five or more lines, or 2000 or more characters, becomes a
 `[[ … N lines … ]]` chip. Stage keeps the body and sends it to the model up to

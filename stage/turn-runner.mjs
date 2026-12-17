@@ -9,7 +9,7 @@ import {
 } from './turn-parts.mjs';
 import { cleanInlineDiff, stripAnsi } from './text-utils.mjs';
 import {
-  generationOf, buildMemberPrompt, citedPeers, now, sleep, norm, isPass,
+  generationOf, planMemberPrompt, citedPeers, now, sleep, norm, isPass,
   pickRuntimeFields, pickUsageFields,
 } from './room-protocol.mjs';
 
@@ -220,13 +220,14 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     });
 
     const catchup = promptOverride ? null : room.memberCatchup(member);
-    const prompt = promptOverride || buildMemberPrompt({
+    const planned = catchup ? planMemberPrompt({
       roomName: room.name,
       member,
       members: room.members,
-      recent: catchup ? catchup.entries : [],
+      recent: catchup.entries,
       roundIndex,
-    });
+    }) : null;
+    const prompt = promptOverride || planned.text;
 
     let receipt = null;
     try {
@@ -253,7 +254,9 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     row.generation = receipt && (receipt.execution_generation ?? receipt.executionGeneration) || null;
     row.queued = receipt && receipt.status === 'queued';
     row.status = row.queued ? 'queued' : 'running';
-    if (catchup && catchup.toSeq) room.advanceMemberCursor(member.profile, catchup.toSeq);
+    const included = planned && Array.isArray(planned.included) ? planned.included : [];
+    const lastIncluded = included.length ? included[included.length - 1].seq : null;
+    if (lastIncluded != null) room.advanceMemberCursor(member.profile, lastIncluded);
     if (row.admissionId) {
       room.byAdmission.set(row.admissionId, row);
       const pending = room.pendingFrames.filter((frame) => (

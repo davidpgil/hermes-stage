@@ -24,7 +24,7 @@ export function loadRoomSnapshot(path = ROOM_STATE_PATH) {
     const data = JSON.parse(raw);
     const list = Array.isArray(data) ? data : (data && Array.isArray(data.bubbles) ? data.bubbles : []);
     const object = data && !Array.isArray(data) ? data : {};
-    const hasDialogue = Array.isArray(object.dialogue);
+    const hasDialogue = Array.isArray(object.dialogue) && object.dialogue.length > 0;
     return {
       bubbles: restoreRoomBubbles(list, MAX_STATE_MESSAGES),
       dialogue: hasDialogue ? normalizeDialogueEntries(object.dialogue) : [],
@@ -62,16 +62,6 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
     // Persistence is best-effort; a failed save must never break the room.
   }
 }
-
-let stateSaveTimer = null;
-export function scheduleRoomStateSave(bubbles) {
-  if (stateSaveTimer) clearTimeout(stateSaveTimer);
-  stateSaveTimer = setTimeout(() => {
-    stateSaveTimer = null;
-    saveRoomState(bubbles);
-  }, 150);
-}
-
 
 export function skinAgentName(skin) {
   const b = (skin && skin.branding) || {};

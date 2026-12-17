@@ -89,10 +89,12 @@ messages per discussion.
 Room dialogue is public by design. `RoomDialogueLog` records `message.user` and
 `message.member` events when they are appended and maintains a per-member cursor.
 Before a member turn, `turn-runner.mjs` receives the dialogue after that member's
-cursor, excluding its own replies, oldest first. `buildMemberPrompt` applies the
-existing 32K total and 8K per-message caps with the explicit truncation marker.
-The cursor advances only after `prompt.submit` succeeds, so a refused submission
-retries with the same delta. Machine rows, peer-DM bodies, process or cron output,
+cursor, excluding its own replies, oldest first. `planMemberPrompt` fits the
+prompt to the existing 32K total and 8K per-message caps by keeping the newest
+entries that fit and marking the omitted older entries with the explicit
+truncation marker; the cursor advances only through entries actually included.
+The cursor also advances only after `prompt.submit` succeeds, so a refused
+submission retries with the same delta. Machine rows, peer-DM bodies, process or cron output,
 command output, review summaries, and approvals are never recorded in the dialogue
 log. A gateway reconnect clears member cursors; the dialogue history stays, so the
 next prompt re-seeds from it.

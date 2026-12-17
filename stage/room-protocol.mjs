@@ -99,28 +99,74 @@ export const MAX_PROMPT_CHARS = 32000;
 export const MAX_RECENT_MESSAGE_CHARS = 8000;
 export const TRUNCATION_MARK = '… [truncated]';
 
-export function buildMemberPrompt({ roomName, member, members, recent, roundIndex }) {
+function memberMessageLine(msg) {
+  const full = String(msg && msg.text || '');
+  const chars = graphemes(full);
+  const text = chars.length > MAX_RECENT_MESSAGE_CHARS
+    ? `${chars.slice(0, MAX_RECENT_MESSAGE_CHARS).join('')} ${TRUNCATION_MARK}`
+    : full;
+  return `  ${msg && msg.speaker}: ${text}`;
+}
+
+function memberPromptBody({ roomName, member, members, recent, roundIndex, omitted = false }) {
   const handles = members.map((m) => `@${m.handle || m.profile}`).join(', ');
   const lines = [
     `[Discussion: "${roomName}"] You are @${member.handle || member.profile}, one participant with ${handles} and the user.`,
     '',
     `Round ${roundIndex + 1}. New messages since your last turn (oldest first):`,
   ];
-  for (const msg of recent) {
-    const full = String(msg.text || '');
-    const chars = graphemes(full);
-    const text = chars.length > MAX_RECENT_MESSAGE_CHARS
-      ? `${chars.slice(0, MAX_RECENT_MESSAGE_CHARS).join('')} ${TRUNCATION_MARK}`
-      : full;
-    lines.push(`  ${msg.speaker}: ${text}`);
-  }
+  for (const msg of recent) lines.push(memberMessageLine(msg));
   lines.push(
     '',
     'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, mention them by @handle. Do not repeat points already made.',
   );
-  const body = lines.join('\n');
-  const chars = graphemes(body);
-  return chars.length > MAX_PROMPT_CHARS
-    ? `${chars.slice(0, MAX_PROMPT_CHARS).join('')} ${TRUNCATION_MARK}`
-    : body;
+  if (omitted) lines.push(TRUNCATION_MARK);
+  return lines.join('\n');
+}
+
+/**
+ * Fit the member prompt into MAX_PROMPT_CHARS by keeping the newest dialogue
+ * entries that fit. Older entries are dropped behind the explicit truncation
+ * marker, and `included` tells the caller which entries may advance the cursor.
+ */
+export function planMemberPrompt({ roomName, member, members, recent, roundIndex }) {
+  const list = Array.isArray(recent) ? recent : [];
+  const full = memberPromptBody({ roomName, member, members, recent: list, roundIndex });
+  if (graphemes(full).length <= MAX_PROMPT_CHARS) {
+    return { text: full, included: list, omitted: 0 };
+  }
+  let start = list.length;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const candidate = list.slice(i);
+    const body = memberPromptBody({
+      roomName, member, members, recent: candidate, roundIndex, omitted: i > 0,
+    });
+    if (graphemes(body).length > MAX_PROMPT_CHARS) break;
+    start = i;
+  }
+  if (start < list.length) {
+    const included = list.slice(start);
+    return {
+      text: memberPromptBody({
+        roomName, member, members, recent: included, roundIndex, omitted: start > 0,
+      }),
+      included,
+      omitted: start,
+    };
+  }
+  // A single entry plus the marker should fit well under the cap; keep a safe
+  // hard truncation fallback for malformed oversize input.
+  const newest = list.slice(-1);
+  const raw = memberPromptBody({ roomName, member, members, recent: newest, roundIndex });
+  const budget = Math.max(0, MAX_PROMPT_CHARS - 1 - graphemes(TRUNCATION_MARK).length);
+  const cut = graphemes(raw).slice(0, budget).join('');
+  return {
+    text: `${cut} ${TRUNCATION_MARK}`,
+    included: newest,
+    omitted: Math.max(0, list.length - newest.length),
+  };
+}
+
+export function buildMemberPrompt(args) {
+  return planMemberPrompt(args).text;
 }

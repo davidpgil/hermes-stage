@@ -183,7 +183,7 @@ export class RoomDialogueLog {
       && (entry.kind === 'user' || (entry.kind === 'member' && entry.profile !== profile))
     ));
     const toSeq = entries.length ? entries[entries.length - 1].seq : 0;
-    return { entries: entries.map(({ speaker, text }) => ({ speaker, text })), toSeq };
+    return { entries: entries.map((entry) => ({ ...entry })), toSeq };
   }
 
   advance(profile, seq) {

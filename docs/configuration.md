@@ -108,8 +108,10 @@ Room dialogue is public by design. Each member keeps a cursor over the room's
 `message.user` and `message.member` dialogue events, ordered oldest first. A turn
 receives only dialogue after that member's cursor, excluding its own prior
 replies, bounded to 32K total and 8K per message with an explicit truncation
-marker. Machine rows, peer-DM bodies, background-process or cron output, command
-output, review summaries, and approval rows never enter a member prompt.
+marker. When the prompt cap is reached, the newest entries are kept and older
+entries are marked truncated. Machine rows, peer-DM bodies, background-process or
+cron output, command output, review summaries, and approval rows never enter a
+member prompt.
 
 The plugin persists a bounded dialogue recap and the member cursors with the
 transcript in `$HERMES_HOME/state/hermes-stage-room.json`, or the path in

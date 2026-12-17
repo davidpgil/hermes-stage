@@ -183,10 +183,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   React.useEffect(() => {
     const t = setTimeout(() => {
       const client = clientRef.current;
-      const snapshot = client && client.exportDialogueState
-        ? client.exportDialogueState()
-        : initialSnapshotRef.current;
-      saveRoomState(bubblesRef.current, snapshot);
+      if (!client || typeof client.exportDialogueState !== 'function') return;
+      saveRoomState(bubblesRef.current, client.exportDialogueState());
     }, 1000);
     return () => clearTimeout(t);
   }, [bubbles]);
@@ -993,7 +991,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
 
         const members = buildRoomMembers(selected, (p) => displayName(p, skinRef.current, defaultAgentRef.current));
         const initial = initialSnapshotRef.current || {};
-        const history = initial.hasDialogue
+        const history = Array.isArray(initial.dialogue) && initial.dialogue.length
           ? initial.dialogue
           : dialogueFromBubbles(bubblesRef.current, members);
         const client = new PluginRoom(raw.rpc, members, {

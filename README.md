@@ -28,7 +28,9 @@ body.
 
 - One shared transcript for the whole roster, with a filtered lens for each profile.
 - Bounded room-dialogue catch-up for each member, with a persisted dialogue recap
-  so the first prompt after a relaunch carries the restored room context.
+  so the first prompt after a relaunch carries the restored room context. When the
+  32K prompt cap is reached, the newest entries are kept and older entries are
+  marked truncated.
 - Per-profile member sessions created on demand, hidden from the session picker.
 - Full local transcript history across restarts. The log is not cut at 400
   bubbles; saved text, parts, and paste bodies are bounded, and the state file is

@@ -20,6 +20,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 - README and docs publish the 1.0 known limitations and the frozen CLI, state
   format, and `HERMES_STAGE_*` environment contract.
 
+### Fixed
+
+- When the 32K prompt cap is reached, the newest dialogue entries now survive and
+  older entries are marked truncated; the member cursor advances only through
+  entries actually included in the prompt.
+- A 1.0 launch no longer overwrites a 0.99.11 room state before the gateway
+  client has migrated its dialogue recap; the mount-time save waits for the
+  connected client.
+- Removed the unused `scheduleRoomStateSave` helper that could clear dialogue and
+  member cursors.
+
 ### Changed
 
 - `requires_hermes` is now `>=1.0.4`, the Hermes version exercised by the 1.0
