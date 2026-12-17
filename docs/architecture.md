@@ -11,6 +11,8 @@ The fast launcher, `scripts/hermes-stage`, resolves the profile home, install
 root, Stage environment, and Node path, then runs the Ink host directly. It skips
 the Hermes CLI plugin loader but does not disable profile plugins. The gateway
 still loads them for member turns and serves `commands.catalog` and `slash.exec`.
+It forwards `NODE_ENV` to the Ink host, so `NODE_ENV=production` selects the
+production React build.
 
 `entry.mjs` is the bootstrap and test re-export surface. `stage-config.mjs` holds
 environment and path constants. `gateway-client.mjs` holds the grant cache and

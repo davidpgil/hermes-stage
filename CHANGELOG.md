@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.4] - 2026-12-17
+
+### Fixed
+
+- The fast launcher `scripts/hermes-stage` now forwards `NODE_ENV` to the Ink
+  host. It rebuilt the child environment from a fixed whitelist that omitted
+  `NODE_ENV`, so `NODE_ENV=production hermes-stage` started Node without it and
+  React loaded `react.development.js`. A launch with `NODE_ENV=production` now
+  reaches the production React build.
+
 ## [1.3.3] - 2026-12-17
 
 ### Fixed

@@ -95,6 +95,13 @@ The launcher skips only the CLI-side plugin loader and command registration.
 Profile plugins still load in the gateway. Use `--profile <name>` for a named
 profile, or omit it to use the current `HERMES_STAGE_HOME`/`HERMES_HOME`.
 
+The launcher forwards `NODE_ENV` to the Ink host. Set it to `production` to
+load the production React build:
+
+```sh
+NODE_ENV=production ~/.hermes/plugins/hermes-stage/scripts/hermes-stage --profile default
+```
+
 On plugin-host installs, the registry may skip `ctx.register_cli_command()`, so
 `hermes stage` can be missing from the CLI parser. Use `scripts/hermes-stage`
 there.
@@ -270,7 +277,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.3.3**
+Current release: **1.3.4**
 
 ## License
 

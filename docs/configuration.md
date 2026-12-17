@@ -25,6 +25,16 @@ sessions with `session.create {profile}`. A standalone profile
 gateway can serve its own profile; profiles owned by another gateway need that
 gateway's owner to be reachable. Stage does not use `groups.*` room membership.
 
+## Launcher environment
+
+The fast launcher `scripts/hermes-stage` passes a fixed set of variables to the
+Ink host: the locale and terminal variables, `PATH`, `HOME`, `NODE_OPTIONS`,
+`NODE_ENV`, `NODE_PATH`, `PYTHONPATH`, the X11/Wayland and clipboard variables,
+and the `HERMES_STAGE_*` variables. Other variables are not forwarded.
+
+Set `NODE_ENV=production` to load the production React build. Without it React
+loads `react.development.js`, which costs several times more per frame.
+
 ## Roster
 
 ```sh
