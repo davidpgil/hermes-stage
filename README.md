@@ -6,8 +6,9 @@ limited to six members and no sharding is needed.
 
 `STAGE` shows the full room. Each profile tab is a lens over the same transcript:
 it shows every user message and that profile's own replies. A bare message in
-`STAGE` stays in `STAGE` and reaches every seated member. Use `@name` to route
-one message to one profile.
+`STAGE` stays in `STAGE` and goes to the member who spoke last. Address each
+profile you want to message with `@name`; before anyone has spoken, a bare
+message reaches the seated roster.
 
 Private room content and profile labels are pixelated; the Stage chrome, STAGE
 button, and date rail remain visible.
@@ -18,8 +19,9 @@ a member session with `session.create {profile}`, submits turns with
 `session.resume {profile}`. The room log, rounds, message budget, presence, and
 approvals stay in the plugin.
 
-Messages are public. There is no broadcast address. When a member reply pulls in
-another member, that profile's lens shows a dim `💭 messaged <peers>` summary.
+Messages are public. Address every profile you want to message with `@name`;
+there is no broadcast address. When a member reply pulls in another member,
+that profile's lens shows a dim `💭 messaged <peers>` summary.
 `STAGE` keeps the full relayed message. A local bot-to-bot DM appears as a dim
 `<sender> messages <recipient>` row instead of a background command and reply
 body.
@@ -114,11 +116,13 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 ## Using the room
 
 - Type a message and press **Enter**. It goes into the plugin room.
-- A bare message in `STAGE` reaches every member when no one is mentioned.
+- A bare message in `STAGE` goes to the member who spoke last; before anyone has
+  spoken it reaches the seated roster.
 - A bare message in a profile lens prefixes that member's `@handle`, so only that
   member is routed.
-- `@name` routes one message through the member handles. Display names are
-  normalized to profile handles before sending. There is no broadcast address.
+- `@name` routes one message to that member; address each profile you want to
+  message. Display names are normalized to profile handles before sending. There
+  is no broadcast address.
 - **Tab / Shift+Tab** cycles and activates profile lenses.
 - **Up/Down/Left/Right** move the rail cursor without changing the active lens or
   clearing unread. **Enter** on an empty composer activates the highlighted
@@ -257,7 +261,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.0.0**
+Current release: **1.1.0**
 
 ## License
 

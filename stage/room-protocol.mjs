@@ -86,6 +86,18 @@ export function resolveMentions(text, members) {
   return out;
 }
 
+/**
+ * Profiles a user message addresses. Explicit `@handle` mentions route to each
+ * named member; a message with no mention goes to the member who spoke last.
+ * Only a room where nobody has spoken yet falls back to the whole roster.
+ */
+export function resolveResponders({ mentioned = [], members = [], lastSpeaker = null }) {
+  const list = Array.isArray(members) ? members : [];
+  if (Array.isArray(mentioned) && mentioned.length) return mentioned;
+  if (lastSpeaker && list.some((m) => m && m.profile === lastSpeaker)) return [lastSpeaker];
+  return list.map((m) => m && m.profile).filter(Boolean);
+}
+
 /** Peers cited by a member reply, excluding the speaker and already-heard members. */
 export function citedPeers(text, members, heard, speaker) {
   return resolveMentions(text, members).filter((p) => p !== speaker && !heard.has(p));

@@ -82,9 +82,10 @@ The status glyph sits at the far left of each button, before the colored avatar.
 
 ## Discussion policy
 
-The plugin schedules responders: a named mention, or every member for a bare
-`STAGE` message. It runs up to three rounds and uses `max(10, members × 3)`
-messages per discussion.
+The plugin schedules responders: each named mention, or the member who spoke
+last for a bare `STAGE` message (the seated roster only before anyone has
+spoken). It runs up to three rounds and uses `max(10, members × 3)` messages per
+discussion.
 
 ## Room awareness
 

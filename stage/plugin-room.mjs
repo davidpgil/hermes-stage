@@ -18,7 +18,7 @@ import { finalBubbleText, ensureFinalText } from './turn-parts.mjs';
 import { retryRpc } from './rpc-retry.mjs';
 import {
   ROOM_NAME, TURN_TIMEOUT_MS, POLL_MS, TICK_MS, MAX_EVENTS, MAX_PROMPT_CHARS,
-  pickRuntimeFields, generationOf, resolveMentions,
+  pickRuntimeFields, generationOf, resolveMentions, resolveResponders,
 } from './room-protocol.mjs';
 import { RoomEventStore } from './room-event-store.mjs';
 import { RoomDialogueLog } from './room-dialogue.mjs';
@@ -180,6 +180,20 @@ export class PluginRoom {
 
   advanceMemberCursor(profile, seq) {
     this.dialogueLog.advance(profile, seq);
+  }
+
+  /**
+   * Profile of the member who spoke most recently. Passes and own echoes are
+   * not dialogue entries, so a bare STAGE message follows real speech only.
+   */
+  lastSpeakerProfile() {
+    const entries = this.dialogueLog.entries;
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const entry = entries[i];
+      if (!entry || entry.kind !== 'member' || !entry.profile) continue;
+      if (this.members.some((m) => m && m.profile === entry.profile)) return entry.profile;
+    }
+    return null;
   }
 
   state() {
@@ -403,7 +417,11 @@ export class PluginRoom {
     });
     if (targets.length) payload.targets = targets;
     const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
-    const responders = mentioned.length ? mentioned : this.members.map((m) => m.profile);
+    const responders = resolveResponders({
+      mentioned,
+      members: this.members,
+      lastSpeaker: this.lastSpeakerProfile(),
+    });
     const disc = {
       eventId: userEvent.event_id,
       threadId,

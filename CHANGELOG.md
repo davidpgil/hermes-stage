@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-17
+
+### Changed
+
+- A bare message in `STAGE` now goes to the member who spoke last instead of the
+  whole roster. A pass does not count as speech, and a room where nobody has
+  spoken yet still falls back to the seated roster. Address every profile you
+  want to message with `@name`; there is no broadcast address.
+
 ## [1.0.0] - 2026-12-17
 
 ### Added

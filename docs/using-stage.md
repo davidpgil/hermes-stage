@@ -62,12 +62,13 @@ visible draft. Room submissions also cap the expanded body at the prompt limit.
 
 ## Messages and mentions
 
-A bare message in `STAGE` reaches every member when nobody is mentioned. A bare
-message in a profile lens prefixes that member's `@handle`, so only that member
-is routed.
+A bare message in `STAGE` goes to the member who spoke last; before anyone has
+spoken, it reaches the seated roster. A bare message in a profile lens prefixes
+that member's `@handle`, so only that member is routed.
 
-`@name` routes one message through the member handles. Display names are
-normalized to profile handles before sending. There is no broadcast address.
+Address every profile you want to message with `@name`; each named handle routes
+one message to that member. Display names are normalized to profile handles
+before sending. There is no broadcast address.
 Mentions are highlighted in blue as `@name` tokens only. A bot reply containing
 `@name` is public and can pull that member into the next discussion round. A
 handle glued to punctuation (`@name:`, `@name.`) resolves normally.
