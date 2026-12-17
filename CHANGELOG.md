@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-17
+
+### Changed
+
+- Every seated profile keeps its rail button while sleeping, so its profile lens
+  and historical dialogue bubbles stay visible and reachable. A sleeping button
+  renders the dim empty-circle state; selecting it shows that profile's history
+  without waking it. `STAGE` keeps every stored bubble.
+
 ## [1.2.2] - 2026-12-17
 
 ### Changed

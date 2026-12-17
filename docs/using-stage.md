@@ -14,9 +14,11 @@ before them; before anyone has spoken they appear in every lens.
 
 The left rail reorders at render time: the member that spoke most recently is
 topmost. Members that have not spoken keep their frozen roster order behind the
-spoken ones. The room roster itself never changes order. The rail hides sleeping
-profiles, not their bubbles; the transcript in `STAGE` still shows them. A
-mention, `@focus`, a turn, or a cron wake brings the profile button back.
+spoken ones. The room roster itself never changes order. Every seated profile
+keeps its rail button while asleep, so its lens and historical dialogue bubbles
+stay visible. A sleeping button renders the dim empty-circle state; selecting it
+shows that profile's history without waking it. `STAGE` shows every stored bubble.
+A mention, `@focus`, a member turn, or a cron wake wakes a sleeping profile.
 
 The active profile is a three-row framed button: top border, label, bottom
 border. A status, unread, or approval glyph sits at the far left, then a

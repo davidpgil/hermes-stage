@@ -167,9 +167,11 @@ function Stage() {
   // moves to the far left. The frozen room roster itself is not reordered.
   const orderedRoster = memoFrom(orderedRosterRef, [room.roster, room.bubbles], () =>
     orderTabsByLastSpeech(room.roster, room.bubbles));
-  // Only awake (or just-woken) profiles get a tab. A sleeping profile stays
-  // reachable through @mention / @focus, which wakes it and brings it back.
-  const tabRoster = orderedRoster.filter((r) => r.connected);
+  // Every seated profile keeps a rail button, including a sleeping one, so its
+  // lens and historical dialogue bubbles stay visible and reachable. A sleeping
+  // button renders the dim empty-circle state; selecting it shows history
+  // without waking the profile.
+  const tabRoster = orderedRoster;
   const tabKeySignature = tabRoster.map((r) => r.name).join('|');
   const [tabCursor, setTabCursor] = React.useState('stage');
   const tabCursorRef = React.useRef('stage');

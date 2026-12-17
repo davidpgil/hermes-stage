@@ -179,12 +179,14 @@ profile.
 
 ## Sleep and wake
 
-The default profile is awake. Other members start asleep and wake on focus, a
-mention, a member turn, or a due cron job. A cron-woken profile stays awake while
+The default profile is awake. Other members start asleep and wake on a mention,
+a member turn, `@focus`, or a due cron job. A cron-woken profile stays awake while
 its job is outstanding and through a short report grace. Focused, busy, and
 approval-holding profiles also stay awake. Sleeping is a UI state: the gateway
-and cron jobs still run for a sleeping profile. Sleeping removes the rail button,
-not the transcript bubbles; `STAGE` still shows every stored bubble.
+and cron jobs still run for a sleeping profile. Sleeping keeps the rail button,
+in the dim empty-circle state, and keeps every transcript bubble, so a profile
+lens and `STAGE` still show its history; selecting a sleeping lens does not wake
+the profile.
 
 ## Approvals
 
@@ -266,7 +268,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.2.2**
+Current release: **1.3.0**
 
 ## License
 
