@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2] - 2026-12-17
+
+### Changed
+
+- The boot and title banner galaxy is stretched to the width of the
+  `HERMES-STAGE` block-letter logotype and left-aligned with it when the
+  logotype fits. Narrow terminals keep the native galaxy width, cropped when
+  needed, and left-align it with the text fallback.
+
 ## [1.2.1] - 2026-12-17
 
 ### Fixed

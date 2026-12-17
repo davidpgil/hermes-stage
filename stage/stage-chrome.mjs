@@ -48,7 +48,6 @@ const STAGE_GALAXY = [
   '       .',
 ];
 const STAGE_GALAXY_WIDTH = Math.max(...STAGE_GALAXY.map((line) => stringWidth(line)));
-const STAGE_GALAXY_OFFSET = -20;
 
 const GALAXY_RAMP = ['text', 'primary', 'accent', 'label', 'border', 'muted'];
 
@@ -80,17 +79,53 @@ function galaxyColorAt(x, y, t) {
   return mixHex(t[GALAXY_RAMP[index]], t[GALAXY_RAMP[index + 1]], fraction);
 }
 
-function stageGalaxy(columns, t) {
-  const width = Math.max(8, Math.min(STAGE_GALAXY_WIDTH, columns - 2));
-  const start = Math.max(0, Math.floor((STAGE_GALAXY_WIDTH - width) / 2));
-  const pad = ' '.repeat(Math.max(0, Math.floor((columns - width) / 2) + STAGE_GALAXY_OFFSET));
-  return STAGE_GALAXY.map((line, y) => {
+/**
+ * Width the galaxy is drawn at. When the block-letter logotype fits, the galaxy
+ * is stretched to the same width and left-aligned with it. Otherwise it keeps
+ * its native width (cropped when the terminal is narrower than the art).
+ */
+export function galaxyTargetWidth(columns) {
+  const innerWidth = Math.max(8, columns - 2);
+  if (columns >= STAGE_ART_WIDTH + 2) return STAGE_ART_WIDTH;
+  return Math.min(innerWidth, STAGE_GALAXY_WIDTH);
+}
+
+function galaxyCropStart(targetWidth) {
+  return targetWidth >= STAGE_GALAXY_WIDTH
+    ? 0
+    : Math.max(0, Math.floor((STAGE_GALAXY_WIDTH - targetWidth) / 2));
+}
+
+/** Plain galaxy rows at the given width, for tests and the renderer. */
+export function stageGalaxyRows(columns) {
+  const targetWidth = galaxyTargetWidth(columns);
+  const start = galaxyCropStart(targetWidth);
+  const scaledUp = targetWidth > STAGE_GALAXY_WIDTH;
+  return STAGE_GALAXY.map((line) => {
     const padded = line.padEnd(STAGE_GALAXY_WIDTH);
-    const cropped = padded.slice(start, start + width);
+    if (!scaledUp) return padded.slice(start, start + targetWidth);
+    const chars = [];
+    for (let x = 0; x < targetWidth; x += 1) {
+      const srcX = Math.min(STAGE_GALAXY_WIDTH - 1, Math.floor((x + 0.5) * STAGE_GALAXY_WIDTH / targetWidth));
+      chars.push(padded[srcX]);
+    }
+    return chars.join('');
+  });
+}
+
+export function stageGalaxy(columns, t) {
+  const targetWidth = galaxyTargetWidth(columns);
+  const rows = stageGalaxyRows(columns);
+  const scaledUp = targetWidth > STAGE_GALAXY_WIDTH;
+  const start = galaxyCropStart(targetWidth);
+  return rows.map((row, y) => {
     const groups = [];
-    for (let i = 0; i < cropped.length; i += 1) {
-      const ch = cropped[i];
-      const color = galaxyColorAt(start + i, y, t);
+    for (let i = 0; i < row.length; i += 1) {
+      const ch = row[i];
+      const x = scaledUp
+        ? ((i + 0.5) * STAGE_GALAXY_WIDTH / targetWidth) - 0.5
+        : start + i;
+      const color = galaxyColorAt(x, y, t);
       const last = groups[groups.length - 1];
       if (last && last.color === color) last.text += ch;
       else groups.push({ color, text: ch });
@@ -98,7 +133,7 @@ function stageGalaxy(columns, t) {
     return h(Text, {
       key: `galaxy-${y}`,
       wrap: 'truncate-end',
-    }, pad, ...groups.map((group, j) => h(Text, {
+    }, ...groups.map((group, j) => h(Text, {
       key: `galaxy-${y}-${j}`,
       color: group.color,
     }, group.text)));
