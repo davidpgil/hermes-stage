@@ -5,7 +5,8 @@ belongs to the plugin, not to the gateway's `groups.*` room, so the roster is no
 limited to six members and no sharding is needed.
 
 `STAGE` shows the full room. Each profile tab is a lens over the same transcript:
-it shows every user message and that profile's own replies. A bare message in
+it shows user messages addressed to that profile and that profile's own replies,
+not another profile's exchange. A bare message in
 `STAGE` stays in `STAGE` and goes to the member who spoke last. Address each
 profile you want to message with `@name`; before anyone has spoken, a bare
 message reaches the seated roster.
@@ -262,7 +263,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.1.2**
+Current release: **1.2.0**
 
 ## License
 

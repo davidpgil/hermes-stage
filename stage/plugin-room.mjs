@@ -411,17 +411,20 @@ export class PluginRoom {
     }
     const route = routeText == null ? bodyText : String(routeText);
     const mentioned = resolveMentions(route, this.members);
-    const targets = mentioned.map((profile) => {
-      const member = this.members.find((m) => m.profile === profile);
-      return member ? (member.display_name || profile) : profile;
-    });
-    if (targets.length) payload.targets = targets;
-    const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
     const responders = resolveResponders({
       mentioned,
       members: this.members,
       lastSpeaker: this.lastSpeakerProfile(),
     });
+    // Record the resolved targets on the bubble so a profile lens can show the
+    // messages addressed to it. A bare STAGE message resolves to the last
+    // speaker (or the roster before anyone has spoken), not to the whole room.
+    const targets = responders.map((profile) => {
+      const member = this.members.find((m) => m.profile === profile);
+      return member ? (member.display_name || profile) : profile;
+    });
+    if (targets.length) payload.targets = targets;
+    const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
     const disc = {
       eventId: userEvent.event_id,
       threadId,

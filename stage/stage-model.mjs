@@ -141,7 +141,12 @@ export function admitDelta(cursor, payload, text) {
 export function lensBubbles(all, view) {
   if (view === 'stage') return all;
   return all.filter((b) => {
-    if (b.role === 'user') return true;
+    if (b.role === 'user') {
+      const targets = Array.isArray(b.targets) ? b.targets.filter(Boolean) : [];
+      // Older persisted room-wide bubbles have no recorded targets; keep them
+      // visible in every lens. New bubbles always carry their resolved targets.
+      return targets.length === 0 || targets.includes(view);
+    }
     return b.role === 'bot' && b.speaker === view;
   });
 }

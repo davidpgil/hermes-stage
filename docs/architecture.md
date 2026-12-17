@@ -64,10 +64,11 @@ its partial reply with `*[interrupted]*`.
 
 ## Lenses and rail
 
-Rail buttons render a filtered view of the same room log: every user message and
-that profile's own replies. The lens excludes bot replies from other profiles. A
-bare `STAGE` message remains in `STAGE` for routing, while its user bubble is
-visible in every profile lens.
+Rail buttons render a filtered view of the same room log: user messages addressed
+to that profile and that profile's own replies. A bare `STAGE` message resolves to
+the member it reached, and its user bubble is visible only in that member's lens.
+Older persisted user bubbles without recorded targets stay visible in every lens.
+The lens excludes bot replies from other profiles.
 
 Stage projects the rail at render time into last-speech order: the most recent
 speaker is topmost. The frozen room roster order does not change. The active

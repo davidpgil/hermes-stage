@@ -5,10 +5,11 @@ lenses over the same transcript, not separate private chats.
 
 ## Room and lenses
 
-`STAGE` shows the full room. A profile lens shows every user message and that
-profile's own replies. Messages between other profiles are not shown. A bare
-`STAGE` message stays in `STAGE` for routing, and its user bubble is still visible
-in every profile lens.
+`STAGE` shows the full room. A profile lens shows user messages addressed to that
+profile and that profile's own replies; other profiles' exchanges are not shown.
+A bare `STAGE` message stays in `STAGE` for routing, and its user bubble appears
+in the lens of the member it reached. Older persisted user bubbles with no
+recorded targets stay visible in every lens.
 
 The left rail reorders at render time: the member that spoke most recently is
 topmost. Members that have not spoken keep their frozen roster order behind the

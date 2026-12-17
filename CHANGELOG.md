@@ -4,6 +4,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-17
+
+### Changed
+
+- Profile lenses now show only user messages addressed to that profile (an
+  explicit `@name` mention, or a bare `STAGE` message routed to it) and that
+  profile's own replies. Room submissions record their resolved targets on the
+  user bubble, so a bare message that went to the last speaker appears only in
+  that member's lens. Older persisted user bubbles with no recorded targets stay
+  visible in every lens.
+
 ## [1.1.2] - 2026-12-17
 
 ### Changed
