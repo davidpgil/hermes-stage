@@ -176,7 +176,7 @@ function Stage() {
   tabCursorRef.current = tabCursor;
   const copyBubble = React.useCallback((text) => {
     const ok = copyToClipboard(text);
-    room.setNotice(ok ? 'copied bubble' : 'copy failed');
+    if (!ok) room.setNotice('copy failed');
     return ok;
   }, [room.setNotice]);
   const [approvalSel, setApprovalSel] = React.useState(0);

@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-17
+
+### Changed
+
+- A successful bubble copy no longer writes a persistent `copied bubble` notice
+  row; the checked `☑` icon is the confirmation. A failed copy still reports
+  `copy failed`.
+
 ## [1.1.1] - 2026-12-17
 
 ### Changed
