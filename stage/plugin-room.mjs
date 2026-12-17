@@ -77,6 +77,16 @@ export class PluginRoom {
     this.stoppedThrough = 0;
     this.slashChains = new Map();
     this.turnChains = new Map();
+    // Each launch gets its own hidden member sessions. Reusing a titled
+    // `Group: <room>` session would freeze that session's launch credentials;
+    // after a config credential change the gateway refuses its turns
+    // (launch_credentials_unavailable). A launch-unique title mints fresh
+    // sessions under the current config.
+    this.sessionTitle = this._mintSessionTitle();
+  }
+
+  _mintSessionTitle() {
+    return `Group: ${this.roomId} · ${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   }
 
   /** Observe newly appended room events without the UI polling the local log. */
@@ -116,6 +126,9 @@ export class PluginRoom {
     this.stoppedThrough = 0;
     this.slashChains.clear();
     this.turnChains.clear();
+    // A reconnect after a config change also needs fresh sessions, not the
+    // same launch-frozen credentials.
+    this.sessionTitle = this._mintSessionTitle();
     this._notify();
   }
 
@@ -239,7 +252,7 @@ export class PluginRoom {
     const snap = await this.rpc('session.create', {
       profile: member.profile,
       source: 'tui',
-      title: `Group: ${this.roomId}`,
+      title: this.sessionTitle,
       hidden: true,
     });
     const sessionId = snap.session_id;

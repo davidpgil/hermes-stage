@@ -8,7 +8,7 @@ import { resolveStatusSource } from './status.mjs';
 import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand } from './commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
-import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
+import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { StagePanelBar, StatusDataRow } from './status-board.mjs';
 import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, layoutComposer, COMPOSER_MAX_LINES } from './composer.mjs';
 import { shouldCollapsePaste, pasteTokenLabel, pasteChips, shiftSpan, expandPasteChip, collapsePasteSpan, expandTokens, capPasteBody, graphemeLength, sliceGraphemes, stripTrailingPasteNewlines, stripPasteChips, MAX_PASTE_CHARS, MAX_PASTE_TOKENS } from './paste.mjs';
@@ -125,6 +125,7 @@ function Stage() {
   const roomRef = React.useRef(null);
   const visibleProfilesRef = React.useRef(new Set());
   const orderedRosterRef = React.useRef(null);
+  const speakerColorsRef = React.useRef(null);
   const lensRef = React.useRef(null);
   const lastResponseRef = React.useRef(null);
   const activeRef = React.useRef(null);
@@ -167,6 +168,8 @@ function Stage() {
   // moves to the far left. The frozen room roster itself is not reordered.
   const orderedRoster = memoFrom(orderedRosterRef, [room.roster, room.bubbles], () =>
     orderTabsByLastSpeech(room.roster, room.bubbles));
+  // A profile's bubble edge uses the same accent color as its rail avatar block.
+  const speakerColors = memoFrom(speakerColorsRef, [room.roster], () => profileColorMap(room.roster));
   // Every seated profile keeps a rail button, including a sleeping one, so its
   // lens and historical dialogue bubbles stay visible and reachable. A sleeping
   // button renders the dim empty-circle state; selecting it shows history
@@ -1393,6 +1396,7 @@ function Stage() {
     b,
     displayText,
     t,
+    borderColor: speakerColors.get(b.speaker) || '',
     bubbleWidth,
     bodyWidth: transcriptWidth,
     bots,

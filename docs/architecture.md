@@ -38,8 +38,10 @@ before trimming bubbles.
 
 For each profile the driver creates a session with `session.create {profile}`,
 submits prompts with `prompt.submit {profile}`, and reads the completed turn with
-`session.resume {profile}`. Stage titles sessions `Group: <room>` and hides them
-from the session picker.
+`session.resume {profile}`. Stage titles sessions `Group: <room> · <launch>` with
+a launch-unique suffix and hides them from the session picker. A fresh title per
+launch mints sessions under the current config instead of reusing a session with
+stale launch credentials.
 
 The plugin notifies Stage on every appended event. Stage applies the event
 immediately and keeps a 15 s poll as a backstop.

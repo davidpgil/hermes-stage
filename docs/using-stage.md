@@ -22,7 +22,8 @@ A mention, `@focus`, a member turn, or a cron wake wakes a sleeping profile.
 
 The active profile is a three-row framed button: top border, label, bottom
 border. A status, unread, or approval glyph sits at the far left, then a
-deterministic `██` avatar block, then the label. The whole button paints
+deterministic `██` avatar block, then the label. The avatar block uses the same
+accent color as that profile's chat-bubble edge. The whole button paints
 `#262626` with a gold border when active. Inactive buttons, scroll markers, and
 the rail column leave the background unset, so they use the terminal surface.
 `STAGE` is a full-width room button with no avatar block. A one-row spacer
@@ -85,13 +86,15 @@ A local bot-to-bot DM appears as a dim, centered
 `<sender> messages <recipient>` row, not the raw `Background Process Finished`
 command. The command and private reply body are hidden.
 
-Each member has one hidden per-room session (`Group: <room>`). While that session
-lives, it keeps prior prompts, so Stage sends only the room dialogue since the
-member's last turn: user messages and other members' replies, oldest first,
+Each member has one hidden per-launch session (`Group: <room> · <launch>`). A
+launch-unique title makes `session.create` mint a session under the current config
+rather than reuse an older session with frozen launch credentials. While that
+session lives, it keeps prior prompts, so Stage sends only the room dialogue since
+the member's last turn: user messages and other members' replies, oldest first,
 bounded to 32K total and 8K per message with an explicit truncation marker. The
 first prompt after a relaunch is seeded from the persisted dialogue recap. Hidden
-gateway member sessions are created new, so persisted cursors do not suppress that
-recap; gateway session continuity is not provided in 1.0. Room dialogue is public
+launch sessions are created new, so persisted cursors do not suppress that recap;
+gateway session continuity is not provided in 1.0. Room dialogue is public
 by design, including user messages routed to a single lens; machine rows, peer-DM
 bodies, process or cron output, command output, review summaries, and approval rows
 never enter another member's prompt. Use `/continue` when a discussion hits its

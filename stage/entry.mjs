@@ -20,7 +20,7 @@ import { render } from 'ink';
 import { skillCatalogItems, slashCatalogItems } from './commands.mjs';
 import { isAmbientMachine, bubbleAlignment, centerLine, machineRowLines, bubbleLineBudget, tailWindow, virtualTranscriptWindow, bubbleOffset, timeBuckets, timelinePrefix, scrollbarLines, formatBubbleStamp, sortBubblesByAt, transcriptOrder, hasToolPart, hasDiffPart } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail, trimTrailingSpaces, wrapDisplayLine, compactPreview } from './text-utils.mjs';
-import { ProfileSidebar, railMetrics, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, nextTabScroll, tabIndicator, connectingOrbGlyph, profileAvatarColor, RAIL_MEMBER_INSET, SIDEBAR_ROW_STRIDE, RAIL_STAGE_GAP_ROWS, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
+import { ProfileSidebar, railMetrics, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, nextTabScroll, tabIndicator, connectingOrbGlyph, profileAvatarColor, profileColorMap, RAIL_MEMBER_INSET, SIDEBAR_ROW_STRIDE, RAIL_STAGE_GAP_ROWS, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { StagePanelBar, StatusDataRow, shortModelLabel, effortLabel, statusModelLabel, statusActivity } from './status-board.mjs';
 import { toolTrailLabel, formatToolCall, activeToolLabel } from './tool-labels.mjs';
 import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, deleteWordForward, sanitizeComposerInput } from './composer.mjs';
@@ -111,7 +111,7 @@ export {
   scrollbarLines, formatBubbleStamp, sortBubblesByAt, transcriptOrder, hasToolPart, hasDiffPart,
   skillCatalogItems, slashCatalogItems,
   readableColor, fitText, fitTail, trimTrailingSpaces, wrapDisplayLine, compactPreview,
-  profileAvatarColor, railMetrics, sidebarWidthFor, sidebarItemAt, ProfileSidebar,
+  profileAvatarColor, profileColorMap, railMetrics, sidebarWidthFor, sidebarItemAt, ProfileSidebar,
   orderTabsByLastSpeech, nextTabCursor, nextTabScroll, tabIndicator, connectingOrbGlyph,
   RAIL_MEMBER_INSET, SIDEBAR_ROW_STRIDE, RAIL_STAGE_GAP_ROWS, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH,
   StagePanelBar, StatusDataRow, shortModelLabel, effortLabel, statusModelLabel, statusActivity,

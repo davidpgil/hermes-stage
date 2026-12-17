@@ -16,6 +16,16 @@ export function profileAvatarColor(name) {
   return PROFILE_COLORS[hash % PROFILE_COLORS.length];
 }
 
+/** Map a roster's display names to the same accent color their rail avatar uses. */
+export function profileColorMap(roster) {
+  const map = new Map();
+  for (const row of Array.isArray(roster) ? roster : []) {
+    if (!row || !row.name) continue;
+    map.set(row.name, profileAvatarColor(row.profile || row.name));
+  }
+  return map;
+}
+
 export function nextTabCursor(profiles, current, dir) {
   if (!profiles.length) return current;
   if (current === 'stage') {

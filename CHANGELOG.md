@@ -4,6 +4,18 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-17
+
+### Fixed
+
+- A profile's chat-bubble edge now uses the same accent color as its rail avatar
+  block, for member replies, mirrored feed speech, and persisted bubbles.
+- Member sessions use a launch-unique `Group: <room> · <launch>` title. Reusing
+  a previously titled `Group: <room>` session kept that session's frozen launch
+  credentials, so after a config credential change the gateway refused the default profile's
+  turns with `launch_credentials_unavailable`. Fresh sessions adopt the current
+  config; reconnect mints a fresh title too.
+
 ## [1.3.1] - 2026-12-17
 
 ### Changed

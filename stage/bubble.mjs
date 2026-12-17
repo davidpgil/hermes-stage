@@ -171,7 +171,7 @@ function renderToolPart(part, t, partIndex = 0, ctx = {}) {
  */
 
 
-export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick, registerClickArea, onCopy, copyText, hitOffset = 0 }) {
+export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, tick, registerClickArea, onCopy, copyText, hitOffset = 0, borderColor: borderOverride = '' }) {
   const user = b.speaker === 'You';
   const machine = b.machine === true;
   const copyRef = React.useRef(null);
@@ -235,7 +235,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
 
   const align = bubbleAlignment(b);
 
-  const borderColor = user ? t.accent : (b.borderColor || t.border);
+  const borderColor = user ? t.accent : (borderOverride || b.borderColor || t.border);
   const edgeColor = machine ? 'gray' : borderColor;
   const topRule = `┏${'━'.repeat(Math.max(0, bubbleWidth - 2))}┓`;
   const bottomRule = `┗${'━'.repeat(Math.max(0, bubbleWidth - 2))}┛`;
