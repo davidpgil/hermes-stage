@@ -11,6 +11,8 @@ All notable changes to Hermes Stage are documented here. The format follows
 - The rail avatar block and the chat-bubble edge now use the same exact hex
   color per profile. Rail tabs carry the profile id, so the avatar color is
   computed from the same key as the bubble edge instead of the display name.
+- Corrected the README rail note: sleeping profiles keep their dim empty-circle
+  button, and selecting one shows its history without waking it.
 
 ## [1.3.2] - 2026-12-17
 

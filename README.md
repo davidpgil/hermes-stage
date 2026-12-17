@@ -132,8 +132,9 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **Up/Down/Left/Right** move the rail cursor without changing the active lens or
   clearing unread. **Enter** on an empty composer activates the highlighted
   profile.
-- **Click** a rail button to activate it. Sleeping profiles are not in the rail;
-  use `@name`, `@focus`, or a cron wake to bring one back.
+- **Click** a rail button to activate it. Sleeping profiles keep the dim
+  empty-circle button; selecting one shows its history without waking it. Use
+  `@name`, `@focus`, or a cron wake to wake it.
 - **Esc** returns to `STAGE`. **Shift+Arrow** changes the focused profile.
   **`@focus`** opens the profile picker.
 - **PgUp / PgDn** scroll the transcript by half a viewport, matching stock
