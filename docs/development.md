@@ -17,6 +17,7 @@ stage/hosted-room.mjs      Hosted-room React hook (gateway, turns, presence, fee
 stage/stage-app.mjs        Stage root component (frame, rail, transcript, composer, input)
 stage/plugin-room.mjs      PluginRoom driver (sessions, approvals, dispatch)
 stage/room-protocol.mjs    Room constants, runtime projections, mentions, prompt assembly
+stage/room-dialogue.mjs    Persistent per-member dialogue cursors and prompt-recap log
 stage/room-event-store.mjs Room sequence, cursor, bounded event log, subscribers
 stage/discussion-scheduler.mjs Round loop and bounded or stopped settlement
 stage/turn-runner.mjs      Member turn serialization, admission binding, stream frames
@@ -73,11 +74,18 @@ git diff --check
 
 The tests cover turn-part assembly, tool-part updates, approval dispatch and
 answers, mention parsing, display-only capacity gates, reconnect policy, status
-resolution, RPC retry, lazy profile loading, persistence, idle refresh, dialog
+resolution, RPC retry, lazy profile loading, persistence, room-dialogue catch-up
+and restored-recap seeding, the 0.99.11 room-state migration, idle refresh, dialog
 sizing, the skill catalog and skill-turn request shape, the profile-lens peer
 summary, bubble line budgets, timestamp ordering, `review.summary` binding,
 `skills.changed`, and the redirect and interrupt paths. The suite is local-only
 and is not part of the published repository.
+
+Local verification is the 1.0 support model: the repository carries no GitHub test
+workflow, and the local suite, `hermes plugins validate .`, and the tracked
+pre-commit gate are the release evidence. For a fully green local run with the
+environment-gated tests enabled, set `HERMES_STAGE_ROOT`, `HERMES_STAGE_PY`,
+`HERMES_STAGE_PYTHONPATH`, and `FORCE_COLOR=3`.
 
 ## Versioning
 
@@ -170,7 +178,7 @@ documented here.
 1. Update code and tests.
 2. Update README and docs.
 3. Bump the version in all release surfaces.
-4. Run the test battery.
+4. Run the test battery with all environment-gated settings.
 5. Commit and let the pre-commit hook pass.
 6. Push the plugin release to GitHub.
 7. Run `scripts/hermes-catalog-pr.sh` and link the resulting catalog PR.

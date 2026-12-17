@@ -4,6 +4,35 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-17
+
+### Added
+
+- Bounded per-member room-dialogue catch-up. Each member turn receives only the
+  room dialogue since that member's last turn, oldest first, under the 32K total
+  and 8K per-message caps. Own replies, passes, machine rows, peer-DM bodies,
+  process and cron output, command output, review summaries, and approval rows
+  never enter another member's prompt.
+- The version 1 room state persists a bounded dialogue recap and member cursors.
+  Hidden gateway sessions are new on relaunch, so the first prompt is seeded from
+  the restored dialogue recap. A room state written by 0.99.11 restores its bubbles
+  and paste bodies intact.
+- README and docs publish the 1.0 known limitations and the frozen CLI, state
+  format, and `HERMES_STAGE_*` environment contract.
+
+### Changed
+
+- `requires_hermes` is now `>=1.0.4`, the Hermes version exercised by the 1.0
+  verification.
+- The 1.0 support model is local verification: the local test suite, plugin
+  validation, and the tracked pre-commit gate. The repository carries no GitHub
+  test workflow.
+- Corrected the resize, full-frame repaint, and relaunch-session claims in the
+  documentation to match the live incremental renderer and local persistence
+  boundary.
+- Local test evidence for this cut: 248 tests pass with all environment-gated
+  settings, zero failures, zero skips.
+
 ## [0.99.11] - 2026-12-16
 
 ### Added

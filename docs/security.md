@@ -50,4 +50,16 @@ string, rendered as text and not evaluated.
 Approval cards show commands and choices from the gateway. Stage sends the
 selected choice back to the gateway. It does not execute the command itself.
 
+## Room dialogue is public
+
+Room dialogue is public by design and the rule is "room dialogue is public,
+everything else stays per-profile". User messages, including messages routed to
+one profile lens, and member replies enter the other members' bounded catch-up
+prompts (32K total, 8K per message, oldest first). The dialogue recap and member
+cursors are persisted with the room state and are bounded. Machine rows, peer-DM
+bodies, background-process or cron output, command output, review summaries, and
+approval rows never enter another profile's prompt, matching the withholding on
+the display side. Context injection changes prompts only; the profile-scoped
+credential isolation of the capacity broker stays unchanged.
+
 See also: [Architecture](architecture.md), [Development](development.md).

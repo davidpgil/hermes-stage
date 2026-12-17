@@ -1,17 +1,15 @@
 name: hermes-stage
 label: Hermes Stage
 kind: standalone
-version: "0.99.11"
+version: "1.0.0"
 description: >-
-  Hermes Stage launches a multi-profile terminal bot room over Hermes' local gateway.
-  It owns one shared room transcript with profile lens tabs; messages can target one
-  profile or the whole room. Profiles load lazily, due cron jobs wake them, and public
-  profile speech and cron notifications are mirrored from non-default profile
-  state.db files into the room. It includes
-  Stage-specific status, tool, and diff cards.
+  Hermes Stage launches a plugin-owned multi-profile terminal room over Hermes' local
+  gateway with profile lens tabs, one host-scoped ticket, bounded public room dialogue,
+  local transcript persistence, cron wake, approvals, and live session status. It does
+  not use gateway groups.* rooms.
 author: David Philipe Gil
 license: MIT
-requires_hermes: ">=0.23.1"
+requires_hermes: ">=1.0.4"
 platforms:
   - linux
   - macos

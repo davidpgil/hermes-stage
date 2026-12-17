@@ -219,11 +219,12 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       discussion_event_id: disc.eventId,
     });
 
+    const catchup = promptOverride ? null : room.memberCatchup(member);
     const prompt = promptOverride || buildMemberPrompt({
       roomName: room.name,
       member,
       members: room.members,
-      recent: disc.recent.slice(-20),
+      recent: catchup ? catchup.entries : [],
       roundIndex,
     });
 
@@ -252,6 +253,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     row.generation = receipt && (receipt.execution_generation ?? receipt.executionGeneration) || null;
     row.queued = receipt && receipt.status === 'queued';
     row.status = row.queued ? 'queued' : 'running';
+    if (catchup && catchup.toSeq) room.advanceMemberCursor(member.profile, catchup.toSeq);
     if (row.admissionId) {
       room.byAdmission.set(row.admissionId, row);
       const pending = room.pendingFrames.filter((frame) => (

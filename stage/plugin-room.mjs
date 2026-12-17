@@ -21,6 +21,7 @@ import {
   pickRuntimeFields, generationOf, resolveMentions,
 } from './room-protocol.mjs';
 import { RoomEventStore } from './room-event-store.mjs';
+import { RoomDialogueLog } from './room-dialogue.mjs';
 import { runDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
 import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens, sliceGraphemes } from './paste.mjs';
@@ -47,6 +48,7 @@ export class PluginRoom {
   constructor(rpc, members = [], {
     roomId = 'stage-room', name = ROOM_NAME,
     turnTimeoutMs = TURN_TIMEOUT_MS, pollMs = POLL_MS, tickMs = TICK_MS,
+    history = [], memberCursors = {},
   } = {}) {
     this.rpc = rpc;
     this.roomId = roomId;
@@ -56,6 +58,11 @@ export class PluginRoom {
     this.pollMs = pollMs;
     this.tickMs = tickMs;
     this.store = new RoomEventStore({ roomId, maxEvents: MAX_EVENTS });
+    // Hidden gateway sessions are new on relaunch, so persisted cursors cannot
+    // suppress the restored recap. The first prompt re-seeds from dialogue; the
+    // cursor advances again after a successful submit.
+    const bootCursors = Array.isArray(history) && history.length ? {} : memberCursors;
+    this.dialogueLog = new RoomDialogueLog({ entries: history, memberCursors: bootCursors, members });
     this.sessions = new Map();
     this.sessionMembers = new Map();
     this.reasoningSessions = new Set();
@@ -94,6 +101,7 @@ export class PluginRoom {
   resetForReconnect(rpc) {
     this.rpc = rpc;
     this.store.reset();
+    this.dialogueLog.resetForReconnect();
     this.sessions.clear();
     this.sessionMembers.clear();
     this.reasoningSessions.clear();
@@ -155,7 +163,23 @@ export class PluginRoom {
   }
 
   _append(kind, payload, actor = { kind: 'gateway', id: 'stage-plugin' }) {
-    return this.store.append(kind, payload, actor);
+    const event = this.store.append(kind, payload, actor);
+    this.dialogueLog.record(event, this.members);
+    return event;
+  }
+
+  /** Snapshot of dialogue and per-member cursors persisted with the room state. */
+  exportDialogueState() {
+    return this.dialogueLog.export();
+  }
+
+  /** Dialogue since this member's last turn, oldest first. */
+  memberCatchup(member) {
+    return this.dialogueLog.catchupFor(member && member.profile);
+  }
+
+  advanceMemberCursor(profile, seq) {
+    this.dialogueLog.advance(profile, seq);
   }
 
   state() {

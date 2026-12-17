@@ -4,9 +4,9 @@ This is the shortest path from a checkout to a running room.
 
 ## Requirements
 
-- Hermes Agent with a gateway that serves the roster profiles. Stage mints a
-  host-scoped ticket through the public attach API. `groups.*` methods are not
-  required.
+- Hermes Agent **v1.0.4 or later** with a gateway that serves the roster profiles.
+  Stage mints a host-scoped ticket through the public attach API. `groups.*`
+  methods are not required.
 - **Node 22.5+** on `PATH`. Node 26 is tested.
 - The Stage npm dependencies installed once.
 - Every non-default profile served by the gateway. See
@@ -51,7 +51,8 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 
 ## Relaunching
 
-A relaunch reuses the room and member sessions. If the room was deliberately
-disbanded, Stage falls back to the next stable room generation.
+A relaunch restores the visible transcript locally and seeds each member's first
+prompt from the persisted dialogue recap. Hidden gateway member sessions are created
+new; gateway session continuity is not provided in 1.0.
 
 See also: [Using Stage](using-stage.md), [Configuration](configuration.md).

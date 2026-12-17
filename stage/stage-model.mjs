@@ -10,36 +10,54 @@ import {
   appendTextPart, appendReasoningPart, upsertToolPartInArray, finalBubbleText, ensureFinalText,
 } from './turn-parts.mjs';
 import { cleanInlineDiff } from './text-utils.mjs';
+import { normalizeDialogueEntries, normalizeMemberCursors } from './room-dialogue.mjs';
 import { MAX_STATE_MESSAGES, ROOM_STATE_PATH } from './stage-config.mjs';
 
 
 export const newId = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-export function loadRoomState() {
-  if (!ROOM_STATE_PATH) return [];
+export function loadRoomSnapshot(path = ROOM_STATE_PATH) {
+  const empty = { bubbles: [], dialogue: [], memberCursors: {}, hasDialogue: false };
+  if (!path) return empty;
   try {
-    const raw = readFileSync(ROOM_STATE_PATH, 'utf8');
+    const raw = readFileSync(path, 'utf8');
     const data = JSON.parse(raw);
     const list = Array.isArray(data) ? data : (data && Array.isArray(data.bubbles) ? data.bubbles : []);
-    return restoreRoomBubbles(list, MAX_STATE_MESSAGES);
+    const object = data && !Array.isArray(data) ? data : {};
+    const hasDialogue = Array.isArray(object.dialogue);
+    return {
+      bubbles: restoreRoomBubbles(list, MAX_STATE_MESSAGES),
+      dialogue: hasDialogue ? normalizeDialogueEntries(object.dialogue) : [],
+      memberCursors: normalizeMemberCursors(object.memberCursors),
+      hasDialogue,
+    };
   } catch {
-    return [];
+    return empty;
   }
 }
 
-export function saveRoomState(bubbles) {
-  if (!ROOM_STATE_PATH) return;
+export function loadRoomState() {
+  return loadRoomSnapshot().bubbles;
+}
+
+export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PATH) {
+  if (!path) return;
   try {
     const clean = serializeRoomBubbles(bubbles, MAX_STATE_MESSAGES);
-    const dir = dirname(ROOM_STATE_PATH);
+    const source = dialogueState && typeof dialogueState === 'object' ? dialogueState : {};
+    const dialogue = normalizeDialogueEntries(source.dialogue);
+    const memberCursors = normalizeMemberCursors(source.memberCursors);
+    const dir = dirname(path);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const tmp = `${ROOM_STATE_PATH}.tmp`;
+    const tmp = `${path}.tmp`;
     writeFileSync(tmp, JSON.stringify({
       version: 1,
       savedAt: new Date().toISOString(),
       bubbles: clean,
+      dialogue,
+      memberCursors,
     }), { mode: 0o600 });
-    renameSync(tmp, ROOM_STATE_PATH);
+    renameSync(tmp, path);
   } catch {
     // Persistence is best-effort; a failed save must never break the room.
   }

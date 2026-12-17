@@ -102,6 +102,48 @@ transcript is persisted locally and keeps the full room history; there is no
 file has a 64 MB byte budget. There is no per-token stream; the driver reads each
 completed turn with `session.resume`.
 
+## Room awareness and state
+
+Room dialogue is public by design. Each member keeps a cursor over the room's
+`message.user` and `message.member` dialogue events, ordered oldest first. A turn
+receives only dialogue after that member's cursor, excluding its own prior
+replies, bounded to 32K total and 8K per message with an explicit truncation
+marker. Machine rows, peer-DM bodies, background-process or cron output, command
+output, review summaries, and approval rows never enter a member prompt.
+
+The plugin persists a bounded dialogue recap and the member cursors with the
+transcript in `$HERMES_HOME/state/hermes-stage-room.json`, or the path in
+`HERMES_STAGE_ROOM_STATE`. Hidden gateway sessions are new after a relaunch, so the
+first prompt is seeded from the restored dialogue recap instead of a persisted
+cursor. A room state written by 0.99.11 without the recap fields restores its
+bubbles and paste bodies intact.
+
+The 1.0 contract freezes the CLI name `hermes stage`, the version 1 state file,
+and these environment variables:
+
+- `HERMES_STAGE_HOME`: profile home for state, grants, and feed defaults.
+- `HERMES_STAGE_PROFILES`: roster filter and order; `all` selects every profile.
+- `HERMES_STAGE_ROOM_STATE`: transcript, dialogue recap, and cursor state path.
+- `HERMES_STAGE_FEED_STATE`: profile feed cursor JSON path.
+- `HERMES_STAGE_HERMES_BIN`: the `hermes` CLI path used by the ticket helper.
+- `HERMES_STAGE_PY`, `HERMES_STAGE_PYTHONPATH`, `HERMES_STAGE_ROOT`: Hermes
+  interpreter and import roots for the plugin-owned helpers and capacity broker.
+- `HERMES_STAGE_TURN_TIMEOUT_MS`: member turn deadline in milliseconds (minimum
+  60000, default 1800000).
+- `HERMES_STAGE_PROFILE_FEED_MS`: feed poll interval (minimum 5000, default
+  15000).
+- `HERMES_STAGE_STATUS_REFRESH_MS`: focused data-row refresh interval.
+- `HERMES_STAGE_SCROLL_SPEED`: base wheel rows per event.
+- `HERMES_STAGE_RESERVED_SLOTS`: slots held back from the capacity label.
+- `HERMES_STAGE_RECONNECT_MAX`: reconnect attempt ceiling.
+- `HERMES_STAGE_RPC_INFLIGHT`: gateway RPC concurrency window (default 8).
+- `HERMES_STAGE_FORK`: Git fork used by the catalog release helper.
+
+The state file has these version 1 fields: `version`, `savedAt`, `bubbles`,
+`dialogue`, and `memberCursors`. The `dialogue` entries are bounded recap rows
+with `seq`, `kind`, `speaker`, `text`, `at`, and an optional `profile`;
+`memberCursors` maps a profile to its last consumed dialogue sequence.
+
 ## Controls
 
 - Arrow keys move the rail cursor; Enter on an empty composer activates it.
@@ -120,9 +162,10 @@ completed turn with `session.resume`.
 ## Legacy design
 
 The older session-per-profile build is retired. Current Stage owns one room log
-and drives each profile through gateway sessions. The local room-state JSON is a
-UI transcript cache, not the gateway session source. The gateway's session and
-durable room data remain authoritative.
+and drives each profile through gateway sessions. The local room-state JSON is the
+visible transcript and bounded dialogue-recap store, not gateway session state.
+Hidden gateway member sessions are created per launch; the 1.0 persistence boundary
+is the local transcript plus the seeded recap, not resumed gateway sessions.
 
 ## Theme
 

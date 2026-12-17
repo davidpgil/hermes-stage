@@ -80,10 +80,17 @@ A local bot-to-bot DM appears as a dim, centered
 `<sender> messages <recipient>` row, not the raw `Background Process Finished`
 command. The command and private reply body are hidden.
 
-Each member has one hidden per-room session (`Group: <room>`), so its context
-survives turns and Stage restarts. The gateway bounds each turn to the room
-transcript since that member's last turn. Use `/continue` when a discussion hits
-its reply or round budget.
+Each member has one hidden per-room session (`Group: <room>`). While that session
+lives, it keeps prior prompts, so Stage sends only the room dialogue since the
+member's last turn: user messages and other members' replies, oldest first,
+bounded to 32K total and 8K per message with an explicit truncation marker. The
+first prompt after a relaunch is seeded from the persisted dialogue recap. Hidden
+gateway member sessions are created new, so persisted cursors do not suppress that
+recap; gateway session continuity is not provided in 1.0. Room dialogue is public
+by design, including user messages routed to a single lens; machine rows, peer-DM
+bodies, process or cron output, command output, review summaries, and approval rows
+never enter another member's prompt. Use `/continue` when a discussion hits its
+reply or round budget.
 
 ## Keys and mouse
 
@@ -215,8 +222,10 @@ around it stay plugin-side.
   the lead window regardless of visibility or focus. The gateway runs the job.
 - **Capacity:** the data row probes the focused profile's configured endpoint for
   the `cap n/n serial` label.
-- **Persistence:** the local transcript is restored on restart and filtered to
-  the profiles in the current roster.
+- **Persistence:** the local transcript, bounded dialogue recap, and member
+  cursors are restored on restart and filtered to the profiles in the current
+  roster. The first member prompt after relaunch is seeded from the restored
+  dialogue; hidden gateway sessions are created new.
 
 ## Tool calls and diffs
 

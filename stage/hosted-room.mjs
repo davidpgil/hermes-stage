@@ -14,7 +14,8 @@ import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacity } from './profile-capacity.mjs';
 import { connectRaw } from './gateway-client.mjs';
-import { loadRoomState, saveRoomState, skinAgentName, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
+import { loadRoomSnapshot, saveRoomState, skinAgentName, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
+import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
 
 // A cron report keeps its profile visible briefly after the report lands; the
@@ -75,7 +76,9 @@ export function useTransientNotice(setNotice, defaultMs = 3000) {
 }
 
 export function useHostedRoom(viewRef, getActiveProfiles = null) {
-  const [bubbles, setBubbles] = React.useState(() => loadRoomState());
+  const initialSnapshotRef = React.useRef(null);
+  if (initialSnapshotRef.current === null) initialSnapshotRef.current = loadRoomSnapshot();
+  const [bubbles, setBubbles] = React.useState(() => initialSnapshotRef.current.bubbles);
   const bubblesRef = React.useRef(bubbles);
   const setLog = React.useCallback((updater) => {
     const next = typeof updater === 'function' ? updater(bubblesRef.current) : updater;
@@ -178,7 +181,13 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   }, []);
 
   React.useEffect(() => {
-    const t = setTimeout(() => saveRoomState(bubblesRef.current), 1000);
+    const t = setTimeout(() => {
+      const client = clientRef.current;
+      const snapshot = client && client.exportDialogueState
+        ? client.exportDialogueState()
+        : initialSnapshotRef.current;
+      saveRoomState(bubblesRef.current, snapshot);
+    }, 1000);
     return () => clearTimeout(t);
   }, [bubbles]);
 
@@ -983,7 +992,14 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         setStatuses(statusesNext);
 
         const members = buildRoomMembers(selected, (p) => displayName(p, skinRef.current, defaultAgentRef.current));
-        const client = new PluginRoom(raw.rpc, members);
+        const initial = initialSnapshotRef.current || {};
+        const history = initial.hasDialogue
+          ? initial.dialogue
+          : dialogueFromBubbles(bubblesRef.current, members);
+        const client = new PluginRoom(raw.rpc, members, {
+          history,
+          memberCursors: initial.memberCursors || {},
+        });
         clientRef.current = client;
         const { room } = await client.ensureRoom(members);
         if (cancelled) return;

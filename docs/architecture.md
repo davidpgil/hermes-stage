@@ -20,7 +20,9 @@ the boot banner and frame. `hosted-room.mjs` is the hosted-room hook, and
 
 `plugin-room.mjs` delegates its event log to `room-event-store.mjs`, its round
 loop to `discussion-scheduler.mjs`, and its member turns to `turn-runner.mjs`.
-`room-protocol.mjs` holds shared constants and protocol helpers.
+`room-dialogue.mjs` holds the persistent per-member dialogue cursor log and
+prompt-recap helpers. `room-protocol.mjs` holds shared constants and protocol
+helpers.
 
 Stage opens one authenticated WebSocket connection. `host-grant.py` mints the
 host-scoped ticket through the documented `hermes gateway attach` and
@@ -29,8 +31,8 @@ survives releases that move core modules. One host-scoped ticket serves every
 profile the gateway serves.
 
 `PluginRoom` owns the room log, sequence, roster, rounds, message budget, member
-activity, and approvals. The log is local. The UI persists the visible transcript
-in `state/hermes-stage-room.json`.
+activity, and approvals. The log is local. The UI persists the visible transcript,
+the bounded dialogue recap, and the member cursors in `state/hermes-stage-room.json`.
 
 For each profile the driver creates a session with `session.create {profile}`,
 submits prompts with `prompt.submit {profile}`, and reads the completed turn with
@@ -81,6 +83,26 @@ The status glyph sits at the far left of each button, before the colored avatar.
 The plugin schedules responders: a named mention, or every member for a bare
 `STAGE` message. It runs up to three rounds and uses `max(10, members × 3)`
 messages per discussion.
+
+## Room awareness
+
+Room dialogue is public by design. `RoomDialogueLog` records `message.user` and
+`message.member` events when they are appended and maintains a per-member cursor.
+Before a member turn, `turn-runner.mjs` receives the dialogue after that member's
+cursor, excluding its own replies, oldest first. `buildMemberPrompt` applies the
+existing 32K total and 8K per-message caps with the explicit truncation marker.
+The cursor advances only after `prompt.submit` succeeds, so a refused submission
+retries with the same delta. Machine rows, peer-DM bodies, process or cron output,
+command output, review summaries, and approvals are never recorded in the dialogue
+log. A gateway reconnect clears member cursors; the dialogue history stays, so the
+next prompt re-seeds from it.
+
+The dialogue recap and member cursors are persisted with the room state. Hidden
+gateway member sessions are new on relaunch, so persisted cursors do not suppress
+the recap: the first prompt is seeded from the restored dialogue, then the cursor
+advances again. A 0.99.11 state without the recap fields migrates its dialogue from
+the visible bubbles on first load. Gateway session continuity is not provided in
+1.0.
 
 ## Data row
 
@@ -178,17 +200,19 @@ arbitrary app-level text selection does not.
 ## Performance
 
 Completed bubbles are memoized. Event notifications replace only the changed
-status and bubbles. The in-memory room log is capped at 400 bubbles, matching
-the persisted state. State writes are debounced to 1 s, so streaming frames do
-not serialize the full transcript on every delta.
+status and bubbles. The room history keeps the full log up to the 64 MB persisted
+state byte budget; `MAX_STATE_MESSAGES` is zero, so there is no bubble-count cap.
+State writes are debounced to 1 s, so streaming frames do not serialize the full
+transcript on every delta.
 
 Gateway event bursts are batched into one poll per roughly 60 ms. The 15 s poll
 is the backstop. A presence wake is a no-op when the member is already awake.
 
 The dead `useRoom` implementation was removed. The hosted room is the only active
-path. The transcript is windowed to the visible tail, at most eight screens. The
-animation tick runs every second. Streamed turn frames (`reasoning.delta`,
-`message.delta`, `tool.*`) are pushed as they arrive, not on the tick.
+path. The transcript viewport is virtualized and the visible tail is rendered
+with precomputed bubble heights. The animation tick runs every second. Streamed
+turn frames (`reasoning.delta`, `message.delta`, `tool.*`) are pushed as they
+arrive, not on the tick.
 
 The gateway dial target is cached per profile home in
 `hermes-stage-grants.json`. The gateway `instance_id` validates it, so later
@@ -246,5 +270,13 @@ interval.
 
 The plugin room roster has no gateway cap and uses no sharding. Its message
 budget scales with the roster as `max(10, members × 3)`.
+
+Known limits for 1.0: approval cards are unit-tested but no live approval turn was
+exercised in the 1.0 verification; gateway member sessions do not resume across a
+relaunch (the local transcript and bounded dialogue recap are the persistence
+boundary); the profile feed covers only public Bot Chat, cron, and `bot_room`
+sessions, so other sessions, subagents, and dispatcher workers stay invisible;
+capacity and slot labels are display-only; nothing pushes outside the TUI; cron
+wake is presence only; and an unanswered approval card closes on timeout.
 
 See also: [Development](development.md), [Security and disclosures](security.md).

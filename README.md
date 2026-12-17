@@ -26,7 +26,9 @@ body.
 
 ## What you get
 
-- One transcript for the whole roster, with a filtered lens for each profile.
+- One shared transcript for the whole roster, with a filtered lens for each profile.
+- Bounded room-dialogue catch-up for each member, with a persisted dialogue recap
+  so the first prompt after a relaunch carries the restored room context.
 - Per-profile member sessions created on demand, hidden from the session picker.
 - Full local transcript history across restarts. The log is not cut at 400
   bubbles; saved text, parts, and paste bodies are bounded, and the state file is
@@ -44,9 +46,9 @@ body.
 
 ## Requirements
 
-- Hermes Agent with a gateway that serves the roster profiles. Stage mints a
-  host-scoped ticket through the documented `hermes gateway attach` and
-  `hermes gateway tickets` CLI. `groups.*` methods are not required.
+- Hermes Agent **v1.0.4 or later** with a gateway that serves the roster profiles.
+  Stage mints a host-scoped ticket through the documented `hermes gateway attach`
+  and `hermes gateway tickets` CLI. `groups.*` methods are not required.
 - **Node 22.5+** on `PATH`. Node 26 is tested.
 - The `hermes` CLI on `PATH`, or `HERMES_STAGE_HERMES_BIN` pointing at it.
 - `ink`, `react`, `string-width`, and `wrap-ansi` installed once with npm.
@@ -220,6 +222,25 @@ The plugin runs up to three rounds and uses a budget of
 `max(10, members × 3)`. There is no gateway `hosted_rooms` setting and no
 six-member cap. A full round of the seated roster fits the budget.
 
+## Limitations
+
+- Approval cards use the canonical `approval.respond` contract and are covered
+  by unit tests; the card path is tested but unverified with a live approval turn
+  in the 1.0 release.
+- The local transcript and the bounded dialogue recap are the 1.0 persistence
+  boundary. Hidden gateway member sessions are created new on relaunch; gateway
+  session continuity, tool state, and prior reasoning are not resumed.
+- The profile feed is narrow: only public Bot Chat speech, cron reports, and
+  background or delegation notices are mirrored. Other sessions, subagents, and
+  dispatcher workers do not reach the room.
+- Capacity and slot counts are display-only. The gateway owns admission.
+- Nothing pushes outside the terminal. Cron wake is presence only, and an
+  unanswered approval card closes on timeout.
+- Room dialogue is public by design. User messages and member replies enter other
+  members' catch-up prompts; machine rows, peer-DM bodies, background-process
+  output, cron output, approval rows, command output, and review summaries never
+  do.
+
 ## Documentation
 
 - [Documentation home](docs/index.md)
@@ -233,7 +254,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **0.99.11**
+Current release: **1.0.0**
 
 ## License
 
