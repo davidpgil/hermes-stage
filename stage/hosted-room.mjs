@@ -1090,6 +1090,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         setFocusName(roomBots.find((b) => b.primary)?.name || roomBots[0]?.name || '');
         setOnline(true);
         setNotice((n) => (String(n).startsWith('hosted room:') ? '' : n));
+        void client.prewarmSessions(roomMembers);
 
         // Persisted transcript is local; drop bubbles from profiles that are not
         // seated in this room so an older room's speakers never leak into it.

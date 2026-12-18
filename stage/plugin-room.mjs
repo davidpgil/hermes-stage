@@ -64,6 +64,7 @@ export class PluginRoom {
     const bootCursors = Array.isArray(history) && history.length ? {} : memberCursors;
     this.dialogueLog = new RoomDialogueLog({ entries: history, memberCursors: bootCursors, members });
     this.sessions = new Map();
+    this.sessionInflight = new Map();
     this.sessionMembers = new Map();
     this.reasoningSessions = new Set();
     this.active = new Map();
@@ -113,6 +114,7 @@ export class PluginRoom {
     this.store.reset();
     this.dialogueLog.resetForReconnect();
     this.sessions.clear();
+    this.sessionInflight.clear();
     this.sessionMembers.clear();
     this.reasoningSessions.clear();
     this.active.clear();
@@ -248,7 +250,32 @@ export class PluginRoom {
   }
 
   async ensureSession(member) {
-    if (this.sessions.has(member.profile)) return this.sessions.get(member.profile);
+    if (!member || !member.profile) throw new Error('session create: profile missing');
+    const profile = member.profile;
+    if (this.sessions.has(profile)) return this.sessions.get(profile);
+    const inflight = this.sessionInflight.get(profile);
+    if (inflight) return inflight;
+    const pending = this._openSession(member);
+    this.sessionInflight.set(profile, pending);
+    try {
+      return await pending;
+    } finally {
+      this.sessionInflight.delete(profile);
+    }
+  }
+
+  /**
+   * Open hidden sessions before the first message. Failures stay quiet: the
+   * next ensureSession call tries again. Does not mark a profile awake.
+   */
+  prewarmSessions(members) {
+    for (const member of members || []) {
+      if (!member || !member.profile) continue;
+      void this.ensureSession(member).catch(() => {});
+    }
+  }
+
+  async _openSession(member) {
     const snap = await this.rpc('session.create', {
       profile: member.profile,
       source: 'tui',

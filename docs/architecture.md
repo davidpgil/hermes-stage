@@ -259,6 +259,11 @@ only when the wrapped row count or the open slash menu's height changes.
 A stream token that stays on the same bubble row is painted there directly.
 Gateway frames are polled about once per frame. A new wrapped row, a tool
 card, or the end of the turn still lays out the transcript.
+A saved dial target survives a gateway restart. The instance id is updated
+instead of forcing `gateway attach`. If that dial does not open, the cache is
+dropped and attach runs once. Hidden member sessions are opened in the
+background after the room is online, and a first message joins that create
+instead of starting another.
 
 Member turns run sequentially and are read with `session.resume`. The roster size
 is not capped by the gateway.

@@ -19,6 +19,18 @@ All notable changes to Hermes Stage are documented here. The format follows
   Nth most recent) to the clipboard through the existing clipboard path. It
   appears in the same client-run menu row class.
 
+## [1.3.8] - 2026-12-18
+
+### Fixed
+
+- A saved gateway dial target is reused when the gateway instance id changes.
+  A failed ticket mint retries that target once. A dial that does not open
+  within 3 seconds drops the cache and pays for `gateway attach` once. A
+  restart no longer forces a full attach on every launch.
+- Seated profiles open their hidden sessions in the background as soon as the
+  room is online. The first message waits on that same create instead of
+  starting a second one. Profiles stay asleep until they are actually addressed.
+
 ## [1.3.7] - 2026-12-18
 
 ### Fixed

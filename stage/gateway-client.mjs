@@ -85,9 +85,27 @@ export async function getGrant(home) {
         instance: grant.instance || '',
       });
       saveGrantCache();
-      return grant;
+      return { ...grant, cached: true };
     } catch {
-      // Gateway restarted or moved: fall through to the documented attach path.
+      // A dead broker or a lost ticket is not a moved gateway. Retry the
+      // cached dial target once before paying for gateway attach --start.
+      try {
+        const grant = await runGrant(helper, home, [
+          '--url', cached.url,
+          '--protocol', cached.protocol,
+          '--prefix', cached.prefix,
+          '--instance', cached.instance || '',
+        ]);
+        const stored = {
+          url: grant.url, protocol: grant.protocol, prefix: grant.prefix,
+          instance: grant.instance || '',
+        };
+        grantCache.set(home, stored);
+        saveGrantCache();
+        return { ...grant, cached: true };
+      } catch {
+        // The cached target cannot mint a ticket. Learn a new dial URL.
+      }
     }
   }
   const grant = await runGrant(helper, home, []);
@@ -103,9 +121,7 @@ export async function getGrant(home) {
 
 loadGrantCache();
 
-export async function connectRaw(home, onEvent, onRequest, onClose, onPhase) {
-  onPhase?.('ticket');
-  const grant = await getGrant(home);
+function dialGrant(grant, onEvent, onRequest, onClose, onPhase, readyMs) {
   onPhase?.('connecting');
   return new Promise((resolve, reject) => {
     let settleReady;
@@ -141,7 +157,7 @@ export async function connectRaw(home, onEvent, onRequest, onClose, onPhase) {
       if (!connected) { reject(err); return; }
       try { onClose?.(err); } catch {}
     };
-    const readyTimer = setTimeout(() => close(new Error('gateway ready timeout')), 30000);
+    const readyTimer = setTimeout(() => close(new Error('gateway ready timeout')), readyMs);
 
     const launch = (job) => {
       if (ws.readyState !== 1) {
@@ -222,4 +238,23 @@ export async function connectRaw(home, onEvent, onRequest, onClose, onPhase) {
       }
     });
   });
+}
+
+export async function connectRaw(home, onEvent, onRequest, onClose, onPhase) {
+  onPhase?.('ticket');
+  let grant = await getGrant(home);
+  try {
+    return await dialGrant(
+      grant, onEvent, onRequest, onClose, onPhase,
+      grant.cached ? 3000 : 30000,
+    );
+  } catch (err) {
+    if (!grant.cached) throw err;
+    // The saved dial URL did not answer. Drop it and learn a new one once.
+    grantCache.delete(home);
+    saveGrantCache();
+    onPhase?.('ticket');
+    grant = await getGrant(home);
+    return await dialGrant(grant, onEvent, onRequest, onClose, onPhase, 30000);
+  }
 }

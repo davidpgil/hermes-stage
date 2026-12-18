@@ -118,6 +118,11 @@ def broker_socket(home: str) -> str:
 def mint_for_host(home: str, binary: str, env: dict[str, str]) -> tuple[int, dict | None, dict | None, str, bool]:
     """Prefer the warm broker; fall back to the documented CLI ticket call."""
     reply = broker_request(home)
+    if not reply:
+        # The broker is detached. Give it one short chance before the CLI
+        # ticket call, which loads the Hermes command stack.
+        spawn_broker(home, binary)
+        reply = broker_request(home, timeout=1.0)
     if reply:
         return 0, reply, {"type": "hello", "endpoint": {"instance_id": reply.get("instance", "")}}, "", True
     code, reply, hello, err = mint_ticket(binary, env)
@@ -205,8 +210,9 @@ def main() -> int:
         if code != 0 or not reply or not reply.get("ok") or not reply.get("ticket"):
             return CACHE_STALE_RC
         instance = endpoint_instance(hello)
-        if cached["instance"] and instance and instance != cached["instance"]:
-            return CACHE_STALE_RC
+        # A gateway restart mints a new instance id without moving the dial
+        # URL. Keep the cached URL and record the new id. A URL that no longer
+        # answers fails the socket, and the caller drops the cache once.
         print(json.dumps({
             "url": cached["url"],
             "protocol": cached["protocol"],
