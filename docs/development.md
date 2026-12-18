@@ -104,14 +104,14 @@ The release version must agree across:
 The pre-commit hook checks these values and refuses a version bump without a
 matching changelog entry.
 
+The plugin manifest's external Node check requires Node 22.5+, matching the
+`node:sqlite` dependency used by the profile feed.
+
 ## Changelog
 
 `CHANGELOG.md` is required. Every code, release-surface, script, or hook change
 must stage a changelog update in the same commit. A version bump must add a
 `## [<version>]` section.
-
-The plugin manifest's external Node check requires Node 22.5+, matching the
-`node:sqlite` dependency used by the profile feed.
 
 ## Git hooks
 

@@ -11,8 +11,8 @@ not another profile's exchange. A bare message in
 profile you want to message with `@name`; before anyone has spoken, a bare
 message reaches the seated roster.
 
-Private room content and profile labels are pixelated; the Stage chrome, STAGE
-button, and date rail remain visible.
+Published screenshots pixelate private room content and profile labels. The
+Stage chrome, STAGE button, and date rail remain visible.
 
 The plugin opens one host-scoped gateway connection. For each profile it creates
 a member session with `session.create {profile}`, submits turns with
@@ -22,7 +22,7 @@ approvals stay in the plugin.
 
 Messages are public. Address every profile you want to message with `@name`;
 there is no broadcast address. When a member reply pulls in another member,
-that profile's lens shows a dim `💭 messaged <peers>` summary.
+the sender's profile lens shows a dim `💭 messaged <peers>` summary.
 `STAGE` keeps the full relayed message. A local bot-to-bot DM appears as a dim
 `<sender> messages <recipient>` row instead of a background command and reply
 body.
@@ -130,8 +130,8 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - Type a message and press **Enter**. It goes into the plugin room.
 - A bare message in `STAGE` goes to the member who spoke last; before anyone has
   spoken it reaches the seated roster.
-- A bare message in a profile lens prefixes that member's `@handle`, so only that
-  member is routed.
+- A bare message in a profile lens is prefixed with that member's `@handle`, so
+  only that member is routed.
 - `@name` routes one message to that member; address each profile you want to
   message. Display names are normalized to profile handles before sending. There
   is no broadcast address.
@@ -198,10 +198,9 @@ The default profile is awake. Other members start asleep and wake on a mention,
 a member turn, `@focus`, or a due cron job. A cron-woken profile stays awake while
 its job is outstanding and through a short report grace. Focused, busy, and
 approval-holding profiles also stay awake. Sleeping is a UI state: the gateway
-and cron jobs still run for a sleeping profile. Sleeping keeps the rail button,
-in the dim empty-circle state, and keeps every transcript bubble, so a profile
-lens and `STAGE` still show its history; selecting a sleeping lens does not wake
-the profile.
+and cron jobs still run for a sleeping profile. Sleeping keeps the rail button in the dim empty-circle state and keeps every
+transcript bubble, so a profile lens and `STAGE` still show that profile's
+history; selecting a sleeping lens does not wake the profile.
 
 ## Approvals
 
@@ -226,8 +225,9 @@ When the room is online, the title screen waits. Press **Space** to enter the
 room.
 
 The gateway dial target is cached per profile home in the Stage state directory.
-Later launches and reconnects mint only the host-scoped ticket. A gateway restart
-falls back to the full attach path. The first launch starts
+Later launches and reconnects mint only the host-scoped ticket. On a gateway
+restart, Stage reuses the saved dial target and falls back to the full attach
+path only when that dial does not open. The first launch starts
 `stage/ticket-broker.py`, which keeps one `hermes gateway tickets --serve` child
 and serves later launches over an owner-only Unix socket. It exits after an hour
 without requests and never logs or writes tickets.

@@ -96,8 +96,7 @@ capacity broker (`stage/profile-capacity.py`) for:
 The broker runs inside one profile's home. It reads only that profile's top-level
 `model:` block, binds the profile's own secret scope through `agent.secret_scope`,
 and probes only a local or LAN endpoint. The key is used for that probe only and
-is never returned. Remote endpoints are not probed; the probe falls back to a
-one-slot label, and every redirect is refused. Slot counts are a llama-server
+is never returned. Remote endpoints are not probed; the probe falls back to a one-slot label, and every HTTP redirect is refused. Slot counts are a llama-server
 feature.
 
 The probe is display-only. The gateway's discussion policy owns admission. A
@@ -109,7 +108,7 @@ The plugin notifies Stage whenever it appends a room event. The UI applies the
 event and state immediately. A slow 15 s poll is only a backstop. The visible
 transcript is persisted locally and keeps the full room history; there is no
 400-bubble default. Saved text, parts, and paste bodies are bounded, and the state
-file has a 64 MB byte budget. There is no per-token stream; the driver reads each
+file has a 64 MB byte budget. Live turn frames stream as they arrive; the driver still reads each
 completed turn with `session.resume`.
 
 ## Room awareness and state
@@ -174,8 +173,8 @@ with `seq`, `kind`, `speaker`, `text`, `at`, and an optional `profile`;
 ## Legacy design
 
 The older session-per-profile build is retired. Current Stage owns one room log
-and drives each profile through gateway sessions. The local room-state JSON is the
-visible transcript and bounded dialogue-recap store, not gateway session state.
+and drives each profile through gateway sessions. The local room-state JSON stores the visible transcript and the bounded dialogue
+recap, not gateway session state.
 Hidden gateway member sessions are created per launch; the 1.0 persistence boundary
 is the local transcript plus the seeded recap, not resumed gateway sessions.
 

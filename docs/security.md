@@ -10,16 +10,17 @@ to Stage. Stage never receives a profile credential.
 
 ## What Stage runs
 
-- The plugin's local `host-grant.py`, which calls the documented
-  `hermes gateway attach` and `hermes gateway tickets` CLI, and a local Node
+- The plugin's local `host-grant.py` (which calls the documented
+  `hermes gateway attach` and `hermes gateway tickets` CLI) and a local Node
   process. The plugin imports only public plugin APIs
   (`hermes_constants.get_hermes_home` and `agent.secret_scope`), not private
   Hermes internals.
 - After the first launch, `stage/ticket-broker.py` keeps one
   `hermes gateway tickets --serve` child for the profile home. Later launches get
-  a ticket over a Unix socket in `$HERMES_HOME/state` (`0600`; the broker creates
-  the directory `0700` when absent). Tickets cross that socket only, are never
-  logged or written to disk, and the broker exits after an hour without requests.
+  a ticket over a Unix socket (`0600`) in `$HERMES_HOME/state` (the broker
+  creates the directory `0700` when absent). Tickets cross that socket only and
+  are never logged or written to disk. The broker exits after an hour without
+  requests.
 - `stage/profile-capacity.py` once per profile home for the display-only capacity
   label. It reads only the profile's top-level `model:` block, binds the profile's
   own secret scope, reads `key_env` with `get_secret`, and probes only a local or
@@ -58,8 +59,8 @@ one profile lens, and member replies enter the other members' bounded catch-up
 prompts (32K total, 8K per message, oldest first). The dialogue recap and member
 cursors are persisted with the room state and are bounded. Machine rows, peer-DM
 bodies, background-process or cron output, command output, review summaries, and
-approval rows never enter another profile's prompt, matching the withholding on
-the display side. Context injection changes prompts only; the profile-scoped
+approval rows never enter another profile's prompt. The display withholds the
+same rows. Context injection changes prompts only; the profile-scoped
 credential isolation of the capacity broker stays unchanged.
 
 See also: [Architecture](architecture.md), [Development](development.md).

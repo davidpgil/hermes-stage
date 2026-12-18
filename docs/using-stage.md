@@ -10,7 +10,7 @@ profile and that profile's own replies; other profiles' exchanges are not shown.
 A bare `STAGE` message stays in `STAGE` for routing, and its user bubble appears
 in the lens of the member it reached. User bubbles with no recorded targets
 (older persisted bare `STAGE` messages) follow the member who spoke most recently
-before them; before anyone has spoken they appear in every lens.
+before them; before anyone has spoken, they appear in every lens.
 
 The left rail reorders at render time: the member that spoke most recently is
 topmost. Members that have not spoken keep their frozen roster order behind the
@@ -36,8 +36,7 @@ Clicking a rail button activates that profile. The rail scrolls in whole buttons
 with `▲` and `▼` markers when the roster is taller than the frame. `STAGE` stays
 fixed at the top.
 
-A mention and a due cron job both wake a sleeping profile. Cron wake scans every
-roster profile and wakes the profile two minutes before the due time. While a job
+A mention and a due cron job both wake a sleeping profile. Cron wake scans every roster profile and wakes a profile two minutes before that profile's job is due. While a job
 is inside the lead window or still outstanding, a 10-second pending sweep extends
 the hold, so a long job or a late report does not lose its feed poll. Stage
 bounds the late window at 20 minutes. A two-minute grace after the job clears lets
@@ -69,7 +68,7 @@ visible draft. Room submissions also cap the expanded body at the prompt limit.
 ## Messages and mentions
 
 A bare message in `STAGE` goes to the member who spoke last; before anyone has
-spoken, it reaches the seated roster. A bare message in a profile lens prefixes
+spoken, it reaches the seated roster. A bare message in a profile lens is prefixed with
 that member's `@handle`, so only that member is routed.
 
 Address every profile you want to message with `@name`; each named handle routes
@@ -79,7 +78,7 @@ Mentions are highlighted in blue as `@name` tokens only. A bot reply containing
 `@name` is public and can pull that member into the next discussion round. A
 handle glued to punctuation (`@name:`, `@name.`) resolves normally.
 
-When a member reply addresses another member, its own profile lens shows a dim
+When a member reply addresses another member, the sender's profile lens shows a dim
 `💭 messaged <peers>` summary instead of the relay body. `STAGE` keeps the full
 relayed message.
 
@@ -106,8 +105,9 @@ reply or round budget.
 - **Enter** sends. On an empty composer it activates the highlighted rail button
   when the rail cursor is not on the active lens.
 - **Tab / Shift+Tab** cycles and activates profile lenses.
-- **Up/Down/Left/Right** move the rail cursor only. The active lens, transcript,
-  and unread state stay put until you press Enter.
+- **Up/Down/Left/Right** move the rail cursor without changing the active lens.
+  The transcript and unread state stay put until you press Enter. Up and Down in
+  the composer follow Composer editing.
 - **Click** a rail button to activate it. Every row of a three-row button selects
   its profile; the `▲` and `▼` markers are not clickable.
 - **Esc** returns to `STAGE`. **Shift+Arrow** changes the focused profile.
@@ -124,7 +124,7 @@ reply or round budget.
   newline.
 - **Ctrl+C** clears a non-empty draft. With an empty composer it interrupts the
   busy profile in the current lens, or exits when no profile turn is live.
-  Sending text in a profile lens while that profile responds redirects the live
+- Sending text in a profile lens while that profile responds redirects the live
   turn with the correction.
 - **Composer editing:** Ctrl+A/E moves to line start or end, Ctrl+U/K kills a
   line, Ctrl+W deletes a word back, Alt+D deletes a word forward, Alt+B/F moves
@@ -159,7 +159,7 @@ reply or round budget.
 
 Completed bubbles always render their full frame. There is no collapse toggle.
 Each dialogue bubble has a clickable `⧉` icon that writes its text to the
-clipboard using OSC 52 plus `xclip` when a display is available. A successful
+clipboard using OSC 52, plus `xclip` when a display is available. A successful
 copy briefly changes the icon to a checked `☑` box, then restores it; no notice
 row appears for a successful copy. A failed copy leaves the icon unchanged and
 reports `copy failed`. The transcript is a virtual window, not a full render of

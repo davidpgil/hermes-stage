@@ -389,7 +389,7 @@ All notable changes to Hermes Stage are documented here. The format follows
 - Persisted paste bodies that exceed the cap now end with an explicit
   `… [paste body truncated]` marker instead of being silently cut.
 - Room paste metadata is reconstructed from the display chip and compared with
-  the sent body. A mismatched chip is replaced by the actual body and its paste
+  the sent body. A mismatched chip is replaced by the actual body, and that chip's paste
   bodies are dropped.
 - Member-prompt truncation counts grapheme clusters, so a boundary cannot split
   a surrogate pair.
@@ -473,8 +473,8 @@ All notable changes to Hermes Stage are documented here. The format follows
 
 ### Fixed
 
-- A cron-woken profile no longer loses its report because the fixed wake hold
-  expired first. A 10-second pending sweep reads each profile's cron store and
+- A cron-woken profile no longer loses its report to the fixed wake hold
+  expiring first. A 10-second pending sweep reads each profile's cron store and
   extends the hold while a job is inside the lead window or still outstanding,
   with a bounded 20-minute late window. A two-minute grace after the job clears
   lets the report land. Unread replies also keep the profile awake until the lens
@@ -568,7 +568,7 @@ All notable changes to Hermes Stage are documented here. The format follows
 - `stage/ticket-broker.py`: a warm broker that keeps one
   `hermes gateway tickets --serve` child for the profile home and serves later
   launches a fresh host-scoped ticket over an owner-only Unix socket. The first
-  launch starts the broker in the background; once warm, the ticket step is
+  launch starts the broker in the background; once the broker is warm, the ticket step takes
   milliseconds instead of another full Hermes CLI plugin-loader pass. The broker
   exits after an hour of idle time and never logs or stores tickets.
 - `layoutComposer()` and a wrapped composer renderer. A large draft is wrapped
@@ -654,7 +654,7 @@ All notable changes to Hermes Stage are documented here. The format follows
 
 ### Fixed
 
-- `/stop` now cancels the discussion and prevents later responders from starting
+- `/stop` now cancels the discussion and prevents later responders from starting,
   instead of only interrupting the currently active turn.
 - `/continue` resumes a bounded discussion from its paused round and responder
   with one fresh message budget.
@@ -1121,7 +1121,7 @@ All notable changes to Hermes Stage are documented here. The format follows
   the public `agent.secret_scope` API, reads `key_env` with `get_secret`, and probes
   `/props` only for local/LAN endpoints, sending the key as a bearer token for that
   request only. The key is never printed, cached, or returned to Stage. Remote
-  endpoints are skipped and fall back to one slot, and every redirect is refused.
+  endpoints are skipped. The probe falls back to one slot, and every redirect is refused.
   This supersedes the 0.68.6 broker's `.env` read.
 
 ### Added
@@ -1514,7 +1514,7 @@ All notable changes to Hermes Stage are documented here. The format follows
 ### Changed
 
 - Plugin manifest description is neutral and describes lazy profile loading, cron wakes,
-  and mirrored public speech/notifications instead of removed `@everyone` routing.
+  and mirrored public speech/notifications instead of the removed `@everyone` routing.
 - Manifest Node check now requires Node 22.5+, matching `node:sqlite` and the package
   engine declaration.
 
@@ -1540,7 +1540,7 @@ All notable changes to Hermes Stage are documented here. The format follows
 ### Verified
 
 - Real scratch Stage: asking the default profile to wake a named profile produced the
-  mention, the named profile connected, and began a turn with tool calls. The old
+  mention; the named profile connected and began a turn with tool calls. The old
   bot-chat credential error did not recur on the new Stage session.
 
 ## [0.66.1] - 2026-11-13
@@ -1603,7 +1603,7 @@ All notable changes to Hermes Stage are documented here. The format follows
 ### Verified
 
 - Automation mock: a delivered automation note produced a blue `●` on the tab.
-- Navigation mock: view Bot 01, leave to STAGE, then Tab returned to the Bot 01 lens with
+- Navigation mock: viewed Bot 01, left to STAGE, then Tab returned to the Bot 01 lens with
   `focus Bot 01`.
 - 66 local tests pass.
 
@@ -1690,7 +1690,7 @@ All notable changes to Hermes Stage are documented here. The format follows
 ### Verified
 
 - 15-profile mock: one connection at startup; a second profile woke only after
-  `@focus`; another due cron job woke a profile without focus.
+  `@focus`; a due cron job woke a profile without focus.
 - 62 local tests pass.
 
 ## [0.61.0] - 2026-11-13
@@ -1710,7 +1710,7 @@ All notable changes to Hermes Stage are documented here. The format follows
 ### Changed
 
 - Approval dialog command text is capped to the rows available on screen; overflow is
-  marked with `… N more lines` instead of silently disappearing. Its choices remain
+  marked with `… N more lines` instead of silently disappearing. The dialog's choices remain
   visible.
 - The profile picker is height-budgeted (up to 12 rows) with a scrollbar, so it stays
   on screen and its options remain reachable. The picker and command menu close when

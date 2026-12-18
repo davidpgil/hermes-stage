@@ -11,7 +11,7 @@ The fast launcher, `scripts/hermes-stage`, resolves the profile home, install
 root, Stage environment, and Node path, then runs the Ink host directly. It skips
 the Hermes CLI plugin loader but does not disable profile plugins. The gateway
 still loads them for member turns and serves `commands.catalog` and `slash.exec`.
-It forwards `NODE_ENV` to the Ink host, so `NODE_ENV=production` selects the
+The launcher forwards `NODE_ENV` to the Ink host, so `NODE_ENV=production` selects the
 production React build.
 
 `entry.mjs` is the bootstrap and test re-export surface. `stage-config.mjs` holds
@@ -72,8 +72,7 @@ Rail buttons render a filtered view of the same room log: user messages addresse
 to that profile and that profile's own replies. A bare `STAGE` message resolves to
 the member it reached, and its user bubble is visible only in that member's lens.
 User bubbles without recorded targets (older persisted bare `STAGE` messages)
-are attributed to the member who spoke most recently before them; before anyone
-has spoken they appear in every lens. Passes, machine rows, and mirrored feed
+are attributed to the member who spoke most recently before them; before anyone has spoken, they appear in every lens. Passes, machine rows, and mirrored feed
 bubbles do not count as speech for that attribution.
 The lens excludes bot replies from other profiles.
 
@@ -90,7 +89,7 @@ The status glyph sits at the far left of each button, before the colored avatar.
 
 ## Discussion policy
 
-The plugin schedules responders: each named mention, or the member who spoke
+The plugin schedules responders: the member named in each mention, or the member who spoke
 last for a bare `STAGE` message (the seated roster only before anyone has
 spoken). It runs up to three rounds and uses `max(10, members × 3)` messages per
 discussion.
@@ -112,8 +111,8 @@ next prompt re-seeds from it.
 
 The dialogue recap and member cursors are persisted with the room state. Hidden
 gateway member sessions are new on relaunch, so persisted cursors do not suppress
-the recap: the first prompt is seeded from the restored dialogue, then the cursor
-advances again. A 0.99.11 state without the recap fields migrates its dialogue from
+the recap: the first prompt is seeded from the restored dialogue, then the member
+cursor advances. A 0.99.11 state without the recap fields migrates its dialogue from
 the visible bubbles on first load. Gateway session continuity is not provided in
 1.0.
 
@@ -131,7 +130,7 @@ placement.
 
 A `message.member` event carries `peer_targets` and `peer_names` when a reply
 cites other members. The reply still pulls those peers into the next round, but
-its own profile lens shows a dim `💭 messaged <peers>` summary instead of the
+the sender's profile lens shows a dim `💭 messaged <peers>` summary instead of the
 relay body. `STAGE` keeps the full reply. The name resolver trims trailing `:`
 or `.` so a mid-sentence mention routes. The summary is a render-time projection;
 the room log stores the reply body.
@@ -195,7 +194,7 @@ Stage uses Ink with a fixed transcript viewport and incremental repainting. The
 left rail buttons are lens views over the shared room state, not separate
 sessions. The rail has a cursor separate from the active lens: arrow keys move
 the cursor highlight, Enter activates it on an empty composer, Tab/Shift+Tab
-activates directly, and a click uses absolute `measureElement` hit-testing.
+activates the highlighted lens directly, and a click uses absolute `measureElement` hit-testing.
 Moving the cursor does not clear unread counts or reload the transcript.
 
 Bubbles are directional. The user's own bubbles and a peer-initiating bot bubble
@@ -215,10 +214,10 @@ arbitrary app-level text selection does not.
 Completed bubbles are memoized. Event notifications replace only the changed
 status and bubbles. The room history keeps the full log up to the 64 MB persisted
 state byte budget; `MAX_STATE_MESSAGES` is zero, so there is no bubble-count cap.
-State writes are debounced to 1 s, so streaming frames do not serialize the full
-transcript on every delta.
+State writes wait until no turn is still streaming, then debounce for 1 s, so a
+mid-turn update does not serialize the full transcript.
 
-Gateway event bursts are batched into one poll per roughly 60 ms. The 15 s poll
+Gateway frames are polled about once per frame. The 15 s poll
 is the backstop. A presence wake is a no-op when the member is already awake.
 
 The dead `useRoom` implementation was removed. The hosted room is the only active
@@ -262,11 +261,11 @@ card, or the end of the turn still lays out the transcript.
 A saved dial target survives a gateway restart. The instance id is updated
 instead of forcing `gateway attach`. If that dial does not open, the cache is
 dropped and attach runs once. Hidden member sessions are opened in the
-background after the room is online, and a first message joins that create
+background after the room is online, and a first message joins that session create
 instead of starting another.
 The profile feed queries SQLite on a worker that keeps each database open, so
-the 15-second poll does not block the UI thread. The room file is written
-only after every visible turn has finished.
+the 15-second poll does not block the UI thread. The room file is written about one second after every visible turn has finished,
+not while a turn is still streaming.
 
 Member turns run sequentially and are read with `session.resume`. The roster size
 is not capped by the gateway.
