@@ -5,7 +5,7 @@
 import React from 'react';
 import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize } from 'ink';
 import { resolveStatusSource } from './status.mjs';
-import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand } from './commands.mjs';
+import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand } from './commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
@@ -848,6 +848,34 @@ function Stage() {
       } catch (err) {
         room.setNotice(`/image failed: ${err.message}`);
       }
+      return;
+    }
+    const copyCommand = parseCopyCommand(commandText);
+    if (copyCommand) {
+      if (!skillsProfile) {
+        room.setNotice('Commands load from a profile tab.');
+        return;
+      }
+      if (copyCommand.arg && !/^[1-9]\d*$/.test(copyCommand.arg)) {
+        room.setNotice('usage: /copy [N]');
+        return;
+      }
+      const replies = lensBubbles(room.bubbles, skillsProfile)
+        .map((b) => displayBubble(b, skillsProfile))
+        .filter((b) => b.role === 'bot' && !b.machine && String(b.text || '').trim());
+      if (!replies.length) {
+        room.setNotice('no response to copy');
+        return;
+      }
+      const index = copyCommand.arg ? Number(copyCommand.arg) : 1;
+      if (index > replies.length) {
+        room.setNotice(`no response ${index} (${replies.length} available)`);
+        return;
+      }
+      const text = String(replies[replies.length - index].text || '');
+      const ok = copyToClipboard(text);
+      room.setNotice(ok ? `copied response ${index} (${text.length} chars)` : 'copy failed');
+      if (ok) resetComposerAfterSend();
       return;
     }
     if (commandText.startsWith('/') && commandText !== '/continue') {

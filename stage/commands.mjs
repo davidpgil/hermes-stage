@@ -23,7 +23,7 @@ export const STAGE_SLASH_COMMANDS = [
 ];
 
 /** Registry commands the Stage client runs itself; the gateway's slash.exec refuses them. */
-export const STAGE_CLIENT_COMMANDS = new Set(['/paste', '/image']);
+export const STAGE_CLIENT_COMMANDS = new Set(['/paste', '/image', '/copy']);
 
 /** Parse `/paste`, or null when this is not that command. */
 export function parsePasteCommand(text) {
@@ -37,6 +37,14 @@ export function parseImageCommand(text) {
   const match = trimmed.match(/^\/image(?:\s+([\s\S]*))?$/i);
   if (!match) return null;
   return { path: (match[1] || '').trim() };
+}
+
+/** Parse `/copy [N]`; Stage validates the index at submit. */
+export function parseCopyCommand(text) {
+  const trimmed = String(text || '').trim();
+  const match = trimmed.match(/^\/copy(?:\s+(\S+))?$/i);
+  if (!match) return null;
+  return { arg: (match[1] || '').trim() };
 }
 
 /** Parse `/statusbar [on|off|top|bottom]`, or null when this is not that command. */

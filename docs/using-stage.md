@@ -145,7 +145,8 @@ reply or round budget.
 - **`/paste`** attaches the host clipboard image to the focused profile's next
   turn. **`/image <path>`** attaches a local image file the same way. A queued
   image shows a badge above the composer and is sent with that profile's next
-  message. Both run from a profile lens.
+  message. Both run from a profile lens. **`/copy [N]`** copies the profile's
+  most recent reply (or the Nth most recent) to the clipboard.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the focused data row.
   **`/quit`** exits.
 - **`/stop`** asks the gateway to stop the room's live work. In a profile lens it

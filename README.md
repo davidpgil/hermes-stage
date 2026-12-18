@@ -163,7 +163,8 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **`/paste`** attaches the host clipboard image to the focused profile's next
   turn. **`/image <path>`** attaches a local image file the same way. A queued
   image shows a badge above the composer and is sent with that profile's next
-  message. Both run from a profile lens.
+  message. Both run from a profile lens. **`/copy [N]`** copies the profile's
+  most recent reply (or the Nth most recent) to the clipboard.
 - **`/queue <prompt>`** submits the prompt as the next turn, behind a live turn.
   Queue list, edit, remove, move, and clear stay in the profile chat.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the data row.

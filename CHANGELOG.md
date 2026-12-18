@@ -15,6 +15,9 @@ All notable changes to Hermes Stage are documented here. The format follows
   turn. A badge above the composer shows the queued image until it is sent.
   Both rows appear in the slash menu even though the gateway's `slash.exec`
   refuses CLI-only commands.
+- Client-run `/copy [N]` copies the focused profile's most recent reply (or the
+  Nth most recent) to the clipboard through the existing clipboard path. It
+  appears in the same client-run menu row class.
 
 ## [1.3.4] - 2026-12-17
 
