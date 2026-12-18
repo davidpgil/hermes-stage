@@ -19,6 +19,16 @@ All notable changes to Hermes Stage are documented here. The format follows
   Nth most recent) to the clipboard through the existing clipboard path. It
   appears in the same client-run menu row class.
 
+## [1.3.7] - 2026-12-18
+
+### Fixed
+
+- A stream token that stays on the same bubble row is painted in place. It no
+  longer rebuilds the transcript frame, and unchanged streaming status no
+  longer forces a render. Gateway frame bursts are polled about once per
+  frame instead of every 60 ms. A new wrapped row, a tool card, or the end of
+  the turn still takes the full layout path.
+
 ## [1.3.6] - 2026-12-18
 
 ### Fixed

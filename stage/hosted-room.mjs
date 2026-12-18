@@ -4,6 +4,8 @@
  * Extracted verbatim from entry.mjs at v0.93.0.
  */
 import React from 'react';
+import { useStdout } from 'ink';
+import { tryPaintStableStream } from './stream-paint.mjs';
 import { normalizeEndpoint, makeGate, roomMode } from './capacity.mjs';
 import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
 import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PENDING_GRACE_MS, pendingCronProfiles } from './cron-watch.mjs';
@@ -81,12 +83,17 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   if (initialSnapshotRef.current === null) initialSnapshotRef.current = loadRoomSnapshot();
   const [bubbles, setBubbles] = React.useState(() => initialSnapshotRef.current.bubbles);
   const bubblesRef = React.useRef(bubbles);
-  const setLog = React.useCallback((updater) => {
-    const next = typeof updater === 'function' ? updater(bubblesRef.current) : updater;
+  const { stdout } = useStdout();
+  const stdoutRef = React.useRef(stdout);
+  stdoutRef.current = stdout;
+  const setLog = React.useCallback((updater, paint = false) => {
+    const prev = bubblesRef.current;
+    const next = typeof updater === 'function' ? updater(prev) : updater;
     const trimmed = MAX_STATE_MESSAGES > 0 && next.length > MAX_STATE_MESSAGES
       ? next.slice(-MAX_STATE_MESSAGES)
       : next;
     bubblesRef.current = trimmed;
+    if (paint && tryPaintStableStream(stdoutRef.current, prev, trimmed)) return;
     setBubbles(trimmed);
   }, []);
 
@@ -466,6 +473,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
       }
     }
     if (ops.length) {
+      const paint = ops.every((op) => op.kind === 'stream'
+        && (op.type === 'message.delta' || op.type === 'message.interim'));
       setLog((prev) => ops.reduce((log, op) => {
         if (op.kind === 'append') {
           if (log.some((b) => b.id === op.bubble.id)) return log;
@@ -474,13 +483,19 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         if (op.kind === 'stream') return applyTurnStream(log, op);
         if (op.kind === 'finalize') return finalizeTurnBubble(log, op);
         return log;
-      }, prev));
+      }, prev), paint);
     }
     if (Object.keys(statusPatch).length) {
-      setStatuses((prev) => ({ ...prev, ...statusPatch }));
+      setStatuses((prev) => {
+        const same = Object.keys(statusPatch).every((key) => prev[key] === statusPatch[key]);
+        return same ? prev : { ...prev, ...statusPatch };
+      });
     }
     if (Object.keys(thinkPatch).length) {
-      setThinking((prev) => ({ ...prev, ...thinkPatch }));
+      setThinking((prev) => {
+        const same = Object.keys(thinkPatch).every((key) => prev[key] === thinkPatch[key]);
+        return same ? prev : { ...prev, ...thinkPatch };
+      });
     }
     if (toolOps.length) {
       setTools((prev) => {
@@ -1147,7 +1162,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           }
         };
         await poll();
-        // Event-driven: batch bursts of gateway frames into one poll per ~60 ms.
+        // Event-driven: batch bursts of gateway frames into one poll per frame.
         // The slow poll is only a backstop.
         let pollTimer = null;
         unsubscribe = client.subscribe(() => {
@@ -1155,7 +1170,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           pollTimer = setTimeout(() => {
             pollTimer = null;
             void poll();
-          }, 60);
+          }, 16);
         });
         timerRef.current = setInterval(poll, 15000);
       } catch (e) {
@@ -1196,7 +1211,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   }, [online, focusName]);
 
   return {
-    bubbles, statuses, notice, setNotice, tick, online, submit, approvals, respond,
+    bubbles: bubblesRef.current, statuses, notice, setNotice, tick, online, submit, approvals, respond,
     loadSkillCatalog, submitSkill, attachClipboardImage, attachImage,
     redirectProfile, interruptProfile, skillsRevision,
     bootPhase, bootAt: bootAtRef.current,

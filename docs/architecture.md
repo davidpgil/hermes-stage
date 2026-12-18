@@ -256,6 +256,9 @@ glyph repaints the composer and not the transcript. A glyph that keeps the same
 height is written onto the composer rows directly, so Ink does not rebuild the
 transcript frame. Stage hears about the draft
 only when the wrapped row count or the open slash menu's height changes.
+A stream token that stays on the same bubble row is painted there directly.
+Gateway frames are polled about once per frame. A new wrapped row, a tool
+card, or the end of the turn still lays out the transcript.
 
 Member turns run sequentially and are read with `session.resume`. The roster size
 is not capped by the gateway.

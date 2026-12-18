@@ -48,6 +48,7 @@ stage/wheel.mjs            Wheel acceleration and precision-wheel state
 stage/bubble.mjs           Dialogue bubble, mentions, tool cards, and inline diffs
 stage/approval-card.mjs    Approval card, key handling, and screen-budget layout
 stage/scroll-columns.mjs   Scrollbar, blank spacer, and timeline rail
+stage/stream-paint.mjs     In-place paint for a streaming bubble whose height is unchanged
 stage/clipboard.mjs        OSC 52 and xclip clipboard helpers
 stage/persistence.mjs      Transcript persistence and interrupted-turn marking
 stage/status-refresh.mjs   Idle status-refresh policy

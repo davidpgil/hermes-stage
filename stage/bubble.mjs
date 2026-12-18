@@ -11,6 +11,7 @@ import { trimTrailingSpaces, stripAnsi, compactPreview } from './text-utils.mjs'
 import { toolTrailLabel } from './tool-labels.mjs';
 import { useClickArea } from './click-area.mjs';
 import { upsertToolPartInArray } from './turn-parts.mjs';
+import { clearStreamLine, noteStreamBox } from './stream-paint.mjs';
 
 const h = React.createElement;
 const TOOL_CALL_COLOR = '#8A8F98';
@@ -175,6 +176,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
   const user = b.speaker === 'You';
   const machine = b.machine === true;
   const copyRef = React.useRef(null);
+  const streamRef = React.useRef(null);
   const copyKey = `copy:${b.id}`;
   const clipboardText = copyText == null ? String(b.text || '') : String(copyText);
   const [copied, setCopied] = React.useState(false);
@@ -190,6 +192,14 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
   React.useEffect(() => () => {
     if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
   }, []);
+  React.useLayoutEffect(() => {
+    if (b.done) {
+      clearStreamLine(b.id);
+      return undefined;
+    }
+    noteStreamBox(b.id, streamRef.current, t && t.text);
+    return () => clearStreamLine(b.id);
+  });
 
   useClickArea(copyRef, {
     key: copyKey,
@@ -299,12 +309,16 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
               dimColor: true,
             }, dots);
           }
-          return h(Text, {
+          return h(Box, {
             key: `part-${i}`,
-            color: machine ? 'gray' : (user ? t.label : t.text),
-            wrap: 'wrap',
-            dimColor: machine || !String(part.text || '').trim(),
-          }, machine ? text : renderMentions(text, `part-${i}`));
+            ref: !b.done && i === lastTextIndex ? streamRef : undefined,
+            flexDirection: 'column',
+          },
+            h(Text, {
+              color: machine ? 'gray' : (user ? t.label : t.text),
+              wrap: 'wrap',
+              dimColor: machine || !String(part.text || '').trim(),
+            }, machine ? text : renderMentions(text, `part-${i}`)));
         })),
       h(Text, { color: edgeColor, dimColor: machine }, bottomRule)));
 }
