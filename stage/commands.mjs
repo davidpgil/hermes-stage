@@ -22,6 +22,23 @@ export const STAGE_SLASH_COMMANDS = [
   { text: '/stop', meta: 'Interrupt the focused profile', kind: 'local' },
 ];
 
+/** Registry commands the Stage client runs itself; the gateway's slash.exec refuses them. */
+export const STAGE_CLIENT_COMMANDS = new Set(['/paste', '/image']);
+
+/** Parse `/paste`, or null when this is not that command. */
+export function parsePasteCommand(text) {
+  const trimmed = String(text || '').trim();
+  return /^\/paste$/i.test(trimmed) ? { command: '/paste' } : null;
+}
+
+/** Parse `/image <path>`; the gateway's image.attach handles quoted and dropped paths. */
+export function parseImageCommand(text) {
+  const trimmed = String(text || '').trim();
+  const match = trimmed.match(/^\/image(?:\s+([\s\S]*))?$/i);
+  if (!match) return null;
+  return { path: (match[1] || '').trim() };
+}
+
 /** Parse `/statusbar [on|off|top|bottom]`, or null when this is not that command. */
 export function parseStatusbarCommand(text) {
   const trimmed = String(text || '').trim();
@@ -70,7 +87,7 @@ export function slashCatalogItems(catalog) {
     seen.add(normalized);
     const skill = skills[normalized] || skills[text];
     const commandMeta = meta[normalized] || meta[text];
-    if (!skill && commandMeta && commandMeta.slash_exec === false) continue;
+    if (!skill && commandMeta && commandMeta.slash_exec === false && !STAGE_CLIENT_COMMANDS.has(normalized)) continue;
     out.push({
       text: normalized,
       meta: pair[1] || (skill ? 'Skill' : 'Command'),

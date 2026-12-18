@@ -157,8 +157,13 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   copy briefly turns the `⧉` icon into a checked `☑` box, then restores it; no
   success notice row is shown.
 - **`/`** opens the active profile's command menu. It lists gateway commands,
-  plugin rows such as `/queue` and `/statusbar`, and that profile's skills. A
-  skill row loads through the gateway as a single-member turn.
+  plugin rows such as `/queue` and `/statusbar`, the client-run rows (`/paste`,
+  `/image`), and that profile's skills. A skill row loads through the gateway
+  as a single-member turn.
+- **`/paste`** attaches the host clipboard image to the focused profile's next
+  turn. **`/image <path>`** attaches a local image file the same way. A queued
+  image shows a badge above the composer and is sent with that profile's next
+  message. Both run from a profile lens.
 - **`/queue <prompt>`** submits the prompt as the next turn, behind a live turn.
   Queue list, edit, remove, move, and clear stay in the profile chat.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the data row.

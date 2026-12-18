@@ -4,6 +4,18 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Client-run `/paste` and `/image <path>` in the profile-lens command menu.
+  `/paste` queues the host clipboard image through the gateway's
+  `clipboard.paste` RPC; `/image <path>` queues a local file through
+  `image.attach`. The gateway attaches the queued image to that profile's next
+  turn. A badge above the composer shows the queued image until it is sent.
+  Both rows appear in the slash menu even though the gateway's `slash.exec`
+  refuses CLI-only commands.
+
 ## [1.3.4] - 2026-12-17
 
 ### Fixed

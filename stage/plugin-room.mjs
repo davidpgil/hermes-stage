@@ -576,6 +576,24 @@ export class PluginRoom {
     return this.rpc('commands.catalog', { profile });
   }
 
+  async sessionIdForProfile(profile) {
+    const member = this.members.find((m) => m.profile === profile);
+    if (!member) throw new Error(`unknown profile: ${profile}`);
+    return await this.ensureSession(member);
+  }
+
+  /** Queue the host clipboard image on the profile session for its next turn. */
+  async attachClipboardImage(profile) {
+    const sessionId = await this.sessionIdForProfile(profile);
+    return await this.rpc('clipboard.paste', { session_id: sessionId, profile });
+  }
+
+  /** Queue a gateway-visible image path on the profile session for its next turn. */
+  async attachImage(profile, path) {
+    const sessionId = await this.sessionIdForProfile(profile);
+    return await this.rpc('image.attach', { session_id: sessionId, profile, path });
+  }
+
   activeRowFor(profile) {
     for (const row of this.active.values()) {
       if (row && row.member && row.member.profile === profile && row.sessionId) return row;

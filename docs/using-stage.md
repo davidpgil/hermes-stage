@@ -136,11 +136,16 @@ reply or round budget.
   live turn. Queue `list`, `edit`, `rm`, `move`, and `clear` are not available
   in Stage; use the profile chat.
 - **`/`** opens the active profile's command menu: executable gateway commands,
-  plugin rows (`/queue`, `/statusbar`, `/quit`, `/stop`), and that profile's
-  skills. Selecting a skill row inserts its command; add an instruction and press
-  Enter. Stage resolves the skill through the gateway and submits the expanded
-  payload as that profile's turn. A registry command renders its output as a
-  command-tagged machine row. The `STAGE` tab does not load the profile menu.
+  plugin rows (`/queue`, `/statusbar`, `/quit`, `/stop`), client-run rows
+  (`/paste`, `/image`), and that profile's skills. Selecting a skill row
+  inserts its command; add an instruction and press Enter. Stage resolves the
+  skill through the gateway and submits the expanded payload as that profile's
+  turn. A registry command renders its output as a command-tagged machine row.
+  The `STAGE` tab does not load the profile menu.
+- **`/paste`** attaches the host clipboard image to the focused profile's next
+  turn. **`/image <path>`** attaches a local image file the same way. A queued
+  image shows a badge above the composer and is sent with that profile's next
+  message. Both run from a profile lens.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the focused data row.
   **`/quit`** exits.
 - **`/stop`** asks the gateway to stop the room's live work. In a profile lens it

@@ -5,7 +5,7 @@
 import React from 'react';
 import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize } from 'ink';
 import { resolveStatusSource } from './status.mjs';
-import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand } from './commands.mjs';
+import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand } from './commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
@@ -157,6 +157,9 @@ function Stage() {
   const activeProfileRow = room.roster.find((r) => r.name === activeProfileName)
     || room.roster.find((r) => r.profile === activeProfileName);
   const skillsProfile = view === 'stage' ? '' : (activeProfileRow ? activeProfileRow.profile : '');
+  // Image queued on a profile session by /paste or /image; the gateway attaches
+  // it to that profile's next turn and clears its queue.
+  const [queuedImage, setQueuedImage] = React.useState(null);
   React.useEffect(() => {
     if (view === 'stage' || !activeProfileRow || !activeProfileRow.profile) return;
     const timer = setTimeout(() => {
@@ -586,7 +589,8 @@ function Stage() {
   // Fixed chrome: version row, scroll-hint row, optional data row, the composer
   // (its two rules plus every visible wrapped row), bottom rule, and an optional
   // notice row. Menu rows are budgeted separately.
-  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + composerRows + 1 + (room.notice ? 1 : 0);
+  const queuedImageVisible = !!(queuedImage && skillsProfile && queuedImage.profile === skillsProfile);
+  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + composerRows + 1 + (room.notice ? 1 : 0) + (queuedImageVisible ? 1 : 0);
   const menuBudget = Math.max(0, rows - 1 - fixedChromeRows - 3);
   const approval = viewApproval;
   const maxApprovalRows = approval
@@ -706,6 +710,14 @@ function Stage() {
     }
   }, [room.approvals.length]);
 
+  const queueImage = React.useCallback((profile, reply) => {
+    const path = String((reply && reply.path) || '');
+    const name = path.split(/[\\/]/).pop() || 'clipboard image';
+    const count = Number(reply && reply.count) || 1;
+    setQueuedImage({ profile, count, name });
+    room.setNotice(`image queued for ${profile}: ${name}${count > 1 ? ` (+${count - 1} more)` : ''}`);
+  }, [room]);
+
   const submit = React.useCallback(async () => {
     let displayRaw = composerRef.current;
     if (!displayRaw.trim()) return;
@@ -796,6 +808,48 @@ function Stage() {
       }
       return;
     }
+    const pasteCommand = parsePasteCommand(commandText);
+    if (pasteCommand) {
+      if (!skillsProfile) {
+        room.setNotice('Commands load from a profile tab.');
+        return;
+      }
+      try {
+        const reply = await room.attachClipboardImage(skillsProfile);
+        if (reply && reply.attached) {
+          queueImage(skillsProfile, reply);
+          resetComposerAfterSend();
+        } else {
+          room.setNotice((reply && reply.message) || 'no image found in clipboard');
+        }
+      } catch (err) {
+        room.setNotice(`/paste failed: ${err.message}`);
+      }
+      return;
+    }
+    const imageCommand = parseImageCommand(stripPasteChips(displayText));
+    if (imageCommand) {
+      if (!skillsProfile) {
+        room.setNotice('Commands load from a profile tab.');
+        return;
+      }
+      if (!imageCommand.path) {
+        room.setNotice('usage: /image <path>');
+        return;
+      }
+      try {
+        const reply = await room.attachImage(skillsProfile, imageCommand.path);
+        if (reply && reply.attached) {
+          queueImage(skillsProfile, reply);
+          resetComposerAfterSend();
+        } else {
+          room.setNotice((reply && reply.message) || 'image not attached');
+        }
+      } catch (err) {
+        room.setNotice(`/image failed: ${err.message}`);
+      }
+      return;
+    }
     if (commandText.startsWith('/') && commandText !== '/continue') {
       if (!skillsProfile) {
         room.setNotice('Commands load from a profile tab.');
@@ -864,6 +918,7 @@ function Stage() {
         { pastes: tokens, routeText },
       );
       if (redirected === 'redirected') {
+        if (queuedImage && queuedImage.profile === skillsProfile) setQueuedImage(null);
         resetComposerAfterSend();
         return;
       }
@@ -874,8 +929,19 @@ function Stage() {
       view === 'stage' ? null : view,
       { displayText, pastes: tokens, routeText },
     );
-    if (ok) resetComposerAfterSend();
-  }, [room, openPicker, view, skillsProfile, activeProfileRow, resetComposerAfterSend, statusBarMode]);
+    if (ok) {
+      if (queuedImage) {
+        const hit = view === 'stage'
+          ? (!mentioned.length || mentioned.some((name) => {
+            const row = room.roster.find((r) => r.name === name || r.profile === name);
+            return row && row.profile === queuedImage.profile;
+          }))
+          : queuedImage.profile === skillsProfile;
+        if (hit) setQueuedImage(null);
+      }
+      resetComposerAfterSend();
+    }
+  }, [room, openPicker, view, skillsProfile, activeProfileRow, resetComposerAfterSend, statusBarMode, queuedImage, queueImage]);
 
   const commitPicker = React.useCallback((option) => {
     if (!option) return;
@@ -1655,6 +1721,7 @@ function Stage() {
         ...scrollbarLines(pickerOffset, pickerRows.length, pickerItems.length).map((ch, i) =>
           h(Text, { key: i, color: ch === '┃' ? t.primary : t.muted }, ch))) : null) : null,
     room.notice ? h(Box, {}, h(Text, { color: t.muted, dimColor: true }, room.notice)) : null,
+    queuedImageVisible ? h(Box, {}, h(Text, { color: t.accent, wrap: 'truncate-end' }, `\u{1F4CE} ${queuedImage.name} queued (${queuedImage.count}) - sends with next message`)) : null,
     h(ComposerView, {
       composer,
       composerCursor,
