@@ -19,6 +19,14 @@ All notable changes to Hermes Stage are documented here. The format follows
   Nth most recent) to the clipboard through the existing clipboard path. It
   appears in the same client-run menu row class.
 
+## [1.3.6] - 2026-12-18
+
+### Fixed
+
+- A composer glyph that does not change the draft's height is painted in place.
+  It no longer asks Ink to rebuild the transcript frame. A height change, a
+  slash menu, or any other room update still takes the full layout path.
+
 ## [1.3.5] - 2026-12-18
 
 ### Fixed

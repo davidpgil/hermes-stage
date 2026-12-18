@@ -143,6 +143,7 @@ export function layoutComposer(value, cursor, width, promptSymbol = '❯', maxLi
 
 export function ComposerView({
   composer, composerCursor, view, lastLine, composerHint, t, bodyWidth, composerRule, layout = null,
+  boxRef = null,
 }) {
   const rows = [];
   if (layout && layout.lines.length) {
@@ -178,7 +179,7 @@ export function ComposerView({
         dimColor: view !== 'stage' && !!lastLine,
       }, view === 'stage' ? composerHint : (lastLine || composerHint))));
   }
-  return h(Box, { flexDirection: 'column', flexShrink: 0, width: bodyWidth },
+  return h(Box, { ref: boxRef, flexDirection: 'column', flexShrink: 0, width: bodyWidth },
     h(Text, { color: t.border, dimColor: true }, composerRule),
     ...rows,
     h(Text, { color: t.border, dimColor: true }, composerRule));

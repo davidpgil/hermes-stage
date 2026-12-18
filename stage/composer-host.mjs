@@ -6,7 +6,8 @@
  * the slash-menu row count changes, because those change the transcript viewport.
  */
 import React from 'react';
-import { Box, Text } from 'ink';
+import { Box, Text, useStdout } from 'ink';
+import stringWidth from 'string-width';
 import { AT_COMMANDS, AT_BACK } from './commands.mjs';
 import { ComposerView, layoutComposer, sanitizeComposerInput, wordLeft, wordRight } from './composer.mjs';
 import { scrollbarLines } from './transcript-model.mjs';
@@ -17,6 +18,78 @@ import {
 } from './paste.mjs';
 
 const h = React.createElement;
+
+function measureBox(node) {
+  const yogaNode = node && node.yogaNode;
+  if (!yogaNode) return null;
+  let x = yogaNode.getComputedLeft();
+  let y = yogaNode.getComputedTop();
+  let current = node.parentNode;
+  while (current) {
+    if (current.yogaNode) {
+      x += current.yogaNode.getComputedLeft();
+      y += current.yogaNode.getComputedTop();
+    }
+    current = current.parentNode;
+  }
+  return {
+    x,
+    y,
+    width: yogaNode.getComputedWidth(),
+    height: yogaNode.getComputedHeight(),
+  };
+}
+
+function ansiFg(color, text) {
+  if (!text) return '';
+  if (typeof color === 'string' && color.startsWith('#') && color.length >= 7) {
+    const r = Number.parseInt(color.slice(1, 3), 16);
+    const g = Number.parseInt(color.slice(3, 5), 16);
+    const b = Number.parseInt(color.slice(5, 7), 16);
+    return `\x1b[38;2;${r};${g};${b}m${text}\x1b[39m`;
+  }
+  if (color === 'gray') return `\x1b[90m${text}\x1b[39m`;
+  return text;
+}
+
+function padAnsi(ansi, visible, width) {
+  const gap = width - stringWidth(visible);
+  if (gap <= 0) return ansi;
+  return `${ansi}${' '.repeat(gap)}`;
+}
+
+function composerRowAnsi(line, active, cursorIndex, t, width) {
+  const prefix = line.prefix || '';
+  const chars = line.chars;
+  const idx = Math.max(0, Math.min(cursorIndex, chars.length));
+  const before = active ? chars.slice(0, idx).join('') : '';
+  const glyph = active ? (chars[idx] || ' ') : '';
+  const after = active ? chars.slice(idx + 1).join('') : '';
+  const rest = active ? '' : (chars.join('') || (prefix ? '' : ' '));
+  const visible = active ? `${prefix}${before}${glyph}${after}` : `${prefix}${rest}`;
+  const ansi = active
+    ? ansiFg(t.label, prefix) + ansiFg(t.text, before) + `\x1b[7m${ansiFg(t.primary, glyph)}\x1b[27m` + ansiFg(t.text, after)
+    : ansiFg(t.label, prefix) + ansiFg(t.text, rest);
+  return padAnsi(ansi, visible, width);
+}
+
+function hintAnsi(promptSymbol, hint, t, width) {
+  const prefix = `${promptSymbol} `;
+  const visible = `${prefix}${hint}`;
+  const ansi = ansiFg(t.label, prefix) + `\x1b[90m\x1b[3m${hint}\x1b[23m\x1b[39m`;
+  return padAnsi(ansi, visible, width);
+}
+
+function paintComposerAt(stdout, metrics, rows) {
+  let seq = '\x1b7';
+  const col = Math.max(1, metrics.x + 1);
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = Math.max(1, metrics.y + 2 + i);
+    seq += `\x1b[${row};${col}H${rows[i]}`;
+  }
+  seq += '\x1b8';
+  stdout.write(seq);
+}
 
 export function createComposerStore(depsRef) {
   let text = '';
@@ -357,7 +430,17 @@ export function ComposerHost({
   onSlashRows,
 }) {
   const [, setRev] = React.useState(0);
-  React.useEffect(() => store.subscribe(() => setRev((n) => n + 1)), [store]);
+  const boxRef = React.useRef(null);
+  const metricsRef = React.useRef(null);
+  const paintRef = React.useRef(() => false);
+  const { stdout } = useStdout();
+  const stdoutRef = React.useRef(stdout);
+  stdoutRef.current = stdout;
+  React.useEffect(() => store.subscribe(() => {
+    let painted = false;
+    try { painted = paintRef.current(); } catch { painted = false; }
+    if (!painted) setRev((n) => n + 1);
+  }), [store]);
 
   const text = store.text;
   const cursor = store.cursor;
@@ -384,12 +467,45 @@ export function ComposerHost({
   React.useLayoutEffect(() => {
     onVisibleLinesRef.current?.(visibleLines);
     onSlashRowsRef.current?.(menuRows);
-  }, [visibleLines, menuRows]);
+    const node = boxRef.current;
+    const measured = node ? measureBox(node) : null;
+    metricsRef.current = measured && measured.height >= 3
+      ? {
+        x: measured.x,
+        y: measured.y,
+        width: Math.round(measured.width),
+        contentRows: Math.max(1, Math.round(measured.height) - 2),
+      }
+      : null;
+  }, [visibleLines, menuRows, text, cursor, bodyWidth]);
 
   const slashNameWidth = Math.max(8, ...slashWindow.map((item) => item.display.length)) + 2;
   const slashMetaMax = Math.max(8, ...slashWindow.map((item) => item.meta.length));
   const slashMenuWidth = Math.min(bodyWidth, Math.max(24, slashNameWidth + slashMetaMax + 2 + 1));
   const composerRule = '─'.repeat(Math.max(20, bodyWidth));
+  paintRef.current = () => {
+    const metrics = metricsRef.current;
+    const out = stdoutRef.current;
+    if (!metrics || !out || !out.isTTY) return false;
+    if (slashOpen || menuRows > 0) return false;
+    const fresh = store.text
+      ? layoutComposer(store.text, store.cursor, bodyWidth, promptSymbol, maxLines)
+      : null;
+    const lines = fresh ? fresh.lines.length : 1;
+    if (lines !== metrics.contentRows) return false;
+    const rows = fresh
+      ? fresh.lines.map((line, i) => composerRowAnsi(
+        line,
+        i === fresh.cursorLine,
+        fresh.cursorIndex,
+        t,
+        metrics.width,
+      ))
+      : [hintAnsi(promptSymbol, view === 'stage' ? composerHint : (lastLine || composerHint), t, metrics.width)];
+    if (rows.length !== metrics.contentRows) return false;
+    paintComposerAt(out, metrics, rows);
+    return true;
+  };
 
   return h(React.Fragment, null,
     menuRows > 0 ? h(Box, {
@@ -437,5 +553,6 @@ export function ComposerHost({
       bodyWidth,
       composerRule,
       layout,
+      boxRef,
     }));
 }

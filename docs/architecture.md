@@ -252,7 +252,9 @@ windows at most eight rows around the cursor. The composer's visible row count i
 part of the fixed-chrome budget, so a growing draft shrinks the transcript
 viewport instead of pushing chrome off-screen. The draft itself is not Stage
 state. `ComposerHost` owns the text, caret, undo stack, and paste tokens, so a
-glyph repaints the composer and not the transcript. Stage hears about the draft
+glyph repaints the composer and not the transcript. A glyph that keeps the same
+height is written onto the composer rows directly, so Ink does not rebuild the
+transcript frame. Stage hears about the draft
 only when the wrapped row count or the open slash menu's height changes.
 
 Member turns run sequentially and are read with `session.resume`. The roster size
