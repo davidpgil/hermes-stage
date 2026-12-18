@@ -19,6 +19,16 @@ All notable changes to Hermes Stage are documented here. The format follows
   Nth most recent) to the clipboard through the existing clipboard path. It
   appears in the same client-run menu row class.
 
+## [1.3.9] - 2026-12-18
+
+### Fixed
+
+- The profile feed reads SQLite on a worker thread and keeps each database
+  open. The UI thread no longer stalls on the 15-second poll. If the worker
+  fails, that poll falls back to the synchronous query.
+- Stage writes the room file only after every visible turn has finished. A
+  mid-turn update no longer rewrites the whole transcript.
+
 ## [1.3.8] - 2026-12-18
 
 ### Fixed

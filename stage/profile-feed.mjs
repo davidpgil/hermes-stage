@@ -17,6 +17,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { Worker } from 'node:worker_threads';
 
 export const DEFAULT_FEED_MS = 15000;
 export const FEED_STATE_VERSION = 2;
@@ -157,25 +158,47 @@ export function saveFeedState(path, state) {
   }
 }
 
+export function openFeedDb(dbPath) {
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  db.exec('PRAGMA busy_timeout = 5000');
+  return db;
+}
+
+export function latestPublicCursorOn(db) {
+  const row = db.prepare(`
+    SELECT m.id, m.timestamp
+    FROM messages AS m
+    JOIN sessions AS s ON s.id = m.session_id
+    WHERE ${PUBLIC_FEED_FILTER}
+    ORDER BY m.timestamp DESC, m.id DESC
+    LIMIT 1
+  `).get();
+  if (!row) return { ts: Date.now() / 1000, id: 0 };
+  return { ts: Number(row.timestamp || 0), id: Number(row.id || 0) - 1 };
+}
+
+export function speechRowsOn(db, cursor = { ts: 0, id: 0 }) {
+  return db.prepare(`
+    SELECT m.id, m.session_id, m.role, m.display_kind, m.content, m.display_metadata, m.timestamp,
+           s.title, s.source
+    FROM messages AS m
+    JOIN sessions AS s ON s.id = m.session_id
+    WHERE (m.timestamp > ? OR (m.timestamp = ? AND m.id > ?))
+      AND ${PUBLIC_FEED_FILTER}
+    ORDER BY m.timestamp ASC, m.id ASC
+    LIMIT 50
+  `).all(cursor.ts, cursor.ts, cursor.id);
+}
+
 /**
  * Start a profile from its most recent feed-eligible public row, not from the
  * newest row of any kind. A newer tool row or Stage Room row must not push the
  * cursor past an unseen notification or speech item.
  */
 function latestPublicCursor(dbPath) {
-  const db = new DatabaseSync(dbPath, { readOnly: true });
+  const db = openFeedDb(dbPath);
   try {
-    db.exec('PRAGMA busy_timeout = 5000');
-    const row = db.prepare(`
-      SELECT m.id, m.timestamp
-      FROM messages AS m
-      JOIN sessions AS s ON s.id = m.session_id
-      WHERE ${PUBLIC_FEED_FILTER}
-      ORDER BY m.timestamp DESC, m.id DESC
-      LIMIT 1
-    `).get();
-    if (!row) return { ts: Date.now() / 1000, id: 0 };
-    return { ts: Number(row.timestamp || 0), id: Number(row.id || 0) - 1 };
+    return latestPublicCursorOn(db);
   } finally {
     db.close();
   }
@@ -187,19 +210,9 @@ function latestPublicCursor(dbPath) {
  * cron notification rows. Tool rows and failed turns are excluded.
  */
 export function speechRows(dbPath, cursor = { ts: 0, id: 0 }) {
-  const db = new DatabaseSync(dbPath, { readOnly: true });
+  const db = openFeedDb(dbPath);
   try {
-    db.exec('PRAGMA busy_timeout = 5000');
-    return db.prepare(`
-      SELECT m.id, m.session_id, m.role, m.display_kind, m.content, m.display_metadata, m.timestamp,
-             s.title, s.source
-      FROM messages AS m
-      JOIN sessions AS s ON s.id = m.session_id
-      WHERE (m.timestamp > ? OR (m.timestamp = ? AND m.id > ?))
-        AND ${PUBLIC_FEED_FILTER}
-      ORDER BY m.timestamp ASC, m.id ASC
-      LIMIT 50
-    `).all(cursor.ts, cursor.ts, cursor.id);
+    return speechRowsOn(db, cursor);
   } finally {
     db.close();
   }
@@ -229,6 +242,55 @@ export function makeFeedBubble({ speaker, icon, text, machine, tag = null, at, i
  * addBubble(bubble) inserts a bubble; markUnread(profileName) is invoked by the
  * caller. The feed itself does not know the current view.
  */
+let feedWorker = null;
+let feedUsers = 0;
+let feedSeq = 0;
+const feedPending = new Map();
+
+function feedWorkerHandle() {
+  if (feedWorker) return feedWorker;
+  feedWorker = new Worker(new URL('./profile-feed-worker.mjs', import.meta.url));
+  feedWorker.on('message', (msg) => {
+    const wait = feedPending.get(msg && msg.id);
+    if (!wait) return;
+    feedPending.delete(msg.id);
+    wait.resolve(msg.results || []);
+  });
+  feedWorker.on('error', (err) => {
+    for (const wait of feedPending.values()) wait.reject(err);
+    feedPending.clear();
+    feedWorker = null;
+  });
+  return feedWorker;
+}
+
+function acquireFeedWorker() {
+  feedUsers += 1;
+  return feedWorkerHandle();
+}
+
+function releaseFeedWorker() {
+  feedUsers = Math.max(0, feedUsers - 1);
+  if (feedUsers > 0 || !feedWorker) return;
+  try { feedWorker.postMessage({ type: 'close' }); } catch { /* already gone */ }
+  void feedWorker.terminate();
+  feedWorker = null;
+}
+
+function queryFeed(jobs) {
+  return new Promise((resolve, reject) => {
+    const id = feedSeq + 1;
+    feedSeq = id;
+    feedPending.set(id, { resolve, reject });
+    try {
+      feedWorkerHandle().postMessage({ id, jobs });
+    } catch (err) {
+      feedPending.delete(id);
+      reject(err);
+    }
+  });
+}
+
 export function startProfileFeed({
   roster,
   addBubble,
@@ -251,7 +313,51 @@ export function startProfileFeed({
     onError?.(profile, err);
   };
 
-  const poll = (extraProfiles = null) => {
+  acquireFeedWorker();
+  let chain = Promise.resolve();
+
+  const applyRows = (row, rows) => {
+    const profile = row.profile;
+    for (const message of rows) {
+      const kind = feedKind(message);
+      if (kind) {
+        const rawText = String(message.content || '').trim();
+        let text = '';
+        let machine = false;
+        let tag = null;
+        if (kind === 'cron') {
+          text = cleanCronNotification(rawText);
+          tag = `⚙ cron · ${cronJobNameFromText(rawText) || message.title || 'scheduled'}`;
+        } else if (kind === 'automation') {
+          const peerTarget = dmPeerTarget(rawText);
+          const peerLine = peerTarget ? peerDmLine(row.name, peerTarget, roster) : null;
+          text = peerLine || automationDisplayText(message);
+          machine = true;
+        } else if (rawText !== '(pass)') {
+          text = rawText;
+        }
+        if (text) {
+          const bubble = makeFeedBubble({
+            speaker: row.name,
+            icon: row.icon,
+            text,
+            machine,
+            tag,
+            at: Number(message.timestamp || 0) * 1000,
+            id: `feed:${profile}:${message.id}`,
+          });
+          const add = shouldAdd ? shouldAdd(bubble) : true;
+          if (add) {
+            addBubble(bubble);
+            markUnread?.(row.name);
+          }
+        }
+      }
+      cursors[profile] = { ts: Number(message.timestamp || 0), id: Number(message.id || 0) };
+    }
+  };
+
+  const execute = async (extraProfiles = null) => {
     if (stopped) return;
     const allowed = typeof activeProfiles === 'function' ? activeProfiles() : activeProfiles;
     const extra = extraProfiles == null
@@ -261,83 +367,66 @@ export function startProfileFeed({
       (r) => r && r.profile && r.home && !r.isDefault
         && (!allowed || allowed.has(r.profile) || (extra && extra.has(r.profile))),
     );
+    const jobs = [];
+    const byProfile = new Map();
     for (const row of profiles) {
-      const profile = row.profile;
       const dbPath = `${row.home}/state.db`;
       if (!existsSync(dbPath)) continue;
-      if (!cursors[profile]) {
-        try {
-          cursors[profile] = latestPublicCursor(dbPath);
-          reported.delete(profile);
-        } catch (err) {
-          report(profile, err);
-          continue;
-        }
-      }
-      let rows;
+      byProfile.set(row.profile, row);
+      jobs.push({ profile: row.profile, dbPath, cursor: cursors[row.profile] || null });
+    }
+    let results = [];
+    if (jobs.length) {
       try {
-        rows = speechRows(dbPath, cursors[profile]);
-        reported.delete(profile);
+        results = await queryFeed(jobs);
       } catch (err) {
-        report(profile, err);
+        for (const job of jobs) {
+          const row = byProfile.get(job.profile);
+          try {
+            if (!cursors[job.profile]) cursors[job.profile] = latestPublicCursor(job.dbPath);
+            applyRows(row, speechRows(job.dbPath, cursors[job.profile]));
+            reported.delete(job.profile);
+          } catch (inner) {
+            report(job.profile, inner || err);
+          }
+        }
+        state.cursors = cursors;
+        state.version = FEED_STATE_VERSION;
+        saveFeedState(statePath, state);
+        return;
+      }
+    }
+    if (stopped) return;
+    for (const result of results) {
+      const row = byProfile.get(result.profile);
+      if (!row) continue;
+      if (result.error) {
+        report(result.profile, new Error(result.error));
         continue;
       }
-      for (const message of rows) {
-        const kind = feedKind(message);
-        if (kind) {
-          const rawText = String(message.content || '').trim();
-          let text = '';
-          let machine = false;
-          let tag = null;
-          if (kind === 'cron') {
-            // A cron row is a report the job delivered: real content with a dim
-            // tag naming the job, not a machine note.
-            text = cleanCronNotification(rawText);
-            tag = `⚙ cron · ${cronJobNameFromText(rawText) || message.title || 'scheduled'}`;
-          } else if (kind === 'automation') {
-            // Background-process / delegation completion: ambient machine chatter.
-            // A local bot-to-bot DM is a delivery, not process chatter: show the
-            // peer line and hide the command and the private reply body.
-            const peerTarget = dmPeerTarget(rawText);
-            const peerLine = peerTarget ? peerDmLine(row.name, peerTarget, roster) : null;
-            text = peerLine || automationDisplayText(message);
-            machine = true;
-          } else {
-            if (rawText === '(pass)') text = '';
-            else text = rawText;
-          }
-          if (text) {
-            const bubble = makeFeedBubble({
-              speaker: row.name,
-              icon: row.icon,
-              text,
-              machine,
-              tag,
-              at: Number(message.timestamp || 0) * 1000,
-              id: `feed:${profile}:${message.id}`,
-            });
-            const add = shouldAdd ? shouldAdd(bubble) : true;
-            if (add) {
-              addBubble(bubble);
-              markUnread?.(row.name);
-            }
-          }
-        }
-        cursors[profile] = { ts: Number(message.timestamp || 0), id: Number(message.id || 0) };
-      }
+      reported.delete(result.profile);
+      if (result.seeded && result.cursor) cursors[result.profile] = result.cursor;
+      applyRows(row, Array.isArray(result.rows) ? result.rows : []);
     }
     state.cursors = cursors;
     state.version = FEED_STATE_VERSION;
     saveFeedState(statePath, state);
   };
 
-  poll();
-  timer = setInterval(poll, Math.max(1000, Number(intervalMs) || DEFAULT_FEED_MS));
+  const poll = (extraProfiles = null) => {
+    const run = chain.then(() => execute(extraProfiles), () => execute(extraProfiles));
+    chain = run.then(() => {}, () => {});
+    return run;
+  };
+
+  void poll();
+  timer = setInterval(() => { void poll(); }, Math.max(1000, Number(intervalMs) || DEFAULT_FEED_MS));
   return {
     stop() {
       stopped = true;
       if (timer) clearInterval(timer);
       timer = null;
+      releaseFeedWorker();
     },
     poll,
   };

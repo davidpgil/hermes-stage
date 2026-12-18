@@ -193,7 +193,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     return () => clearInterval(timer);
   }, [animateTick]);
 
+  // Persist when no turn is still streaming. A same-height token does not
+  // change this state, and a mid-turn wrap must not rewrite the whole room.
   React.useEffect(() => {
+    if (Array.isArray(bubbles) && bubbles.some((b) => b && b.done === false)) return undefined;
     const t = setTimeout(() => {
       const client = clientRef.current;
       if (!client || typeof client.exportDialogueState !== 'function') return;

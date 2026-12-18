@@ -264,6 +264,9 @@ instead of forcing `gateway attach`. If that dial does not open, the cache is
 dropped and attach runs once. Hidden member sessions are opened in the
 background after the room is online, and a first message joins that create
 instead of starting another.
+The profile feed queries SQLite on a worker and keeps each database open, so
+the 15-second poll does not block the UI thread. The room file is written
+only after every visible turn has finished.
 
 Member turns run sequentially and are read with `session.resume`. The roster size
 is not capped by the gateway.

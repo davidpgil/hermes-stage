@@ -32,6 +32,7 @@ stage/rpc-retry.mjs        Retry policy for idempotent RPC reads
 stage/cron-watch.mjs       Non-LLM cron due-time watcher
 stage/presence.mjs         Awake and sleep hold state
 stage/profile-feed.mjs     Public profile speech, cron, and notification feed
+stage/profile-feed-worker.mjs  Off-thread SQLite reader; keeps one connection per database
 stage/ticket-broker.py      Warm host-scoped gateway ticket broker
 stage/room-members.mjs     Frozen roster member-list helpers
 stage/commands.mjs         Composer slash and @ catalog rows
