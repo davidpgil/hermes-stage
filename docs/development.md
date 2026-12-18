@@ -50,6 +50,7 @@ stage/bubble.mjs           Dialogue bubble, mentions, tool cards, and inline dif
 stage/approval-card.mjs    Approval card, key handling, and screen-budget layout
 stage/scroll-columns.mjs   Scrollbar, blank spacer, and timeline rail
 stage/stream-paint.mjs     In-place paint for a streaming bubble whose height is unchanged
+stage/box-metrics.mjs      Screen-space box measurement with ancestor content offsets and clips
 stage/clipboard.mjs        OSC 52 and xclip clipboard helpers
 stage/persistence.mjs      Transcript persistence and interrupted-turn marking
 stage/status-refresh.mjs   Idle status-refresh policy

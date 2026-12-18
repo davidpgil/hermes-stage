@@ -5,29 +5,9 @@
  */
 import stringWidth from 'string-width';
 import wrapAnsi from 'wrap-ansi';
+import { measureBox, clipBounds } from './box-metrics.mjs';
 
 const slots = new Map();
-
-function measureBox(node) {
-  const yogaNode = node && node.yogaNode;
-  if (!yogaNode) return null;
-  let x = yogaNode.getComputedLeft();
-  let y = yogaNode.getComputedTop();
-  let current = node.parentNode;
-  while (current) {
-    if (current.yogaNode) {
-      x += current.yogaNode.getComputedLeft();
-      y += current.yogaNode.getComputedTop();
-    }
-    current = current.parentNode;
-  }
-  return {
-    x,
-    y,
-    width: yogaNode.getComputedWidth(),
-    height: yogaNode.getComputedHeight(),
-  };
-}
 
 export function noteStreamBox(id, node, color) {
   if (!id) return;
@@ -41,6 +21,7 @@ export function noteStreamBox(id, node, color) {
     y: measured.y,
     width: Math.max(1, Math.round(measured.width)),
     height: Math.max(1, Math.round(measured.height)),
+    clip: clipBounds(node),
     color: color || '',
   });
 }
@@ -103,7 +84,12 @@ export function tryPaintStableStream(stdout, before, after) {
   const last = nextLines[nextLines.length - 1] || '';
   const gap = slot.width - stringWidth(last);
   const padded = gap > 0 ? `${last}${' '.repeat(gap)}` : last;
+  // The part box's last line is 0-indexed slot.y + slot.height - 1; ANSI rows
+  // are 1-indexed, so the cursor row is slot.y + slot.height.
   const row = slot.y + slot.height;
+  const clip = slot.clip;
+  if (clip && (Number.isFinite(clip.x1) || Number.isFinite(clip.x2))) return false;
+  if (clip && (row - 1 < clip.y1 || row - 1 >= clip.y2)) return true;
   const col = slot.x + 1;
   stdout.write(`\x1b7\x1b[${row};${col}H${ansiFg(slot.color, padded)}\x1b8`);
   return true;

@@ -11,6 +11,7 @@ import stringWidth from 'string-width';
 import { AT_COMMANDS, AT_BACK } from './commands.mjs';
 import { ComposerView, layoutComposer, sanitizeComposerInput, wordLeft, wordRight } from './composer.mjs';
 import { scrollbarLines } from './transcript-model.mjs';
+import { measureBox } from './box-metrics.mjs';
 import {
   shouldCollapsePaste, pasteTokenLabel, pasteChips, shiftSpan, expandPasteChip,
   collapsePasteSpan, capPasteBody, graphemeLength, sliceGraphemes,
@@ -18,27 +19,6 @@ import {
 } from './paste.mjs';
 
 const h = React.createElement;
-
-function measureBox(node) {
-  const yogaNode = node && node.yogaNode;
-  if (!yogaNode) return null;
-  let x = yogaNode.getComputedLeft();
-  let y = yogaNode.getComputedTop();
-  let current = node.parentNode;
-  while (current) {
-    if (current.yogaNode) {
-      x += current.yogaNode.getComputedLeft();
-      y += current.yogaNode.getComputedTop();
-    }
-    current = current.parentNode;
-  }
-  return {
-    x,
-    y,
-    width: yogaNode.getComputedWidth(),
-    height: yogaNode.getComputedHeight(),
-  };
-}
 
 function ansiFg(color, text) {
   if (!text) return '';

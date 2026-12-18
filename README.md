@@ -38,6 +38,8 @@ body.
 - Full local transcript history across restarts. The log is not cut at 400
   bubbles; saved text, parts, and paste bodies are bounded, and the state file is
   budgeted at 64 MB.
+- The transcript stays clipped above the composer and data row, including while
+  a streaming reply paints in place.
 - Large pastes that collapse into chips instead of filling the composer.
 - Per-bubble copy, a clickable timeline, and a draggable scrollbar.
 - In-room approval cards, cron wake, and a profile feed for public speech and

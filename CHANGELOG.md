@@ -6,6 +6,12 @@ All notable changes to Hermes Stage are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A streaming bubble's in-place paint now follows the transcript viewport's
+  content offset and stays inside the viewport clip. A scrolled transcript no
+  longer paints its last line on the composer or status row.
+
 ### Added
 
 - Client-run `/paste` and `/image <path>` in the profile-lens command menu.
