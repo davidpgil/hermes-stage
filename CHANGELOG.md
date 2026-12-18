@@ -23,7 +23,7 @@ All notable changes to Hermes Stage are documented here. The format follows
 
 ### Fixed
 
-- The profile feed reads SQLite on a worker thread and keeps each database
+- The profile feed reads SQLite on a worker thread that keeps each database
   open. The UI thread no longer stalls on the 15-second poll. If the worker
   fails, that poll falls back to the synchronous query.
 - Stage writes the room file only after every visible turn has finished. A
