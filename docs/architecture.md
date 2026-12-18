@@ -250,7 +250,10 @@ prefix and padding, so the virtual window and scrollbar match the rendered frame
 `layoutComposer` wraps the draft, includes the prompt on the first row, and
 windows at most eight rows around the cursor. The composer's visible row count is
 part of the fixed-chrome budget, so a growing draft shrinks the transcript
-viewport instead of pushing chrome off-screen.
+viewport instead of pushing chrome off-screen. The draft itself is not Stage
+state. `ComposerHost` owns the text, caret, undo stack, and paste tokens, so a
+glyph repaints the composer and not the transcript. Stage hears about the draft
+only when the wrapped row count or the open slash menu's height changes.
 
 Member turns run sequentially and are read with `session.resume`. The roster size
 is not capped by the gateway.

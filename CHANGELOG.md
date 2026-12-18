@@ -19,6 +19,15 @@ All notable changes to Hermes Stage are documented here. The format follows
   Nth most recent) to the clipboard through the existing clipboard path. It
   appears in the same client-run menu row class.
 
+## [1.3.5] - 2026-12-18
+
+### Fixed
+
+- Typing in the composer no longer rebuilds the room. The draft, caret, undo
+  stack, and paste tokens live in a store rendered by `ComposerHost`. A glyph
+  updates only that subtree. Stage is told when the wrapped row count or the
+  slash-menu height changes, because those resize the transcript viewport.
+
 ## [1.3.4] - 2026-12-17
 
 ### Fixed
