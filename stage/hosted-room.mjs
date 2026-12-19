@@ -1057,10 +1057,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           return 0;
         });
 
-        // Each profile's own presentation config (display toggles, reasoning
-        // visibility) comes from the gateway's config.get RPC. The fan-out is
-        // bounded; a failed profile keeps the safe defaults.
-        const settings = await fetchProfileSettings(raw.rpc, selected);
+        // Presentation config is not on the critical path. Defaults (stamps on,
+        // reasoning shown) are safe until the fan-out finishes; blocking boot
+        // on a config.get pair per seated profile made PRESS SPACE wait on the gateway.
+        const settings = new Map();
         profileSettingsRef.current = settings;
 
         const rosterEntries = selected.map((p) => {
@@ -1193,6 +1193,29 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         setNotice((n) => (String(n).startsWith('hosted room:') ? '' : n));
         void client.prewarmSessions(roomMembers, { priority: [primaryProfile] });
         preloadCatalog(primaryProfile, 0);
+        void fetchProfileSettings(raw.rpc, selected).then((next) => {
+          if (cancelled) return;
+          profileSettingsRef.current = next;
+          client.setProfileSettings(next);
+          setRoster((prev) => {
+            const mapped = prev.map((r) => ({
+              ...r,
+              timestamps: profileTimestamps(next.get(r.profile)),
+            }));
+            rosterRef.current = mapped;
+            return mapped;
+          });
+          botsRef.current = botsRef.current.map((b) => ({
+            ...b,
+            timestamps: profileTimestamps(next.get(b.profile)),
+          }));
+          for (const [id, member] of membersRef.current) {
+            membersRef.current.set(id, {
+              ...member,
+              timestamps: profileTimestamps(next.get(member.profile)),
+            });
+          }
+        }).catch(() => {});
 
         // Persisted transcript is local; drop bubbles from profiles that are not
         // seated in this room so an older room's speakers never leak into it.

@@ -1,7 +1,7 @@
 name: hermes-stage
 label: Hermes Stage
 kind: standalone
-version: "1.5.1"
+version: "1.5.2"
 description: >-
   Hermes Stage launches a plugin-owned multi-profile terminal room over Hermes' local
   gateway with profile lens tabs, one host-scoped ticket, bounded public room dialogue,

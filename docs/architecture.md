@@ -67,14 +67,14 @@ The gateway's `gateway.ready` frame carries the launch profile's resolved skin
 and a `profile_skins` map for the other served profiles. Stage keeps that map
 and applies a live `skin.changed` frame to the profile it names. Each profile's
 `display.show_reasoning` and `display.timestamps` come from the gateway's
-`config.get` RPC (`key: full` and `key: reasoning`), fetched with a bounded
-fan-out after `profiles.list`. The plugin never reads a profile's config file
+`config.get` RPC (`key: full` and `key: reasoning`), fetched in the background
+after the room is online. The plugin never reads a profile's config file
 or `.env` directly.
 
 Per-profile gateway work is bounded and cached. Session prewarm starts the
 default and focused profiles first with at most two creates in flight; focusing
 a profile warms its session and slash catalog in the background. The catalog is
-cached per profile for 60 seconds and invalidated by `skills.changed`. Capacity
+cached per profile for 30 minutes and invalidated by `skills.changed`. Capacity
 probes run through a bounded pool and are cached for 30 seconds. The focused
 profile's catalog is preloaded after boot so opening the command menu is
 instant.

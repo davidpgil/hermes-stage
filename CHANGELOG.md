@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] - 2026-12-19
+
+### Changed
+
+- Boot no longer waits for every profile's `config.get` before the title
+  screen. Presentation settings load in the background after the room is
+  online. Defaults (stamps on, reasoning shown) apply until those replies
+  land.
+
 ## [1.5.1] - 2026-12-19
 
 ### Fixed

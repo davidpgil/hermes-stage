@@ -88,14 +88,12 @@ hermes plugins enable hermes-stage
 ## Quick start
 
 ```sh
-hermes stage
+hermes-stage --profile default
 ```
 
-For a faster launch that skips the Hermes CLI plugin loader:
-
-```sh
-~/.hermes/plugins/hermes-stage/scripts/hermes-stage --profile default
-```
+That PATH symlink skips the Hermes CLI plugin loader. Do not use `hermes stage`
+on plugin-host installs: the CLI still pays a full plugin-discovery pass and
+then reports that `stage` is not a command.
 
 The launcher skips only the CLI-side plugin loader and command registration.
 Profile plugins still load in the gateway. Use `--profile <name>` for a named
@@ -105,12 +103,8 @@ The launcher forwards `NODE_ENV` to the Ink host. Set it to `production` to
 load the production React build:
 
 ```sh
-NODE_ENV=production ~/.hermes/plugins/hermes-stage/scripts/hermes-stage --profile default
+NODE_ENV=production hermes-stage --profile default
 ```
-
-On plugin-host installs, the registry may skip `ctx.register_cli_command()`, so
-`hermes stage` can be missing from the CLI parser. Use `scripts/hermes-stage`
-there.
 
 The default profile is always first. Other profiles come from `profiles.list`;
 no profile names are hardcoded.
@@ -291,7 +285,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.5.1**
+Current release: **1.5.2**
 
 ## License
 
