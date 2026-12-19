@@ -4,6 +4,31 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-19
+
+### Added
+
+- The transcript scrollbar track is segmented by the dominant profile avatar
+  color in each region, and the thumb is a thicker white block. Clicking a
+  colored segment jumps to that profile's latest bubble. No avatar color is
+  white, so the thumb stays distinct from the rail segments.
+- F5 and Ctrl+R force a one-off full repaint of the Ink frame.
+
+### Changed
+
+- Mention routing uses the first token as the addressee. A leading `@handle`
+  routes to that member; a buried `@handle` later in the message reaches nobody.
+  A member reply must start with a peer's `@handle` to pull that peer into the
+  next round.
+- Native wheel acceleration uses a 120 ms frequency window with a higher step
+  and cap, so sustained scrolling ramps faster.
+
+### Fixed
+
+- Empty scroll-hint, notice, queued-image, approval-spacer, and short-transcript
+  rows are filled with non-breaking spaces so Ink's incremental renderer
+  overwrites stale cells above the composer and above the scroll hint.
+
 ## [1.5.3] - 2026-12-19
 
 ### Changed

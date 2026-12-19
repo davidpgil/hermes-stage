@@ -86,24 +86,23 @@ export const generationOf = (value) => {
 
 /** Tokens in a user message: @handle only. There is no broadcast address. */
 export function resolveMentions(text, members) {
-  const raw = String(text || '');
+  const raw = String(text || '').trim();
+  const first = raw.split(/\s+/)[0] || '';
+  const match = /^@([A-Za-z0-9][A-Za-z0-9._:-]*)/.exec(first);
+  if (!match) return [];
+  // A handle glued to sentence punctuation (`@name:` / `@name.`) must still resolve:
+  // trim trailing separators that are not part of a profile name.
+  const h = match[1].toLowerCase().replace(/[.:]+$/, '');
   const handles = new Map(members.map((m) => [String(m.handle || m.profile).toLowerCase(), m.profile]));
-  const out = [];
-  const seen = new Set();
-  for (const match of raw.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
-    // A handle glued to sentence punctuation (`@name:` / `@name.`) must still resolve:
-    // trim trailing separators that are not part of a profile name.
-    const h = match[1].toLowerCase().replace(/[.:]+$/, '');
-    const profile = handles.get(h);
-    if (profile && !seen.has(profile)) { seen.add(profile); out.push(profile); }
-  }
-  return out;
+  const profile = handles.get(h);
+  return profile ? [profile] : [];
 }
 
 /**
- * Profiles a user message addresses. Explicit `@handle` mentions route to each
- * named member; a message with no mention goes to the member who spoke last.
- * Only a room where nobody has spoken yet falls back to the whole roster.
+ * Profiles a user message addresses. A leading `@handle` routes to that member;
+ * a message with no leading mention goes to the member who spoke last. A buried
+ * `@handle` later in the message reaches nobody. Only a room where nobody has
+ * spoken yet falls back to the whole roster.
  */
 export function resolveResponders({ mentioned = [], members = [], lastSpeaker = null }) {
   const list = Array.isArray(members) ? members : [];
@@ -144,7 +143,7 @@ function memberPromptBody({ roomName, member, members, recent, roundIndex, omitt
   for (const msg of recent) lines.push(memberMessageLine(msg));
   lines.push(
     '',
-    'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, mention them by @handle. Do not repeat points already made.',
+    'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, start your reply with their @handle. Do not repeat points already made.',
   );
   if (omitted) lines.push(TRUNCATION_MARK);
   return lines.join('\n');

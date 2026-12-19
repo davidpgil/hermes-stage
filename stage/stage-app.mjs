@@ -3,10 +3,10 @@
  * Extracted verbatim from entry.mjs at v0.93.0.
  */
 import React from 'react';
-import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize } from 'ink';
+import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize, useStdin } from 'ink';
 import { resolveStatusSource } from './status.mjs';
 import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand } from './commands.mjs';
-import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, transcriptOrder } from './transcript-model.mjs';
+import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { StagePanelBar, StatusDataRow } from './status-board.mjs';
@@ -111,8 +111,9 @@ function memoFrom(holder, deps, compute) {
   return value;
 }
 
-function Stage() {
+function Stage({ redraw } = {}) {
   const app = useApp();
+  const { stdin } = useStdin();
   const { columns, rows } = useWindowSize();
   const [view, setView] = React.useState('stage');
   const [titleScreenOpen, setTitleScreenOpen] = React.useState(true);
@@ -128,6 +129,7 @@ function Stage() {
   const visibleProfilesRef = React.useRef(new Set());
   const orderedRosterRef = React.useRef(null);
   const speakerColorsRef = React.useRef(null);
+  const scrollbarSegmentsRef = React.useRef(null);
   const lensRef = React.useRef(null);
   const lastResponseRef = React.useRef(null);
   const activeRef = React.useRef(null);
@@ -870,6 +872,10 @@ function Stage() {
     const mod = ctrl || key.meta === true;
     const lower = String(input || '').toLowerCase();
 
+    if (ctrl && lower === 'r') {
+      if (redraw) redraw();
+      return;
+    }
     if (ctrl && input === 'c') {
       if (viewApproval) return;
       if (draft.text) {
@@ -1096,6 +1102,21 @@ function Stage() {
     draft.insertText(value);
   });
 
+  // F5 and Ctrl+R force a one-off full repaint. Ink's incremental renderer
+  // keeps its last frame; clear() drops it so the next render writes every row.
+  React.useEffect(() => {
+    if (!redraw || !stdin || typeof stdin.on !== 'function') return undefined;
+    let tail = '';
+    const onData = (chunk) => {
+      const text = String(chunk);
+      const combined = tail + text;
+      if (combined.includes('\u001b[15~') || combined.includes('\u001b[[E')) redraw();
+      tail = combined.slice(-8);
+    };
+    stdin.on('data', onData);
+    return () => { stdin.off('data', onData); };
+  }, [redraw, stdin]);
+
   const all = room.bubbles;
   const lens = memoFrom(lensRef, [all, view], () => lensBubbles(all, view));
   const lastResponse = memoFrom(lastResponseRef, [lens, view], () => (view === 'stage'
@@ -1281,6 +1302,12 @@ function Stage() {
   const orderedTranscript = transcriptLayout.orderedTranscript;
   const heights = transcriptLayout.heights;
   const totalHeight = transcriptLayout.totalHeight;
+  const scrollbarSegments = memoFrom(
+    scrollbarSegmentsRef,
+    [orderedTranscript, heights, bannerHeight, viewportHeight, speakerColors],
+    () => scrollbarSpeakers(orderedTranscript, heights, bannerHeight, viewportHeight)
+      .map((speaker) => ({ speaker, color: speaker ? (speakerColors.get(speaker) || '') : '' })),
+  );
   const maxScroll = Math.max(0, totalHeight - viewportHeight);
   scrollMaxRef.current = maxScroll;
   const scrollLine = Math.min(scrollUp, maxScroll);
@@ -1301,6 +1328,18 @@ function Stage() {
     const shown = displayTextFor(b);
     return h(MemoBubble, bubbleProps(b, shown, room.tick, shown, copyHitOffset));
   });
+  // Fill the empty rows below a short transcript with non-breaking spaces so
+  // Ink's incremental renderer overwrites stale cells above the composer.
+  const visibleContentHeight = visible.reduce(
+    (sum, b, i) => sum + (Number(heights[win.startBubble + i]) || 0),
+    0,
+  );
+  const emptyRows = Math.max(0, contentViewportHeight - Math.max(0, visibleContentHeight - contentOffsetY));
+  const transcriptFiller = emptyRows > 0
+    ? h(Box, { key: 'transcript-filler', flexDirection: 'column', flexShrink: 0 },
+      ...Array.from({ length: emptyRows }, (_, i) =>
+        h(Text, { key: i, wrap: 'truncate-end' }, '\u00A0'.repeat(Math.max(1, transcriptWidth)))))
+    : null;
 
   const buckets = transcriptLayout.buckets;
   let activeBucket = 0;
@@ -1316,6 +1355,13 @@ function Stage() {
     const offset = bubbleOffset(heights, bannerHeight, target);
     const targetTop = Math.max(0, Math.min(maxScroll, offset));
     setScrollUp(Math.max(0, maxScroll - targetTop));
+  };
+  const jumpToSpeaker = (speaker) => {
+    let target = -1;
+    for (let i = 0; i < orderedTranscript.length; i += 1) {
+      if (orderedTranscript[i] && orderedTranscript[i].speaker === speaker) target = i;
+    }
+    if (target >= 0) jumpToBucket(target);
   };
   const scrollToFraction = (fraction) => {
     const top = Math.max(0, Math.min(maxScroll, Math.round(Number(fraction) * maxScroll)));
@@ -1341,8 +1387,9 @@ function Stage() {
     statusBarTop,
     scrollLine > 0
       ? h(Text, { key: 'scroll-hint', color: t.muted, dimColor: true, wrap: 'truncate-end' },
-        `↓ ${hiddenNewer} newer · PgDn`)
-      : h(Box, { key: 'scroll-space', height: 1, flexShrink: 0 }),
+        `↓ ${hiddenNewer} newer · PgDn${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)
+      : h(Box, { key: 'scroll-space', height: 1, flexShrink: 0 },
+        h(Text, { wrap: 'truncate-end' }, '\u00A0'.repeat(Math.max(1, bodyWidth)))),
     h(Box, {
       key: 'transcript-row',
       height: contentViewportHeight,
@@ -1362,7 +1409,8 @@ function Stage() {
         justifyContent: 'flex-start',
       },
         h(Box, { flexDirection: 'column', flexShrink: 0, width: transcriptWidth },
-          ...transcriptBubbles)),
+          ...transcriptBubbles,
+          transcriptFiller)),
       h(BlankColumn, { key: 'right-gap-left', width: RIGHT_GAP, height: contentViewportHeight }),
       view === 'stage' && showTimeline ? h(TimelineRail, {
         buckets,
@@ -1384,6 +1432,8 @@ function Stage() {
         top: topOffset,
         registerClickArea,
         onScrollTo: scrollToFraction,
+        segments: scrollbarSegments,
+        onJumpToProfile: jumpToSpeaker,
         t,
       })),
     approval ? h(ApprovalCard, {
@@ -1396,7 +1446,9 @@ function Stage() {
       onChoose: (choice) => respondApproval(choice, approval),
     }) : null,
     approvalBottomSpacer > 0
-      ? h(Box, { key: 'approval-center-spacer', height: approvalBottomSpacer, flexShrink: 0 })
+      ? h(Box, { key: 'approval-center-spacer', height: approvalBottomSpacer, flexShrink: 0, flexDirection: 'column' },
+        ...Array.from({ length: approvalBottomSpacer }, (_, i) =>
+          h(Text, { key: i }, '\u00A0'.repeat(Math.max(1, bodyWidth)))))
       : null,
     pickerOpen && pickerVisible > 0 ? h(Box, {
       alignSelf: 'flex-start',
@@ -1442,8 +1494,8 @@ function Stage() {
       },
         ...scrollbarLines(pickerOffset, pickerRows.length, pickerItems.length).map((ch, i) =>
           h(Text, { key: i, color: ch === '┃' ? t.primary : t.muted }, ch))) : null) : null,
-    room.notice ? h(Box, {}, h(Text, { color: t.muted, dimColor: true }, room.notice)) : null,
-    queuedImageVisible ? h(Box, {}, h(Text, { color: t.accent, wrap: 'truncate-end' }, `\u{1F4CE} ${queuedImage.name} queued (${queuedImage.count}) - sends with next message`)) : null,
+    room.notice ? h(Box, {}, h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, `${room.notice}${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
+    queuedImageVisible ? h(Box, {}, h(Text, { color: t.accent, wrap: 'truncate-end' }, `\u{1F4CE} ${queuedImage.name} queued (${queuedImage.count}) - sends with next message${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
     h(ComposerHost, {
       store: draft,
       bodyWidth,

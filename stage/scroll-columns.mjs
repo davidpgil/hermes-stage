@@ -10,7 +10,9 @@ import { TIMELINE_WIDTH } from './rail.mjs';
 
 const h = React.createElement;
 
-export function TranscriptScrollbar({ height, total, visible, top, registerClickArea, onScrollTo, t }) {
+export function TranscriptScrollbar({
+  height, total, visible, top, registerClickArea, onScrollTo, t, segments = null, onJumpToProfile = null,
+}) {
   const ref = React.useRef(null);
 
   useClickArea(ref, {
@@ -20,17 +22,28 @@ export function TranscriptScrollbar({ height, total, visible, top, registerClick
     padX: 1,
     build: (box) => ({
       onScrollTo: (row) => {
+        const index = Math.max(0, Math.min((segments ? segments.length : 0) - 1, Math.floor(row - box.y)));
+        const segment = segments && segments[index];
+        if (segment && segment.speaker && onJumpToProfile) {
+          onJumpToProfile(segment.speaker);
+          return;
+        }
         const span = Math.max(1, box.height - 1);
         const fraction = Math.max(0, Math.min(1, (row - box.y) / span));
         onScrollTo(fraction);
       },
     }),
-    deps: [onScrollTo],
+    deps: [onScrollTo, segments, onJumpToProfile],
   });
 
   const lines = scrollbarLines(top, total, visible);
   return h(Box, { ref, width: 3, height, flexShrink: 0, flexDirection: 'column' },
-    lines.map((ch, i) => h(Text, { key: i, color: ch === '┃' ? (t.primary || '#FFD700') : t.muted }, ` ${ch} `)));
+    lines.map((ch, i) => {
+      const thumb = ch === '┃';
+      const segment = segments && segments[i];
+      const color = thumb ? '#ffffff' : ((segment && segment.color) || t.muted);
+      return h(Text, { key: i, color, wrap: 'truncate-end' }, thumb ? '██ ' : ` ${ch} `);
+    }));
 }
 
 export function BlankColumn({ width, height }) {

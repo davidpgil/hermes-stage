@@ -74,18 +74,29 @@ export function compactPreview(value, max = 64) {
   return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
-const COLOR_HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+const COLOR_HEX = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 function parseHexColor(value) {
   const match = COLOR_HEX.exec(String(value || '').trim());
   if (!match) return null;
   let hex = match[1];
-  if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+  if (hex.length === 3 || hex.length === 4) {
+    hex = hex.slice(0, 3).split('').map((c) => c + c).join('');
+  } else {
+    hex = hex.slice(0, 6);
+  }
   return [
     parseInt(hex.slice(0, 2), 16),
     parseInt(hex.slice(2, 4), 16),
     parseInt(hex.slice(4, 6), 16),
   ];
+}
+
+/** True for white and near-white hex colors, so a white scrollbar thumb stays distinct. */
+export function isNearWhite(color) {
+  const rgb = parseHexColor(color);
+  if (!rgb) return false;
+  return Math.min(rgb[0], rgb[1], rgb[2]) >= 230;
 }
 
 function channelLuminance(value) {

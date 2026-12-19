@@ -281,6 +281,47 @@ export function scrollbarLines(offset, total, visible) {
   ];
 }
 
+/**
+ * Dominant profile speaker for each scrollbar row, weighted by bubble height.
+ * Rows with no profile speech (the user, machine rows, or the banner) return
+ * null so the caller can fall back to the muted track color.
+ */
+export function scrollbarSpeakers(items, heights, bannerHeight, rows) {
+  const count = Math.max(0, Math.floor(Number(rows) || 0));
+  const out = new Array(count).fill(null);
+  const list = Array.isArray(items) ? items : [];
+  const hs = Array.isArray(heights) ? heights : [];
+  const banner = Math.max(0, Number(bannerHeight) || 0);
+  let total = banner;
+  for (let i = 0; i < list.length; i += 1) total += Math.max(0, Number(hs[i]) || 0);
+  if (!count || total <= 0) return out;
+  const spans = [];
+  let cum = banner;
+  for (let i = 0; i < list.length; i += 1) {
+    const h = Math.max(0, Number(hs[i]) || 0);
+    const speaker = list[i] && list[i].speaker;
+    if (h > 0 && speaker && speaker !== 'You') spans.push({ speaker, start: cum, end: cum + h });
+    cum += h;
+  }
+  if (!spans.length) return out;
+  for (let r = 0; r < count; r += 1) {
+    const start = (r / count) * total;
+    const end = ((r + 1) / count) * total;
+    const weights = new Map();
+    for (const span of spans) {
+      const overlap = Math.min(end, span.end) - Math.max(start, span.start);
+      if (overlap > 0) weights.set(span.speaker, (weights.get(span.speaker) || 0) + overlap);
+    }
+    let best = null;
+    let bestWeight = 0;
+    for (const [speaker, weight] of weights) {
+      if (weight > bestWeight) { best = speaker; bestWeight = weight; }
+    }
+    out[r] = best;
+  }
+  return out;
+}
+
 export function formatBubbleStamp(at) {
   const ms = Number(at);
   if (!Number.isFinite(ms)) return '';

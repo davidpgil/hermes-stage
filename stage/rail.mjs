@@ -2,14 +2,14 @@
 import React from 'react';
 import { Box, Text } from 'ink';
 import { useClickArea } from './click-area.mjs';
-import { fitText } from './text-utils.mjs';
+import { fitText, isNearWhite } from './text-utils.mjs';
 
 import { skinBorderColor } from './profile-settings.mjs';
 
 const PROFILE_COLORS = [
   '#e06c75', '#e5c07b', '#98c379', '#56b6c2', '#61afef', '#c678dd',
   '#d19a66', '#7f9cf5', '#f472b6', '#34d399', '#fbbf24', '#a78bfa',
-];
+].filter((color) => !isNearWhite(color));
 
 export function profileAvatarColor(name) {
   const key = String(name || '');
@@ -22,12 +22,14 @@ export function profileAvatarColor(name) {
  * The exact avatar-block color for a rail tab. Pass the profile id (not the
  * display name) so it is the same hex as `profileColorMap(roster)` gives the
  * profile's chat-bubble edge. A profile skin's bubble_border wins when set;
- * the deterministic palette is the fallback.
+ * the deterministic palette is the fallback. White is never an avatar color,
+ * so the white scrollbar thumb cannot be confused with a profile rail segment.
  */
 export function tabAvatarColor(tab, skinMap = null) {
   const profile = tab && (tab.profile || tab.name);
   const skin = skinMap && typeof skinMap.get === 'function' ? skinMap.get(profile) : null;
-  return skinBorderColor(skin) || profileAvatarColor(profile);
+  const border = skinBorderColor(skin);
+  return border && !isNearWhite(border) ? border : profileAvatarColor(profile);
 }
 
 /** Map a roster's display names to the same accent color their rail avatar uses. */
@@ -37,7 +39,8 @@ export function profileColorMap(roster, skinMap = null) {
     if (!row || !row.name) continue;
     const profile = row.profile || row.name;
     const skin = skinMap && typeof skinMap.get === 'function' ? skinMap.get(profile) : null;
-    map.set(row.name, skinBorderColor(skin) || profileAvatarColor(profile));
+    const border = skinBorderColor(skin);
+    map.set(row.name, border && !isNearWhite(border) ? border : profileAvatarColor(profile));
   }
   return map;
 }

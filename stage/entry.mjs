@@ -94,7 +94,15 @@ function main() {
   // visible blink, especially when widening the terminal.
   enableMouseTracking();
   try {
-    render(h(Stage), {
+    let inkInstance = null;
+    let redrawNonce = 0;
+    const redraw = () => {
+      if (!inkInstance) return;
+      inkInstance.clear();
+      redrawNonce += 1;
+      inkInstance.rerender(h(Stage, { redraw, redrawNonce }));
+    };
+    inkInstance = render(h(Stage, { redraw, redrawNonce: 0 }), {
       alternateScreen: true,
       incrementalRendering: true,
       exitOnCtrlC: false,

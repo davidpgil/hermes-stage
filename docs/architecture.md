@@ -113,10 +113,10 @@ The status glyph sits at the far left of each button, before the colored avatar.
 
 ## Discussion policy
 
-The plugin schedules responders: the member named in each mention, or the member who spoke
+The plugin schedules responders: the member named by a leading mention, or the member who spoke
 last for a bare `STAGE` message (the seated roster only before anyone has
-spoken). It runs up to three rounds and uses `max(10, members × 3)` messages per
-discussion.
+spoken). A buried `@handle` later in the message reaches nobody. It runs up to
+three rounds and uses `max(10, members × 3)` messages per discussion.
 
 ## Room awareness
 
@@ -153,11 +153,12 @@ placement.
 ## Peer sends and bot DMs
 
 A `message.member` event carries `peer_targets` and `peer_names` when a reply
-cites other members. The reply still pulls those peers into the next round. The
-sender's profile lens keeps the full reply body; hiding it behind a thought
-summary made answers to the user vanish from that lens. `STAGE` shows the same
-body. The name resolver trims trailing `:` or `.` so a mid-sentence mention
-routes. Bot-to-bot DMs stay a feed rewrite, not this projection.
+leads with another member's `@handle`. The reply still pulls that peer into the
+next round. The sender's profile lens keeps the full reply body; hiding it behind
+a thought summary made answers to the user vanish from that lens. `STAGE` shows
+the same body. The name resolver trims trailing `:` or `.` so a leading mention
+routes; a buried mention later in the message does not route. Bot-to-bot DMs stay
+a feed rewrite, not this projection.
 
 A local `message_agent` delivery records a `process_complete` row in the sender's
 Bot Chat. The profile feed recognizes `bots/dm_delivery.py --run-delivery`,

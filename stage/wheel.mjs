@@ -7,9 +7,9 @@
  * wheel is precision mode: at most one row per 16 ms frame.
  */
 
-const WHEEL_ACCEL_WINDOW_MS = 40;
-const WHEEL_ACCEL_STEP = 0.3;
-const WHEEL_ACCEL_MAX = 6;
+const WHEEL_ACCEL_WINDOW_MS = 120;
+const WHEEL_ACCEL_STEP = 0.5;
+const WHEEL_ACCEL_MAX = 12;
 
 const WHEEL_BOUNCE_GAP_MAX_MS = 200;
 const WHEEL_MODE_STEP = 15;

@@ -76,16 +76,17 @@ A bare message in `STAGE` goes to the member who spoke last; before anyone has
 spoken, it reaches the seated roster. A bare message in a profile lens is prefixed with
 that member's `@handle`, so only that member is routed.
 
-Address every profile you want to message with `@name`; each named handle routes
-one message to that member. Display names are normalized to profile handles
+A leading `@name` addresses that member. The first token is the addressee; a
+buried `@handle` later in the message reaches nobody. One message cannot answer
+the user and ping a teammate. Display names are normalized to profile handles
 before sending. There is no broadcast address.
-Mentions are highlighted in blue as `@name` tokens only. A bot reply containing
-`@name` is public and can pull that member into the next discussion round. A
+Mentions are highlighted in blue as `@name` tokens only. A bot reply that starts
+with `@name` is public and can pull that member into the next discussion round. A
 handle glued to punctuation (`@name:`, `@name.`) resolves normally.
 
-When a member reply addresses another member, the sender's profile lens still
-shows the full reply body. `STAGE` shows the same body. The mention pulls that
-member into the next discussion round.
+When a member reply leads with another member's handle, the sender's profile lens
+still shows the full reply body. `STAGE` shows the same body. The leading mention
+pulls that member into the next discussion round.
 
 A local bot-to-bot DM appears as a dim, centered
 `<sender> messages <recipient>` row, not the raw `Background Process Finished`
@@ -122,9 +123,10 @@ reply or round budget.
 - **Over the rail**, the wheel scrolls the profile window by one profile without
   moving the cursor. **Over the STAGE timeline**, it scrolls the timeline window.
   Elsewhere, the wheel moves three rows per event at rest by default
-  (`HERMES_STAGE_SCROLL_SPEED` overrides it), accelerates on sustained native
-  wheels, uses an xterm.js decay curve, and drops to one row per frame when a
-  modifier is held.
+  (`HERMES_STAGE_SCROLL_SPEED` overrides it), accelerates with the frequency of
+  scroll events over a 120 ms window, uses an xterm.js decay curve, and drops to
+  one row per frame when a modifier is held.
+- **F5** or **Ctrl+R** force a one-off full repaint of the Ink frame.
 - **Ctrl+J**, **Alt+Enter**, or a trailing backslash plus **Enter** inserts a
   newline.
 - **Ctrl+C** clears a non-empty draft. With an empty composer it interrupts the
@@ -172,7 +174,11 @@ reports `copy failed`. The transcript is a virtual window, not a full render of
 every stored bubble.
 
 In `STAGE`, the scrollbar is a three-column far-right track and is clickable and draggable.
-A year, month, and day tree sits immediately to its left. The selected year
+Each track segment takes the avatar color of the profile that dominates that
+part of the transcript, and the thumb is a thicker white block. Clicking a
+colored segment jumps to that profile's latest bubble. No avatar color is white,
+so the thumb stays distinct from the rail segments. A year, month, and day tree
+sits immediately to its left. The selected year
 expands its months, the selected month expands its days, and unselected branches
 stay collapsed. Clicking a year or month selects and expands it; clicking a day
 jumps the transcript to the first bubble on that date. Every date with a bubble
