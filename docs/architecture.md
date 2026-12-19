@@ -99,8 +99,9 @@ are attributed to the member who spoke most recently before them; before anyone 
 bubbles do not count as speech for that attribution.
 The lens excludes bot replies from other profiles.
 
-Stage projects the rail at render time into last-speech order: the most recent
-speaker is topmost. The frozen room roster order does not change. The active
+Stage projects the rail at render time. Unread tabs float to the top in
+notification time order (newest first). After that, last-speech order applies:
+the most recent speaker is topmost. The frozen room roster order does not change. The active
 button paints its whole three-row frame with `#262626` and a gold border.
 Inactive buttons and the rail column leave the background unset so they match the
 transcript surface. Buttons touch, so the pitch is three rows. `STAGE` is a
@@ -152,11 +153,11 @@ placement.
 ## Peer sends and bot DMs
 
 A `message.member` event carries `peer_targets` and `peer_names` when a reply
-cites other members. The reply still pulls those peers into the next round, but
-the sender's profile lens shows a dim `💭 messaged <peers>` summary instead of the
-relay body. `STAGE` keeps the full reply. The name resolver trims trailing `:`
-or `.` so a mid-sentence mention routes. The summary is a render-time projection;
-the room log stores the reply body.
+cites other members. The reply still pulls those peers into the next round. The
+sender's profile lens keeps the full reply body; hiding it behind a thought
+summary made answers to the user vanish from that lens. `STAGE` shows the same
+body. The name resolver trims trailing `:` or `.` so a mid-sentence mention
+routes. Bot-to-bot DMs stay a feed rewrite, not this projection.
 
 A local `message_agent` delivery records a `process_complete` row in the sender's
 Bot Chat. The profile feed recognizes `bots/dm_delivery.py --run-delivery`,
@@ -195,8 +196,9 @@ fit that split, the card falls back to the bottom-of-transcript layout.
 
 ## Profile commands
 
-A rail button's `/` menu calls `commands.catalog` with that profile and renders
-registry commands, plugin quick rows, and skill entries. On submit, Stage calls
+A rail button's `/` menu paints Stage slash rows immediately, then fills in
+registry commands, plugin quick rows, and skill entries from a cached
+`commands.catalog` for that profile. On submit, Stage calls
 `slash.exec` for the member's hidden session. A skill expands into a user payload
 submitted through `prompt.submit`; a registry command output renders as a
 command-tagged machine row. The skill turn is single-member and does not start

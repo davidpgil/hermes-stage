@@ -17,6 +17,7 @@ export function TranscriptScrollbar({ height, total, visible, top, registerClick
     key: 'transcript-scrollbar',
     kind: 'scrollbar',
     registerClickArea,
+    padX: 1,
     build: (box) => ({
       onScrollTo: (row) => {
         const span = Math.max(1, box.height - 1);
@@ -28,8 +29,8 @@ export function TranscriptScrollbar({ height, total, visible, top, registerClick
   });
 
   const lines = scrollbarLines(top, total, visible);
-  return h(Box, { ref, width: 1, height, flexShrink: 0, flexDirection: 'column' },
-    lines.map((ch, i) => h(Text, { key: i, color: ch === '┃' ? (t.primary || '#FFD700') : t.muted }, ch)));
+  return h(Box, { ref, width: 3, height, flexShrink: 0, flexDirection: 'column' },
+    lines.map((ch, i) => h(Text, { key: i, color: ch === '┃' ? (t.primary || '#FFD700') : t.muted }, ` ${ch} `)));
 }
 
 export function BlankColumn({ width, height }) {

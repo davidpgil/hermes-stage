@@ -645,11 +645,17 @@ export class PluginRoom {
     return this.runSlash(profile, command, display);
   }
 
+  peekSlashCatalog(profile) {
+    const cached = this.catalogCache.get(profile);
+    return cached ? cached.catalog : null;
+  }
+
   async slashCatalog(profile) {
     const cached = this.catalogCache.get(profile);
-    if (cached && Date.now() - cached.at < CATALOG_TTL_MS) return cached.catalog;
+    const fresh = cached && Date.now() - cached.at < CATALOG_TTL_MS;
+    if (fresh) return cached.catalog;
     const inflight = this.catalogInflight.get(profile);
-    if (inflight) return inflight;
+    if (inflight) return cached ? cached.catalog : inflight;
     const pending = this.rpc('commands.catalog', { profile }).then((catalog) => {
       this.catalogCache.set(profile, { at: Date.now(), catalog });
       return catalog;
@@ -657,6 +663,10 @@ export class PluginRoom {
       this.catalogInflight.delete(profile);
     });
     this.catalogInflight.set(profile, pending);
+    if (cached) {
+      pending.catch(() => {});
+      return cached.catalog;
+    }
     return pending;
   }
 

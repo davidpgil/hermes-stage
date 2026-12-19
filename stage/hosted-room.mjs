@@ -17,7 +17,7 @@ import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, pres
 import { probeProfileCapacities } from './profile-capacity.mjs';
 import { connectRaw } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
-import { loadRoomSnapshot, saveRoomState, skinAgentName, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
+import { loadRoomSnapshot, saveRoomState, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
 import { needsAnimationTick } from './status.mjs';
@@ -791,6 +791,12 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     return client.slashCatalog(profile);
   }, []);
 
+  const peekSkillCatalog = React.useCallback((profile) => {
+    const client = clientRef.current;
+    if (!client || typeof client.peekSlashCatalog !== 'function') return null;
+    return client.peekSlashCatalog(profile);
+  }, []);
+
   const submitSkill = React.useCallback(async (profile, command, display) => {
     const client = clientRef.current;
     if (!client) { setNotice('hosted room: not connected'); return false; }
@@ -1103,6 +1109,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         const members = buildRoomMembers(selected, (p) => displayName(
           p, skinForProfile(profileSkinsRef.current, p.name, skinRef.current), defaultAgentRef.current,
         ));
+        for (const member of members) {
+          const skin = skinForProfile(profileSkinsRef.current, member.profile, skinRef.current);
+          member.passAck = skinPassAck(skin) || '*nods*';
+        }
         const initial = initialSnapshotRef.current || {};
         const history = Array.isArray(initial.dialogue) && initial.dialogue.length
           ? initial.dialogue
@@ -1132,6 +1142,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
             borderColor: p.bubbleBorder || p.border,
             icon: profile.is_default ? profileIcon(profile, skin) : '',
             timestamps: profileTimestamps(settings.get(member.profile)),
+            passAck: skinPassAck(skin) || '*nods*',
           });
         }
         membersRef.current = memberMap;
@@ -1306,7 +1317,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
 
   return {
     bubbles: bubblesRef.current, statuses, notice, setNotice, tick, online, submit, approvals, respond,
-    loadSkillCatalog, submitSkill, attachClipboardImage, attachImage,
+    loadSkillCatalog, peekSkillCatalog, submitSkill, attachClipboardImage, attachImage,
     redirectProfile, interruptProfile, skillsRevision,
     bootPhase, bootAt: bootAtRef.current,
     bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),

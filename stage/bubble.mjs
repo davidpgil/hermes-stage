@@ -207,6 +207,8 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
     kind: 'copy',
     registerClickArea,
     offset: Number(hitOffset || 0),
+    padX: 1,
+    padY: 1,
     build: () => ({
       onCopy: () => {
         const ok = onCopy(clipboardText);
@@ -277,12 +279,12 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
                 ? (stamp ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, stamp) : null)
                 : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
                   `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`)),
-          h(Box, { ref: copyRef, width: 2, flexShrink: 0, justifyContent: 'flex-end' },
+          h(Box, { ref: copyRef, width: 4, height: 1, flexShrink: 0, justifyContent: 'flex-end' },
             h(Text, {
               color: copied ? (t.ok || '#4caf50') : t.muted,
               dimColor: !copied,
               bold: copied,
-            }, copied ? '☑' : '⧉'))),
+            }, copied ? ' ☑ ' : ' ⧉ '))),
         b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
         parts.map((part, i) => {
           if (part.kind === 'reasoning') {

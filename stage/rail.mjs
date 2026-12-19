@@ -61,7 +61,7 @@ export function nextTabScroll(current, delta, count) {
   return Math.max(0, Math.min(count - 1, current + delta));
 }
 
-export function orderTabsByLastSpeech(roster, bubbles) {
+export function orderTabsByLastSpeech(roster, bubbles, unread = {}) {
   const rows = Array.isArray(roster) ? roster : [];
   const last = new Map();
   for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
@@ -76,8 +76,25 @@ export function orderTabsByLastSpeech(roster, bubbles) {
     if (!Number.isFinite(at)) continue;
     if (!last.has(bubble.speaker) || at > last.get(bubble.speaker)) last.set(bubble.speaker, at);
   }
-  const entries = rows.map((row, index) => ({ row, index, at: last.get(row.name) ?? null }));
+  const unreadCount = (name) => {
+    if (!unread || typeof unread !== 'object') return 0;
+    const n = Number(unread[name] || 0);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const entries = rows.map((row, index) => ({
+    row,
+    index,
+    at: last.get(row.name) ?? null,
+    unread: unreadCount(row.name) > 0,
+  }));
   entries.sort((a, b) => {
+    if (a.unread !== b.unread) return a.unread ? -1 : 1;
+    if (a.unread && b.unread) {
+      const ua = a.at === null ? 0 : a.at;
+      const ub = b.at === null ? 0 : b.at;
+      if (ua !== ub) return ub - ua;
+      return a.index - b.index;
+    }
     if (a.at === b.at) return a.index - b.index;
     if (a.at === null) return 1;
     if (b.at === null) return -1;
@@ -134,7 +151,7 @@ const RAIL_BUTTON_ROWS = 3;
 const RAIL_BUTTON_GAP = 0;
 export const SIDEBAR_ROW_STRIDE = RAIL_BUTTON_ROWS + RAIL_BUTTON_GAP;
 export const RAIL_STAGE_GAP_ROWS = 1;
-export const SCROLLBAR_WIDTH = 1;
+export const SCROLLBAR_WIDTH = 3;
 export const RIGHT_GAP = 1;
 export const TIMELINE_WIDTH = 12;
 

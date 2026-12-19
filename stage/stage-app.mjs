@@ -168,10 +168,11 @@ function Stage() {
     }, 0);
     return () => clearTimeout(timer);
   }, [view, activeProfileRow && activeProfileRow.profile]);
-  // Tab order is a render-time projection: the profile that spoke most recently
-  // moves to the far left. The frozen room roster itself is not reordered.
-  const orderedRoster = memoFrom(orderedRosterRef, [room.roster, room.bubbles], () =>
-    orderTabsByLastSpeech(room.roster, room.bubbles));
+  // Tab order is a render-time projection: unread tabs float to the top in
+  // notification time order, then the profile that spoke most recently.
+  // The frozen room roster itself is not reordered.
+  const orderedRoster = memoFrom(orderedRosterRef, [room.roster, room.bubbles, room.unread], () =>
+    orderTabsByLastSpeech(room.roster, room.bubbles, room.unread));
   // A profile's bubble edge uses the same accent color as its rail avatar block.
   const speakerColors = memoFrom(speakerColorsRef, [room.roster, room.profileSkins, room.skinRevision], () => profileColorMap(room.roster, room.profileSkins));
   // Every seated profile keeps a rail button, including a sleeping one, so its
@@ -396,8 +397,16 @@ function Stage() {
       return;
     }
     let cancelled = false;
-    setSkillCatalogState('loading');
-    setSkillCatalogError('');
+    const peek = typeof room.peekSkillCatalog === 'function' ? room.peekSkillCatalog(skillsProfile) : null;
+    if (peek) {
+      setSkillCatalog(slashCatalogItems(peek));
+      setSkillCatalogState('ready');
+      setSkillCatalogError('');
+    } else {
+      setSkillCatalog(slashCatalogItems(null));
+      setSkillCatalogState('ready');
+      setSkillCatalogError('');
+    }
     room.loadSkillCatalog(skillsProfile).then((cat) => {
       if (cancelled) return;
       setSkillCatalog(slashCatalogItems(cat));
@@ -405,12 +414,13 @@ function Stage() {
       if (cat && cat.warning) room.setNotice(cat.warning);
     }).catch((e) => {
       if (cancelled) return;
-      setSkillCatalog([]);
+      if (peek) return;
+      setSkillCatalog(slashCatalogItems(null));
       setSkillCatalogState('error');
       setSkillCatalogError(e.message);
     });
     return () => { cancelled = true; };
-  }, [menuKind, skillsProfile, room.loadSkillCatalog, room.setNotice, room.skillsRevision]);
+  }, [menuKind, skillsProfile, room.loadSkillCatalog, room.peekSkillCatalog, room.setNotice, room.skillsRevision]);
 
   const slashVisible = Math.max(0, Math.min(12, menuBudget));
 
@@ -1089,9 +1099,6 @@ function Stage() {
     : '';
 
   const bots = room.bots;
-  // Profile tabs follow the render-time speech order: the profile that spoke
-  // most recently is leftmost. Profiles that have not spoken stay behind the
-  // spoken ones in roster order; each tab un-dims as its profile connects.
   const tabs = tabRoster.map((r) => ({
     name: r.name,
     profile: r.profile,

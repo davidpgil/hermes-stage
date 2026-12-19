@@ -12,6 +12,7 @@ import {
 import { cleanInlineDiff } from './text-utils.mjs';
 import { normalizeDialogueEntries, normalizeMemberCursors } from './room-dialogue.mjs';
 import { MAX_STATE_MESSAGES, ROOM_STATE_PATH, showReasoning } from './stage-config.mjs';
+import { isPass, passFlavor } from './room-protocol.mjs';
 
 
 export const newId = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -84,6 +85,11 @@ export function skinAgentName(skin) {
   const b = (skin && skin.branding) || {};
   const n = String(b.agent_name || '').trim();
   return n ? n.replace(/\s+Agent$/i, '') : '';
+}
+
+export function skinPassAck(skin) {
+  const b = (skin && skin.branding) || {};
+  return String(b.pass_ack || '').trim();
 }
 
 function skinIcon(skin) {
@@ -201,36 +207,27 @@ export function lensBubbles(all, view) {
   });
 }
 
-function formatPeerList(names) {
-  const unique = [...new Set((Array.isArray(names) ? names : []).filter(Boolean))];
-  if (!unique.length) return 'another profile';
-  if (unique.length === 1) return unique[0];
-  return `${unique.slice(0, -1).join(', ')} and ${unique[unique.length - 1]}`;
-}
-
 /**
- * A profile lens keeps only messages to the user. When the profile relays a
- * message by mentioning peers, its own lens shows a dim thought summary
- * ("messaged <peers>") instead of the full peer body. STAGE keeps the
- * actual relayed message.
+ * A profile lens keeps that member's replies in full, including replies that
+ * mention peers to pull them into the next round. Hiding those bodies behind a
+ * thought summary made user-facing answers vanish from the sender's lens.
+ * STAGE already shows the same body. Bot-to-bot DMs stay a feed rewrite, not
+ * this projection.
  */
-export function displayBubble(b, view) {
-  if (view === 'stage') return b;
-  const peerNames = Array.isArray(b && b.peerNames) ? b.peerNames.filter(Boolean) : [];
-  const peerTargets = Array.isArray(b && b.peerTargets) ? b.peerTargets.filter(Boolean) : [];
-  const asksPeer = (b && b.asksPeer === true) || peerNames.length > 0;
-  if (b && b.role === 'bot' && b.speaker === view && asksPeer) {
-    const summary = `💭 messaged ${formatPeerList(peerNames.length ? peerNames : peerTargets)}`;
+export function displayBubble(b, _view) {
+  if (!b) return b;
+  const n = String(b.text || '').trim();
+  const standBy = b.passed === true
+    || /^\(?\s*pass\s*\)?\.?$/i.test(n)
+    || /^\s*\[silent\]\s*$/i.test(n);
+  if (standBy) {
+    const flavor = passFlavor({ parts: b.parts, passAck: b.passAck });
+    if (b.text === flavor && b.machine === true) return b;
     return {
       ...b,
+      text: flavor,
       machine: true,
-      speaker: '',
-      text: summary,
-      parts: [{ kind: 'text', text: summary }],
-      asksPeer: false,
-      peerTargets: [],
-      peerNames: [],
-      tag: 'thought',
+      parts: [{ kind: 'text', text: flavor }],
     };
   }
   return b;
@@ -332,8 +329,9 @@ export function finalizeTurnBubble(log, { turnId, member, payload, at = Date.now
     ? rawParts
     : rawParts.filter((part) => part.kind !== 'reasoning');
   const text = finalBubbleText(baseParts, data.text);
-  const passed = data.passed === true;
-  const finalText = passed && !text ? '(pass)' : text;
+  const passed = data.passed === true || isPass(text);
+  const flavor = passed ? passFlavor({ parts: baseParts, passAck: member && member.passAck }) : '';
+  const finalText = passed ? flavor : text;
   const parts = ensureFinalText(baseParts, finalText);
   const next = {
     ...bubble,
@@ -343,6 +341,8 @@ export function finalizeTurnBubble(log, { turnId, member, payload, at = Date.now
     done: true,
     streaming: false,
     passed,
+    machine: passed ? true : bubble.machine,
+    passAck: (member && member.passAck) || bubble.passAck,
     interrupted: data.interrupted === true,
     peerTargets: Array.isArray(data.peer_targets) ? data.peer_targets : [],
     peerNames: Array.isArray(data.peer_names) ? data.peer_names : [],

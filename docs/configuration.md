@@ -102,9 +102,9 @@ never reads a profile's `config.yaml` or `.env` itself.
   reasoning parts are kept in its bubbles. `HERMES_STAGE_SHOW_REASONING=0`
   (also `off`, `false`, or `no`) remains a global override that hides reasoning
   for every profile.
-- `display.timestamps` controls the bubble stamp. The stock default is off; set
-  `display.timestamps: true` in a profile's config to show stamps on its
-  bubbles. Bubbles persisted before this setting keep their stamp.
+- `display.timestamps` controls the bubble stamp. Stage shows stamps by default
+  on user and profile bubbles; set `display.timestamps: false` in a profile's
+  config to hide them. Bubbles persisted before this setting keep their stamp.
 - The profile's own skin branding is used for its display name when the profile
   has no `display_name`; the profile metadata still wins when present.
 
@@ -139,9 +139,9 @@ Stage bounds and caches the per-profile gateway work:
 - Session prewarm starts the default and focused profiles first, with at most
   two `session.create` calls in flight. Focusing a profile warms its session and
   its slash catalog in the background.
-- `commands.catalog` is cached per profile for 60 seconds and invalidated by a
-  `skills.changed` frame. The focused profile's catalog is preloaded after boot,
-  so opening the command menu is instant.
+- `commands.catalog` is cached per profile for 30 minutes and invalidated by a
+  `skills.changed` frame. A stale cache is served while a refresh runs. Typing
+  `/` paints the Stage slash rows immediately, then fills in the gateway catalog.
 - Per-profile display settings are fetched with a bounded fan-out and kept for
   the connection's lifetime; a reconnect refreshes them.
 

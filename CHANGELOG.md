@@ -4,6 +4,28 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-12-19
+
+### Fixed
+
+- A member reply that mentions a peer no longer hides its body in the sender's
+  profile lens. The old thought summary (`💭 messaged <peers>`) made answers to
+  the user vanish from that lens. The lens now keeps the full reply. Mentions
+  still pull the named peer into the next round. Bot-to-bot DMs stay a feed
+  rewrite.
+- Unread profile tabs float to the top of the rail in the order those
+  notifications arrived (newest first). After that, last-speech order is
+  unchanged. The frozen room roster is not reordered.
+- Typing `/` paints the Stage slash rows immediately. The gateway catalog is
+  cached and served stale-while-revalidate, so the menu no longer sits on
+  `loading commands…` until `commands.catalog` returns.
+- A `[SILENT]` or pass reply renders a dim stand-by line (the profile's
+  `pass_ack` flavor, or a short `used <tools>` line) instead of the marker.
+- Bubble timestamps show on profile replies as well as user messages unless a
+  profile sets `display.timestamps: false`.
+- The transcript scrollbar is three columns wide, and the copy icon uses a
+  four-column padded hit box.
+
 ## [1.5.0] - 2026-12-19
 
 ### Added

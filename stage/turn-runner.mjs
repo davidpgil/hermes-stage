@@ -9,7 +9,7 @@ import {
 } from './turn-parts.mjs';
 import { cleanInlineDiff, stripAnsi } from './text-utils.mjs';
 import {
-  generationOf, planMemberPrompt, citedPeers, now, sleep, norm, isPass,
+  generationOf, planMemberPrompt, citedPeers, now, sleep, norm, isPass, passFlavor,
   pickRuntimeFields, pickUsageFields,
 } from './room-protocol.mjs';
 
@@ -167,7 +167,7 @@ export function finalizeRow(room, row, payload) {
     }
     const passed = text ? isPass(text) : !hasToolPartInArray(row.parts);
     row.passed = passed;
-    row.text = passed ? '(pass)' : text;
+    row.text = passed ? passFlavor({ parts: row.parts, passAck: row.member && row.member.passAck }) : text;
     row.interrupted = status === 'interrupted';
     row.outcome = data.outcome;
     row.done = true;
@@ -388,7 +388,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     }
 
     const passed = row.passed === true;
-    const text = passed ? '(pass)' : (row.text || '');
+    const text = row.text || '';
     const cited = (passed || noPeers || row.interrupted) ? []
       : citedPeers(text, room.members, disc.heard, member.profile);
     if (!passed) {

@@ -25,11 +25,11 @@ a member session with `session.create {profile}`, submits turns with
 approvals stay in the plugin.
 
 Messages are public. Address every profile you want to message with `@name`;
-there is no broadcast address. When a member reply pulls in another member,
-the sender's profile lens shows a dim `💭 messaged <peers>` summary.
-`STAGE` keeps the full relayed message. A local bot-to-bot DM appears as a dim
-`<sender> messages <recipient>` row instead of a background command and reply
-body.
+there is no broadcast address. A member reply that mentions another member still
+shows its full body in the sender's profile lens; the mention only pulls the
+named peer into the next round. `STAGE` shows the same body. A local bot-to-bot
+DM appears as a dim `<sender> messages <recipient>` row instead of a background
+command and reply body.
 
 ## What you get
 
@@ -291,7 +291,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.5.0**
+Current release: **1.5.1**
 
 ## License
 

@@ -12,9 +12,11 @@ in the lens of the member it reached. User bubbles with no recorded targets
 (older persisted bare `STAGE` messages) follow the member who spoke most recently
 before them; before anyone has spoken, they appear in every lens.
 
-The left rail reorders at render time: the member that spoke most recently is
-topmost. Members that have not spoken keep their frozen roster order behind the
-spoken ones. The room roster itself never changes order. Every seated profile
+The left rail reorders at render time. Profiles with unread notifications float
+to the top in the order those notifications arrived (newest first). After that,
+the member that spoke most recently is topmost. Members that have not spoken keep
+their frozen roster order behind the spoken ones. The room roster itself never
+changes order. Every seated profile
 keeps its rail button while asleep, so its lens and historical dialogue bubbles
 stay visible. A sleeping button renders the dim empty-circle state; selecting it
 shows that profile's history without waking it. `STAGE` shows every stored bubble.
@@ -81,9 +83,9 @@ Mentions are highlighted in blue as `@name` tokens only. A bot reply containing
 `@name` is public and can pull that member into the next discussion round. A
 handle glued to punctuation (`@name:`, `@name.`) resolves normally.
 
-When a member reply addresses another member, the sender's profile lens shows a dim
-`💭 messaged <peers>` summary instead of the relay body. `STAGE` keeps the full
-relayed message.
+When a member reply addresses another member, the sender's profile lens still
+shows the full reply body. `STAGE` shows the same body. The mention pulls that
+member into the next discussion round.
 
 A local bot-to-bot DM appears as a dim, centered
 `<sender> messages <recipient>` row, not the raw `Background Process Finished`
@@ -161,14 +163,15 @@ reply or round budget.
 ## Copy, timeline, and scrollbar
 
 Completed bubbles always render their full frame. There is no collapse toggle.
-Each dialogue bubble has a clickable `⧉` icon that writes its text to the
-clipboard using OSC 52, plus `xclip` when a display is available. A successful
+Each dialogue bubble has a clickable `⧉` icon, padded to four columns, that writes its text to the
+clipboard using OSC 52, plus `xclip` when a display is available. The hit box is
+larger than the glyph. A successful
 copy briefly changes the icon to a checked `☑` box, then restores it; no notice
 row appears for a successful copy. A failed copy leaves the icon unchanged and
 reports `copy failed`. The transcript is a virtual window, not a full render of
 every stored bubble.
 
-In `STAGE`, the scrollbar is the far-right column and is clickable and draggable.
+In `STAGE`, the scrollbar is a three-column far-right track and is clickable and draggable.
 A year, month, and day tree sits immediately to its left. The selected year
 expands its months, the selected month expands its days, and unselected branches
 stay collapsed. Clicking a year or month selects and expands it; clicking a day

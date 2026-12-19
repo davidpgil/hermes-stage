@@ -30,7 +30,7 @@ export function normalizeProfileSettings(fullReply, reasoningReply) {
     display,
     approvals,
     showReasoning,
-    timestamps: display.timestamps === true,
+    timestamps: display.timestamps !== false,
   };
 }
 
@@ -41,9 +41,10 @@ export function profileShowsReasoning(settings, globalOverride = true) {
   return settings.showReasoning !== false;
 }
 
-/** Stock default is off; only an explicit display.timestamps: true shows stamps. */
+/** Stage default is on; only an explicit display.timestamps: false hides stamps. */
 export function profileTimestamps(settings) {
-  return Boolean(settings && typeof settings === 'object' && settings.timestamps === true);
+  if (!settings || typeof settings !== 'object') return true;
+  return settings.timestamps !== false;
 }
 
 /** Build the profile -> skin map from a gateway.ready payload (or connectRaw result). */
@@ -116,7 +117,7 @@ export async function fetchProfileSettings(rpc, profiles, { concurrency = PROFIL
         display: {},
         approvals: {},
         showReasoning: true,
-        timestamps: false,
+        timestamps: true,
         error: String((err && err.message) || err),
       }];
     }

@@ -24,7 +24,21 @@ export const MAX_EVENTS = 2000;
 export const now = () => Date.now() / 1000;
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const norm = (s) => String(s || '').trim();
-export const isPass = (s) => !norm(s) || /^\(?\s*pass\s*\)?\.?$/i.test(norm(s));
+export const isPass = (s) => {
+  const n = norm(s);
+  return !n || /^\(?\s*pass\s*\)?\.?$/i.test(n) || /^\s*\[silent\]\s*$/i.test(n);
+};
+
+/** Dim stand-by line for a pass or [SILENT] reply. */
+export function passFlavor({ parts, passAck } = {}) {
+  const tools = (Array.isArray(parts) ? parts : [])
+    .filter((part) => part && part.kind === 'tool' && part.name)
+    .map((part) => String(part.name));
+  const unique = [...new Set(tools)];
+  if (unique.length) return `used ${unique.slice(0, 3).join(', ')}`;
+  const phrase = String(passAck || '').trim();
+  return phrase || '*nods*';
+}
 
 /** Fields Stage's data row needs from session.info / session.usage; never store prompts or secrets. */
 const RUNTIME_INFO_FIELDS = [

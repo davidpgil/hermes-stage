@@ -3,7 +3,7 @@ import React from 'react';
 import { useBoxMetrics, measureElement } from 'ink';
 
 export function useClickArea(ref, {
-  key, kind, registerClickArea, build = () => ({}), deps = [], offset = 0,
+  key, kind, registerClickArea, build = () => ({}), deps = [], offset = 0, padX = 0, padY = 0,
 }) {
   const metrics = useBoxMetrics(ref);
   React.useEffect(() => {
@@ -20,13 +20,13 @@ export function useClickArea(ref, {
     }
     registerClickArea(key, {
       kind,
-      left: box.x,
-      top: box.y + offset,
-      width: box.width,
-      height: box.height,
+      left: box.x - padX,
+      top: box.y + offset - padY,
+      width: box.width + padX * 2,
+      height: box.height + padY * 2,
       ...build(box),
     });
     return () => registerClickArea(key, null);
-  }, [registerClickArea, key, kind, offset, metrics.width, metrics.height, metrics.hasMeasured, ...deps]);
+  }, [registerClickArea, key, kind, offset, padX, padY, metrics.width, metrics.height, metrics.hasMeasured, ...deps]);
   return metrics;
 }
