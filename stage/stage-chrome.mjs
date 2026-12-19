@@ -51,32 +51,16 @@ const STAGE_GALAXY_WIDTH = Math.max(...STAGE_GALAXY.map((line) => stringWidth(li
 
 const GALAXY_RAMP = ['text', 'primary', 'accent', 'label', 'border', 'muted'];
 
-function parseHex(value) {
-  if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) return null;
-  return [
-    parseInt(value.slice(1, 3), 16),
-    parseInt(value.slice(3, 5), 16),
-    parseInt(value.slice(5, 7), 16),
-  ];
-}
-
-function mixHex(a, b, t) {
-  const pa = parseHex(a);
-  const pb = parseHex(b);
-  if (!pa || !pb) return t < 0.5 ? a : b;
-  const channel = (i) => Math.round(pa[i] + (pb[i] - pa[i]) * t);
-  return `#${channel(0).toString(16).padStart(2, '0')}${channel(1).toString(16).padStart(2, '0')}${channel(2).toString(16).padStart(2, '0')}`;
-}
-
 function galaxyColorAt(x, y, t) {
   const cx = (STAGE_GALAXY_WIDTH - 1) / 2;
   const cy = (STAGE_GALAXY.length - 1) / 2;
   const maxR = Math.hypot(cx, cy);
   const radius = Math.min(1, Math.hypot((x + 0.5) - cx, (y + 0.5) - cy) / maxR);
-  const scaled = radius * (GALAXY_RAMP.length - 1);
-  const index = Math.min(GALAXY_RAMP.length - 2, Math.floor(scaled));
-  const fraction = scaled - index;
-  return mixHex(t[GALAXY_RAMP[index]], t[GALAXY_RAMP[index + 1]], fraction);
+  const index = Math.min(
+    GALAXY_RAMP.length - 1,
+    Math.round(radius * (GALAXY_RAMP.length - 1)),
+  );
+  return t[GALAXY_RAMP[index]];
 }
 
 /**
@@ -261,8 +245,8 @@ export function StageBanner({ columns, t, ref = null, rows = null }) {
     showHelp ? h(StageHelp, { columns, t }) : null);
 }
 
-export function StageTitleScreen({ columns, t, rows, ref = null }) {
-  const hint = 'PRESS SPACE TO BEGIN';
+export function StageTitleScreen({ columns, t, rows, ref = null, connecting = false }) {
+  const hint = connecting ? 'CONNECTING…' : 'PRESS SPACE TO BEGIN';
   const width = Math.max(20, columns - 2);
   const pad = ' '.repeat(Math.max(0, Math.floor((width - stringWidth(hint)) / 2)));
   return h(Box, {
@@ -274,7 +258,7 @@ export function StageTitleScreen({ columns, t, rows, ref = null }) {
   },
     h(StageBanner, { columns, t, rows }),
     h(Box, { flexGrow: 1 }),
-    h(Text, { color: t.primary, bold: true }, pad + hint),
+    h(Text, { color: connecting ? t.muted : t.primary, bold: !connecting }, pad + hint),
     h(Box, { height: 1 }));
 }
 
@@ -304,7 +288,6 @@ export function BootFrame({ columns, t, notice, focusedName, total, view, rows, 
   return h(Box, { flexDirection: 'column', paddingX: 1, height: rows, flexShrink: 0 },
     h(StagePanelBar, { focusedName, total, view, t, columns, version: STAGE_VERSION }),
     h(Box, { key: 'boot-banner-space', height: 1, flexShrink: 0 }),
-    h(StageBanner, { columns, t, rows }),
     h(Text, { color: t.muted }, `${spinner} Starting room (${bootStep(phase)}/3): ${bootPhaseLabel(phase)}. ${elapsed}s`),
     h(Text, { color: t.muted, dimColor: true }, 'Other profiles join after the default profile connects.'),
     notice ? h(Text, { color: t.error }, notice) : null);

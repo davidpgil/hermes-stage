@@ -275,9 +275,8 @@ export class PluginRoom {
    * Open hidden sessions before the first message. Failures stay quiet: the
    * next ensureSession call tries again. Does not mark a profile awake.
    *
-   * The fan-out is bounded and priority profiles (the default and the focused
-   * lens) start first, so a large roster does not queue every session.create
-   * ahead of the one the user is looking at.
+   * Pass only the profiles that should start ready (the default, and the
+   * focused lens). Other members open on their first addressed turn.
    */
   prewarmSessions(members, { priority = [], concurrency = 2 } = {}) {
     const list = (members || []).filter((m) => m && m.profile);

@@ -22,6 +22,14 @@ export const PROFILE_RANK = PROFILE_ORDER ? new Map(PROFILE_ORDER.map((n, i) => 
 export const MAX_STATE_MESSAGES = 0;
 
 export const RPC_TIMEOUT_MS = 60000;
+export const SESSION_CREATE_TIMEOUT_MS = Math.max(
+  RPC_TIMEOUT_MS,
+  Number(process.env.HERMES_STAGE_SESSION_CREATE_TIMEOUT_MS) || 180000,
+);
+
+export function rpcTimeoutMs(method) {
+  return method === 'session.create' ? SESSION_CREATE_TIMEOUT_MS : RPC_TIMEOUT_MS;
+}
 export const RESERVED_SLOTS = resolveReserved(process.env.HERMES_STAGE_RESERVED_SLOTS);
 export const RECONNECT_MAX = Math.max(0, Number(process.env.HERMES_STAGE_RECONNECT_MAX) || DEFAULT_MAX_ATTEMPTS);
 export const CAPACITY_TTL_MS = 30000;
@@ -38,7 +46,7 @@ export const ROOM_STATE_PATH = process.env.HERMES_STAGE_ROOM_STATE
 export const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
   || (ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json` : '');
 export const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
-export const STAGE_VERSION = '1.5.2';
+export const STAGE_VERSION = '1.5.3';
 
 export const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 

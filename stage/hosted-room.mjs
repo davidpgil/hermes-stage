@@ -1191,7 +1191,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         setFocusName(roomBots.find((b) => b.primary)?.name || roomBots[0]?.name || '');
         setOnline(true);
         setNotice((n) => (String(n).startsWith('hosted room:') ? '' : n));
-        void client.prewarmSessions(roomMembers, { priority: [primaryProfile] });
+        const primaryMember = roomMembers.find((m) => m.profile === primaryProfile) || roomMembers[0];
+        void client.prewarmSessions(primaryMember ? [primaryMember] : [], { priority: [primaryProfile] });
         preloadCatalog(primaryProfile, 0);
         void fetchProfileSettings(raw.rpc, selected).then((next) => {
           if (cancelled) return;

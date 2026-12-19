@@ -116,6 +116,7 @@ function Stage() {
   const { columns, rows } = useWindowSize();
   const [view, setView] = React.useState('stage');
   const [titleScreenOpen, setTitleScreenOpen] = React.useState(true);
+  const pendingTitleEnterRef = React.useRef(false);
   const {
     sidebarWidth, rightRailWidth, bodyWidth, reserveTimeline, showTimeline,
     transcriptWidth, bubbleWidth,
@@ -146,6 +147,11 @@ function Stage() {
   }, []);
   const room = useHostedRoom(viewRef, getActiveProfiles);
   roomRef.current = room;
+  React.useEffect(() => {
+    if (!titleScreenOpen || !room.online || !pendingTitleEnterRef.current) return;
+    pendingTitleEnterRef.current = false;
+    setTitleScreenOpen(false);
+  }, [room.online, titleScreenOpen]);
   const feedRefreshRef = React.useRef(null);
   feedRefreshRef.current = room.refreshFeed;
   const onVisibleProfiles = React.useCallback((keys) => {
@@ -882,7 +888,8 @@ function Stage() {
     }
     if (titleScreenOpen) {
       if (key.space || input === ' ') {
-        setTitleScreenOpen(false);
+        if (room.online) setTitleScreenOpen(false);
+        else pendingTitleEnterRef.current = true;
         return;
       }
       return;
@@ -1111,6 +1118,11 @@ function Stage() {
       h(Text, { color: t.warn || '#ffcc00', bold: true }, 'Hermes Stage needs at least 41 columns and 10 rows.'),
       h(Text, { color: t.muted }, `Current terminal: ${columns} columns by ${rows} rows. Resize to continue.`));
   }
+  if (titleScreenOpen) {
+    return h(StageTitleScreen, {
+      columns, t, rows, ref: bannerRef, connecting: !room.online,
+    });
+  }
   if (!room.online) {
     // The default profile is the only profile the first paint waits for; show the banner instead of a blank page.
     return h(BootFrame, {
@@ -1125,9 +1137,6 @@ function Stage() {
       elapsed: room.bootElapsed,
       tick: room.tick,
     });
-  }
-  if (titleScreenOpen) {
-    return h(StageTitleScreen, { columns, t, rows, ref: bannerRef });
   }
   const primary = bots.find((b) => b.primary) || bots[0];
   const primaryName = primary ? primary.name : 'primary bot';

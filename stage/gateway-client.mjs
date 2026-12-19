@@ -5,7 +5,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { ROOT, PY, RPC_TIMEOUT_MS, GRANT_CACHE_PATH, RESERVED_SLOTS, RECONNECT_MAX } from './stage-config.mjs';
+import { ROOT, PY, GRANT_CACHE_PATH, RESERVED_SLOTS, RECONNECT_MAX, rpcTimeoutMs } from './stage-config.mjs';
 import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
 
 // Dial target learned from a documented `gateway attach` reply: url, protocol and
@@ -170,7 +170,7 @@ function dialGrant(grant, onEvent, onRequest, onClose, onPhase, readyMs) {
         inFlight = Math.max(0, inFlight - 1);
         job.reject(new Error(`gateway RPC timeout: ${job.method}`));
         pump();
-      }, RPC_TIMEOUT_MS);
+      }, rpcTimeoutMs(job.method));
       pending.set(id, {
         resolve: (value) => { clearTimeout(timer); job.resolve(value); },
         reject: (error) => { clearTimeout(timer); job.reject(error); },

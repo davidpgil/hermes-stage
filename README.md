@@ -16,7 +16,9 @@ Stage chrome, STAGE button, and date rail remain visible.
 
 ![Hermes Stage title screen with the HERMES STAGE wordmark, HOW TO USE box, and PRESS SPACE TO BEGIN prompt](docs/images/hermes-stage-title.png)
 
-The title screen waits for Space before entering the room.
+The title screen paints immediately. While the gateway connects it shows
+`CONNECTING…`; when the room is online it shows `PRESS SPACE TO BEGIN`. Space
+during connect enters the room as soon as it is ready.
 
 The plugin opens one host-scoped gateway connection. For each profile it creates
 a member session with `session.create {profile}`, submits turns with
@@ -214,7 +216,12 @@ number keys, Up/Down plus Enter, Esc to deny, or the clickable choices. A green
 
 ## Startup and recovery
 
-Stage paints a boot frame while it starts:
+The title screen paints first, while the gateway connects. The hint reads
+`CONNECTING…` until the room is online, then `PRESS SPACE TO BEGIN`. Space
+during connect is queued and enters the room as soon as it is ready.
+
+A reconnect after the title is dismissed shows a short spinner instead of
+redrawing the galaxy:
 
 ```text
 ⠋ Starting room (1/3): minting the gateway ticket. 4s
@@ -222,9 +229,6 @@ Stage paints a boot frame while it starts:
 
 The steps are `(1/3)` minting the gateway ticket, `(2/3)` connecting to the
 gateway, and `(3/3)` seating the profiles.
-
-When the room is online, the title screen waits. Press **Space** to enter the
-room.
 
 The gateway dial target is cached per profile home in the Stage state directory.
 Later launches and reconnects mint only the host-scoped ticket. On a gateway
@@ -285,7 +289,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.5.2**
+Current release: **1.5.3**
 
 ## License
 

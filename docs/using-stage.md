@@ -263,13 +263,19 @@ authority for final text and approvals.
 
 ## Startup
 
-While the ticket, socket, and roster settle, the boot card shows an MIT-licensed
-ASCII galaxy above the `HERMES-STAGE` wordmark, then a `HOW TO USE` box capped to
-the logotype width: 4 columns when they fit inside it, else 3, then 2 truncated
-columns, then 1. When the block-letter logotype fits, the galaxy is stretched to
-the logotype width and left-aligned with it; narrow terminals keep the native
-galaxy width, cropped when needed, left-aligned with the `HERMES-STAGE` text
-fallback. The galaxy frame is the `galaxy` piece by @bas3line at ascii.rest.
+The title screen paints immediately, with an MIT-licensed ASCII galaxy above the
+`HERMES-STAGE` wordmark and a `HOW TO USE` box capped to the logotype width: 4
+columns when they fit inside it, else 3, then 2 truncated columns, then 1. When
+the block-letter logotype fits, the galaxy is stretched to the logotype width
+and left-aligned with it; narrow terminals keep the native galaxy width, cropped
+when needed, left-aligned with the `HERMES-STAGE` text fallback. The galaxy
+frame is the `galaxy` piece by @bas3line at ascii.rest. While the gateway
+connects the hint reads `CONNECTING…`; when the room is online it reads
+`PRESS SPACE TO BEGIN`. Space during connect enters the room as soon as it is
+ready.
+
+A reconnect after the title is dismissed shows a short spinner instead of
+redrawing the galaxy:
 
 ```text
 ⠋ Starting room (1/3): minting the gateway ticket. 4s
@@ -277,9 +283,6 @@ fallback. The galaxy frame is the `galaxy` piece by @bas3line at ascii.rest.
 
 The steps are `(1/3)` minting the gateway ticket, `(2/3)` connecting to the
 gateway, and `(3/3)` seating the profiles.
-
-When the room is online, the title screen waits. Press **Space** to enter the
-room. The hint sits at the bottom of the card: `PRESS SPACE TO BEGIN`.
 
 The dial URL, protocol, and ticket subprotocol prefix come from the documented
 `gateway attach` reply and are cached per profile home in the Stage state

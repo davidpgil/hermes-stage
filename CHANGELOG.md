@@ -4,6 +4,22 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.3] - 2026-12-19
+
+### Changed
+
+- The title screen paints immediately while the gateway connects. Space
+  during CONNECTING… enters the room as soon as it is online.
+- The title galaxy uses the six theme colors, not a unique hex per
+  character, so Ink does not lay out two thousand nodes on boot.
+- The connecting spinner no longer redraws the galaxy.
+- Boot only prewarms the default profile session. Other members open on
+  their first addressed turn, so a cold `session.create` is not queued
+  behind the rest of the roster.
+- `session.create` waits up to 180s (was 60s). A sleeping profile's first
+  turn was failing with `session_create_failed` while the gateway was
+  still opening the session.
+
 ## [1.5.2] - 2026-12-19
 
 ### Changed
