@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-19
+
+### Added
+
+- Unread counts are persisted with the room state and restored on relaunch, so
+  a profile's unread marker stays on the rail until that profile's lens is
+  opened. The counts ride the same snapshot as the bubbles they refer to, so a
+  restart restores both together.
+
 ## [1.4.0] - 2026-12-18
 
 ### Added

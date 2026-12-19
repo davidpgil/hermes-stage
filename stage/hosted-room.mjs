@@ -107,7 +107,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   const [approvals, setApprovals] = React.useState([]);
   const [runtimes, setRuntimes] = React.useState({});
   const [liveMetrics, setLiveMetrics] = React.useState({});
-  const [unread, setUnread] = React.useState({});
+  const [unread, setUnread] = React.useState(() => initialSnapshotRef.current.unread || {});
   const [queues, setQueues] = React.useState({});
   const [skillsRevision, setSkillsRevision] = React.useState(0);
   const [roster, setRoster] = React.useState([]);
@@ -149,6 +149,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   statusesRef.current = statuses;
   const focusNameRef = React.useRef('');
   focusNameRef.current = focusName;
+  const unreadRef = React.useRef(unread);
+  unreadRef.current = unread;
   const deadRef = React.useRef(false);
   const presenceRef = React.useRef({ awake: {}, holdUntil: {} });
   const cronSeenRef = React.useRef(new Set());
@@ -228,15 +230,17 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
 
   // Persist when no turn is still streaming. A same-height token does not
   // change this state, and a mid-turn wrap must not rewrite the whole room.
+  // Unread counts ride the same snapshot as the bubbles they refer to, so a
+  // relaunch restores both together.
   React.useEffect(() => {
     if (Array.isArray(bubbles) && bubbles.some((b) => b && b.done === false)) return undefined;
     const t = setTimeout(() => {
       const client = clientRef.current;
       if (!client || typeof client.exportDialogueState !== 'function') return;
-      saveRoomState(bubblesRef.current, client.exportDialogueState());
+      saveRoomState(bubblesRef.current, { ...client.exportDialogueState(), unread: unreadRef.current });
     }, 1000);
     return () => clearTimeout(t);
-  }, [bubbles]);
+  }, [bubbles, unread]);
 
   // Hold-expiry sweep: a cron-woken member goes back to sleep once its hold
   // elapses and it is not focused, busy, or holding an approval.

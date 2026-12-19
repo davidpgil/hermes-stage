@@ -44,6 +44,9 @@ the report land. Focused, busy, and approval-holding profiles stay awake. Mentio
 focus, and member-turn wakes have no hold and persist until Stage restarts.
 Sleeping is a UI state only. The gateway and cron jobs still run.
 
+Unread counts persist with the room state, so a profile's unread marker survives
+a Stage restart until you open that profile's lens.
+
 ## Composer
 
 The composer wraps a large draft instead of clipping it. It grows to at most

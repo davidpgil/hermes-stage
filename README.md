@@ -141,6 +141,8 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
 - **Up/Down/Left/Right** move the rail cursor without changing the active lens or
   clearing unread. **Enter** on an empty composer activates the highlighted
   profile.
+- Unread markers persist across a Stage restart until you open that profile's
+  lens.
 - **Click** a rail button to activate it. Sleeping profiles keep the dim
   empty-circle button; selecting one shows its history without waking it. Use
   `@name`, `@focus`, or a cron wake to wake it.
@@ -285,7 +287,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.4.0**
+Current release: **1.5.0**
 
 ## License
 

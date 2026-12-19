@@ -35,8 +35,8 @@ to Stage. Stage never receives a profile credential.
 Stage allowlists its host environment and the Hermes CLI environment. Provider
 secrets do not pass through Stage's environment.
 
-Stage writes the room transcript to
-`$HERMES_HOME/state/hermes-stage-room.json`, or to the path in
+Stage writes the room transcript, dialogue recap, member cursors, and unread
+counts to `$HERMES_HOME/state/hermes-stage-room.json`, or to the path in
 `HERMES_STAGE_ROOM_STATE`. Stage bounds saved text, parts, and paste bodies, and
 the state file has a byte budget.
 

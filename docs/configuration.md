@@ -165,12 +165,13 @@ entries are marked truncated. Machine rows, peer-DM bodies, background-process o
 cron output, command output, review summaries, and approval rows never enter a
 member prompt.
 
-The plugin persists a bounded dialogue recap and the member cursors with the
-transcript in `$HERMES_HOME/state/hermes-stage-room.json`, or the path in
-`HERMES_STAGE_ROOM_STATE`. Hidden gateway sessions are new after a relaunch, so the
-first prompt is seeded from the restored dialogue recap instead of a persisted
-cursor. A room state written by 0.99.11 without the recap fields restores its
-bubbles and paste bodies intact.
+The plugin persists a bounded dialogue recap, the member cursors, and the unread
+counts with the transcript in `$HERMES_HOME/state/hermes-stage-room.json`, or the
+path in `HERMES_STAGE_ROOM_STATE`. Unread counts are restored on relaunch, so a
+profile's unread marker stays until its lens is opened. Hidden gateway sessions
+are new after a relaunch, so the first prompt is seeded from the restored dialogue
+recap instead of a persisted cursor. A room state written by 0.99.11 without the
+recap fields restores its bubbles and paste bodies intact.
 
 The 1.0 contract freezes the CLI name `hermes stage`, the version 1 state file,
 and these environment variables:

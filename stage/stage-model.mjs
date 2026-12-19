@@ -16,8 +16,18 @@ import { MAX_STATE_MESSAGES, ROOM_STATE_PATH, showReasoning } from './stage-conf
 
 export const newId = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
+export function normalizeUnread(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [name, value] of Object.entries(raw)) {
+    const n = Number(value);
+    if (name && Number.isFinite(n) && n > 0) out[name] = Math.floor(n);
+  }
+  return out;
+}
+
 export function loadRoomSnapshot(path = ROOM_STATE_PATH) {
-  const empty = { bubbles: [], dialogue: [], memberCursors: {}, hasDialogue: false };
+  const empty = { bubbles: [], dialogue: [], memberCursors: {}, hasDialogue: false, unread: {} };
   if (!path) return empty;
   try {
     const raw = readFileSync(path, 'utf8');
@@ -30,6 +40,7 @@ export function loadRoomSnapshot(path = ROOM_STATE_PATH) {
       dialogue: hasDialogue ? normalizeDialogueEntries(object.dialogue) : [],
       memberCursors: normalizeMemberCursors(object.memberCursors),
       hasDialogue,
+      unread: normalizeUnread(object.unread),
     };
   } catch {
     return empty;
@@ -47,8 +58,9 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
     const source = dialogueState && typeof dialogueState === 'object' ? dialogueState : {};
     const dialogue = normalizeDialogueEntries(source.dialogue);
     const memberCursors = normalizeMemberCursors(source.memberCursors);
+    const unread = normalizeUnread(source.unread);
     const reservedBytes = Buffer.byteLength(JSON.stringify({
-      version: 1, savedAt, bubbles: [], dialogue, memberCursors,
+      version: 1, savedAt, bubbles: [], dialogue, memberCursors, unread,
     }), 'utf8');
     const clean = serializeRoomBubbles(bubbles, MAX_STATE_MESSAGES, reservedBytes);
     const dir = dirname(path);
@@ -60,6 +72,7 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
       bubbles: clean,
       dialogue,
       memberCursors,
+      unread,
     }), { mode: 0o600 });
     renameSync(tmp, path);
   } catch {
