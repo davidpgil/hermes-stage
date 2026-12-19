@@ -83,6 +83,31 @@ colors:
   bubble_border: "#2c6cf2"
 ```
 
+The gateway sends each served profile's resolved skin in the `gateway.ready`
+payload (`profile_skins`, plus the connection's own `skin` and `skin_profile`).
+Stage uses a profile's `colors.bubble_border` for that profile's rail avatar
+block and bubble edge; the deterministic per-profile palette remains the
+fallback when a skin defines no border colour. A live `skin.changed` frame
+recolours that profile without rebuilding the room. The icon rule is unchanged:
+only the primary row carries the launch-skin icon.
+
+## Per-profile display settings
+
+Stage reads each profile's presentation config through the gateway's
+`config.get` RPC (`key: full` and `key: reasoning`) with a bounded fan-out. It
+never reads a profile's `config.yaml` or `.env` itself.
+
+- `display.show_reasoning` (or the `reasoning` getter's `display`) decides
+  whether that profile's member sessions enable `show_reasoning` and whether
+  reasoning parts are kept in its bubbles. `HERMES_STAGE_SHOW_REASONING=0`
+  (also `off`, `false`, or `no`) remains a global override that hides reasoning
+  for every profile.
+- `display.timestamps` controls the bubble stamp. The stock default is off; set
+  `display.timestamps: true` in a profile's config to show stamps on its
+  bubbles. Bubbles persisted before this setting keep their stamp.
+- The profile's own skin branding is used for its display name when the profile
+  has no `display_name`; the profile metadata still wins when present.
+
 ## Profile model and capacity
 
 `profiles.list` returns an empty `model` for non-default profiles, and the hosted
@@ -95,12 +120,30 @@ capacity broker (`stage/profile-capacity.py`) for:
 
 The broker runs inside one profile's home. It reads only that profile's top-level
 `model:` block, binds the profile's own secret scope through `agent.secret_scope`,
-and probes only a local or LAN endpoint. The key is used for that probe only and
-is never returned. Remote endpoints are not probed; the probe falls back to a one-slot label, and every HTTP redirect is refused. Slot counts are a llama-server
-feature.
+and probes only a local or LAN endpoint. An unquoted inline YAML comment on a
+`model` value is stripped before the endpoint is parsed, so a profile whose
+`base_url` carries a trailing comment is still probed. The key is used for that
+probe only and is never returned. Remote endpoints are not probed; the probe
+falls back to a one-slot label, and every HTTP redirect is refused. Slot counts
+are a llama-server feature.
 
 The probe is display-only. The gateway's discussion policy owns admission. A
-probe failure gives a single-slot label rather than blocking the room.
+probe failure gives a single-slot label rather than blocking the room. Probes
+run through a bounded pool (`HERMES_STAGE_CAPACITY_CONCURRENCY`, default 4) and
+results are cached for 30 seconds.
+
+## Profile loading
+
+Stage bounds and caches the per-profile gateway work:
+
+- Session prewarm starts the default and focused profiles first, with at most
+  two `session.create` calls in flight. Focusing a profile warms its session and
+  its slash catalog in the background.
+- `commands.catalog` is cached per profile for 60 seconds and invalidated by a
+  `skills.changed` frame. The focused profile's catalog is preloaded after boot,
+  so opening the command menu is instant.
+- Per-profile display settings are fetched with a bounded fan-out and kept for
+  the connection's lifetime; a reconnect refreshes them.
 
 ## Room updates
 
@@ -148,6 +191,9 @@ and these environment variables:
 - `HERMES_STAGE_RESERVED_SLOTS`: slots held back from the capacity label.
 - `HERMES_STAGE_RECONNECT_MAX`: reconnect attempt ceiling.
 - `HERMES_STAGE_RPC_INFLIGHT`: gateway RPC concurrency window (default 8).
+- `HERMES_STAGE_SHOW_REASONING`: set `0`/`off`/`false`/`no` to hide reasoning
+  for every profile; unset follows each profile's `display.show_reasoning`.
+- `HERMES_STAGE_CAPACITY_CONCURRENCY`: capacity-probe pool size (default 4).
 - `HERMES_STAGE_FORK`: Git fork used by the catalog release helper.
 
 The state file has these version 1 fields: `version`, `savedAt`, `bubbles`,

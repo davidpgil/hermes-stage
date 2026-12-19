@@ -62,6 +62,8 @@ export function handleEvent(room, params) {
       return;
     }
     if (params.type === 'skills.changed') {
+      room.catalogCache?.clear();
+      room.catalogInflight?.clear();
       room._append('skills.changed', {}, { kind: 'gateway', id: 'skills' });
       return;
     }
@@ -85,8 +87,10 @@ export function handleEvent(room, params) {
     if (type === 'reasoning.delta') {
       row.streamed = true;
       row.progressAt = Date.now();
-      row.parts = appendReasoningPart(row.parts, payload.text);
-      appendStream(room, row, type, { text: payload.text });
+      if (room.profileShowsReasoning(row.member.profile)) {
+        row.parts = appendReasoningPart(row.parts, payload.text);
+        appendStream(room, row, type, { text: payload.text });
+      }
       return;
     }
     if (type === 'message.delta' || type === 'message.interim') {
@@ -142,6 +146,7 @@ export function finalizeRow(room, row, payload) {
     const status = String(data.status || '');
     if (!Array.isArray(row.parts)) row.parts = [];
     if (!row.parts.some((part) => part.kind === 'reasoning')
+        && room.profileShowsReasoning(row.member.profile)
         && typeof data.reasoning === 'string' && data.reasoning.trim()) {
       row.parts = appendReasoningPart(row.parts, data.reasoning);
       appendStream(room, row, 'reasoning.delta', { text: data.reasoning });

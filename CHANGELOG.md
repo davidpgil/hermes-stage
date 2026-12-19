@@ -4,16 +4,19 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Fixed
-
-- A streaming bubble's in-place paint now follows the transcript viewport's
-  content offset and stays inside the viewport clip. A scrolled transcript no
-  longer paints its last line on the composer or status row.
+## [1.4.0] - 2026-12-18
 
 ### Added
 
+- Per-profile presentation settings are read from the gateway's `config.get`
+  RPC and the `gateway.ready` skin payload. Each profile's own skin
+  `bubble_border` drives its rail avatar and bubble edge (the deterministic
+  palette remains the fallback), `display.show_reasoning` decides whether its
+  sessions enable reasoning, and `display.timestamps` decides whether its
+  bubbles show a stamp (stock default off). A live `skin.changed` frame
+  recolours that profile without rebuilding the room.
+- `HERMES_STAGE_SHOW_REASONING=0` (also `off`, `false`, or `no`) remains a
+  global override that hides reasoning for every profile.
 - Client-run `/paste` and `/image <path>` in the profile-lens command menu.
   `/paste` queues the host clipboard image through the gateway's
   `clipboard.paste` RPC; `/image <path>` queues a local file through
@@ -24,6 +27,25 @@ All notable changes to Hermes Stage are documented here. The format follows
 - Client-run `/copy [N]` copies the focused profile's most recent reply (or the
   Nth most recent) to the clipboard through the existing clipboard path. It
   appears in the same client-run menu row class.
+
+### Changed
+
+- Profile loading is bounded and cached. Session prewarm starts the default and
+  focused profiles first with at most two creates in flight; focusing a profile
+  warms its session and slash catalog in the background. `commands.catalog` is
+  cached per profile for 60 seconds and invalidated by `skills.changed`.
+  Capacity probes run through a bounded pool and are cached for 30 seconds.
+  The focused profile's catalog is preloaded after boot so opening the command
+  menu is instant.
+
+### Fixed
+
+- The capacity helper strips an unquoted inline YAML comment from a profile's
+  `model.base_url` and `model.default`, so a profile whose endpoint carries a
+  trailing comment is probed instead of falling back to one slot.
+- A streaming bubble's in-place paint now follows the transcript viewport's
+  content offset and stays inside the viewport clip. A scrolled transcript no
+  longer paints its last line on the composer or status row.
 
 ## [1.3.9] - 2026-12-18
 

@@ -173,7 +173,7 @@ function Stage() {
   const orderedRoster = memoFrom(orderedRosterRef, [room.roster, room.bubbles], () =>
     orderTabsByLastSpeech(room.roster, room.bubbles));
   // A profile's bubble edge uses the same accent color as its rail avatar block.
-  const speakerColors = memoFrom(speakerColorsRef, [room.roster], () => profileColorMap(room.roster));
+  const speakerColors = memoFrom(speakerColorsRef, [room.roster, room.profileSkins, room.skinRevision], () => profileColorMap(room.roster, room.profileSkins));
   // Every seated profile keeps a rail button, including a sleeping one, so its
   // lens and historical dialogue bubbles stay visible and reachable. A sleeping
   // button renders the dim empty-circle state; selecting it shows history
@@ -1466,6 +1466,7 @@ function Stage() {
         registerClickArea,
         approvalNames,
         onVisibleProfiles,
+        skinMap: room.profileSkins,
         height: Math.max(6, rows - 1),
       }),
       content));

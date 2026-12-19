@@ -14,8 +14,9 @@ import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
-import { probeProfileCapacity } from './profile-capacity.mjs';
+import { probeProfileCapacities } from './profile-capacity.mjs';
 import { connectRaw } from './gateway-client.mjs';
+import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { loadRoomSnapshot, saveRoomState, skinAgentName, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
@@ -125,6 +126,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   const wsRef = React.useRef(null);
   const timerRef = React.useRef(null);
   const skinRef = React.useRef({});
+  const profileSkinsRef = React.useRef(new Map());
+  const profileSettingsRef = React.useRef(new Map());
+  const catalogPreloadRef = React.useRef(null);
+  const [skinRevision, setSkinRevision] = React.useState(0);
   const defaultAgentRef = React.useRef('');
   const themeRef = React.useRef(null);
   const seenRef = React.useRef(new Set());
@@ -183,6 +188,34 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     syncPresence();
   }, [syncPresence]);
 
+  // A live skin.changed frame carries one profile's resolved skin. Recolour the
+  // rail/bubble accent and member bubbles without rebuilding the room.
+  const recolorProfiles = React.useCallback(() => {
+    const skins = profileSkinsRef.current;
+    const paletteFor = (profile) => buildTheme(skinForProfile(skins, profile, skinRef.current));
+    botsRef.current = botsRef.current.map((bot) => {
+      const p = paletteFor(bot.profile);
+      return { ...bot, color: p.label, borderColor: p.bubbleBorder || p.border };
+    });
+    for (const [id, member] of membersRef.current) {
+      const p = paletteFor(member.profile);
+      membersRef.current.set(id, { ...member, color: p.label, borderColor: p.bubbleBorder || p.border });
+    }
+    setSkinRevision((n) => n + 1);
+  }, []);
+
+  // Warm the focused profile's slash catalog in the background so opening the
+  // menu is instant. Debounced so cycling focus does not queue a catalog call
+  // for every profile passed through.
+  const preloadCatalog = React.useCallback((profile, delayMs = 300) => {
+    if (!profile) return;
+    if (catalogPreloadRef.current) clearTimeout(catalogPreloadRef.current);
+    catalogPreloadRef.current = setTimeout(() => {
+      catalogPreloadRef.current = null;
+      void clientRef.current?.slashCatalog(profile).catch(() => {});
+    }, Math.max(0, delayMs));
+  }, []);
+
   // The 1 s tick drives spinners, streaming dots, the connecting blink, and
   // boot elapsed time. Run it only while one of those is visible; an idle room
   // re-renders on real state changes instead of once a second.
@@ -227,6 +260,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   React.useEffect(() => () => {
     deadRef.current = true;
     if (timerRef.current) clearInterval(timerRef.current);
+    if (catalogPreloadRef.current) clearTimeout(catalogPreloadRef.current);
     try { wsRef.current?.close(); } catch {}
   }, []);
 
@@ -327,6 +361,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           appendBubble({
             id: `ev-${ev.event_id}`, speaker: m.name, color: m.color, borderColor: m.borderColor,
             text: payload.passed ? '(pass)' : text, done: true, at, role: 'bot', icon: m.icon,
+            timestamps: m.timestamps,
             parts: finalPayload.parts, asksPeer: payload.asks_peer === true || mentionsAny(text, m.name),
             peerTargets: Array.isArray(payload.peer_targets) ? payload.peer_targets : [],
             peerNames: Array.isArray(payload.peer_names) ? payload.peer_names : [],
@@ -595,7 +630,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   const rosterKey = roster.map((r) => r.profile).join('|');
 
   const addFeedBubble = React.useCallback((bubble) => {
-    setLog((prev) => (prev.some((b) => b.id === bubble.id) ? prev : [...prev, bubble]));
+    const row = rosterRef.current.find((r) => r.name === bubble.speaker);
+    const stamped = row
+      ? { ...bubble, timestamps: profileTimestamps(profileSettingsRef.current.get(row.profile)) }
+      : bubble;
+    setLog((prev) => (prev.some((b) => b.id === stamped.id) ? prev : [...prev, stamped]));
   }, [setLog]);
 
   const markFeedUnread = React.useCallback((name) => {
@@ -845,9 +884,13 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     setFocusName(name);
     if (!wake) return;
     const row = rosterRef.current.find((r) => r.name === name || r.profile === name);
-    if (row) markAwake(row.profile);
+    if (row) {
+      markAwake(row.profile);
+      void clientRef.current?.prewarmSessions([{ profile: row.profile }]);
+      preloadCatalog(row.profile);
+    }
     setNotice(`focus: ${name}`);
-  }, [markAwake]);
+  }, [markAwake, preloadCatalog]);
 
   const cycleFocus = React.useCallback((direction = 1) => {
     const names = rosterRef.current.map((r) => r.name);
@@ -865,6 +908,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     let reconnectTimer = null;
     let reconnectAttempt = 0;
     const onEvent = (params) => {
+      if (params && params.type === 'skin.changed' && params.payload && params.payload.profile) {
+        profileSkinsRef.current.set(params.payload.profile, params.payload);
+        recolorProfiles();
+        return;
+      }
       try { clientRef.current?.handleEvent(params); } catch { /* a frame must not break the room */ }
     };
     const reconnect = async () => {
@@ -875,6 +923,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
       if (cancelled) { try { raw.ws.close(); } catch {} return; }
       wsRef.current = raw.ws;
       skinRef.current = raw.skin || skinRef.current || {};
+      profileSkinsRef.current = skinMapFromReady(raw);
+      recolorProfiles();
       const palette = buildTheme(skinRef.current);
       themeRef.current = palette;
       setTheme(palette);
@@ -891,17 +941,22 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
             reconnectNotice = 'profiles changed; restart Stage to apply the new roster';
           }
           profilesRef.current = rows;
+          const settings = await fetchProfileSettings(raw.rpc, rows);
+          profileSettingsRef.current = settings;
+          clientRef.current?.setProfileSettings(settings);
           const byProfile = new Map(rows.map((p) => [p.name, p]));
           const nextRoster = rosterRef.current.map((row) => {
             const profile = byProfile.get(row.profile);
             if (!profile) return row;
+            const skin = skinForProfile(profileSkinsRef.current, profile.name, skinRef.current);
             return {
               ...row,
-              name: displayName(profile, skinRef.current, defaultAgentRef.current),
+              name: displayName(profile, skin, defaultAgentRef.current),
               model: profile.model || row.model,
               home: profile.path || row.home,
-              icon: profile.is_default ? profileIcon(profile, skinRef.current) : row.icon,
+              icon: profile.is_default ? profileIcon(profile, skin) : row.icon,
               isDefault: !!profile.is_default,
+              timestamps: profileTimestamps(settings.get(profile.name)),
             };
           });
           rosterRef.current = nextRoster;
@@ -917,6 +972,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
               modelHint: row.model,
               home: row.home,
               primary: row.isDefault,
+              timestamps: row.timestamps,
             };
           });
         }
@@ -967,6 +1023,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         setBootPhase('roster');
         wsRef.current = raw.ws;
         skinRef.current = raw.skin || {};
+        profileSkinsRef.current = skinMapFromReady(raw);
         const palette = buildTheme(skinRef.current);
         themeRef.current = palette;
         setTheme(palette);
@@ -990,30 +1047,44 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           return 0;
         });
 
-        const rosterEntries = selected.map((p) => ({
-          profile: p.name,
-          name: displayName(p, skinRef.current, defaultAgentRef.current),
-          isDefault: !!p.is_default,
-          icon: p.is_default ? profileIcon(p, skinRef.current) : '',
-          connected: !!p.is_default,
-          model: p.model || '',
-          home: p.path || '',
-        }));
+        // Each profile's own presentation config (display toggles, reasoning
+        // visibility) comes from the gateway's config.get RPC. The fan-out is
+        // bounded; a failed profile keeps the safe defaults.
+        const settings = await fetchProfileSettings(raw.rpc, selected);
+        profileSettingsRef.current = settings;
+
+        const rosterEntries = selected.map((p) => {
+          const skin = skinForProfile(profileSkinsRef.current, p.name, skinRef.current);
+          return {
+            profile: p.name,
+            name: displayName(p, skin, defaultAgentRef.current),
+            isDefault: !!p.is_default,
+            icon: p.is_default ? profileIcon(p, skin) : '',
+            connected: !!p.is_default,
+            model: p.model || '',
+            home: p.path || '',
+            timestamps: profileTimestamps(settings.get(p.name)),
+          };
+        });
         rosterRef.current = rosterEntries;
         setRoster(rosterEntries);
 
-        const botEntries = rosterEntries.map((r) => ({
-          name: r.name,
-          profile: r.profile,
-          color: palette.label,
-          borderColor: palette.bubbleBorder || palette.border,
-          icon: r.icon,
-          primary: r.isDefault,
-          modelHint: r.model,
-          endpoint: '',
-          offline: false,
-          placeholder: false,
-        }));
+        const botEntries = rosterEntries.map((r) => {
+          const p = buildTheme(skinForProfile(profileSkinsRef.current, r.profile, skinRef.current));
+          return {
+            name: r.name,
+            profile: r.profile,
+            color: p.label,
+            borderColor: p.bubbleBorder || p.border,
+            icon: r.icon,
+            primary: r.isDefault,
+            modelHint: r.model,
+            timestamps: r.timestamps,
+            endpoint: '',
+            offline: false,
+            placeholder: false,
+          };
+        });
         botsRef.current = botEntries;
 
         const runtimesNext = {};
@@ -1025,7 +1096,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         setRuntimes(runtimesNext);
         setStatuses(statusesNext);
 
-        const members = buildRoomMembers(selected, (p) => displayName(p, skinRef.current, defaultAgentRef.current));
+        const members = buildRoomMembers(selected, (p) => displayName(
+          p, skinForProfile(profileSkinsRef.current, p.name, skinRef.current), defaultAgentRef.current,
+        ));
         const initial = initialSnapshotRef.current || {};
         const history = Array.isArray(initial.dialogue) && initial.dialogue.length
           ? initial.dialogue
@@ -1034,6 +1107,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           history,
           memberCursors: initial.memberCursors || {},
         });
+        client.setProfileSettings(settings);
         clientRef.current = client;
         const { room } = await client.ensureRoom(members);
         if (cancelled) return;
@@ -1042,15 +1116,18 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         const memberMap = new Map();
         for (const member of roomMembers) {
           const profile = profilesRef.current.find((p) => p.name === member.profile) || { name: member.profile };
-          const name = displayName(profile, skinRef.current, defaultAgentRef.current);
+          const skin = skinForProfile(profileSkinsRef.current, member.profile, skinRef.current);
+          const p = buildTheme(skin);
+          const name = displayName(profile, skin, defaultAgentRef.current);
           memberMap.set(member.member_id, {
             memberId: member.member_id,
             profile: member.profile,
             handle: member.handle,
             name,
-            color: palette.label,
-            borderColor: palette.bubbleBorder || palette.border,
-            icon: profile.is_default ? profileIcon(profile, skinRef.current) : '',
+            color: p.label,
+            borderColor: p.bubbleBorder || p.border,
+            icon: profile.is_default ? profileIcon(profile, skin) : '',
+            timestamps: profileTimestamps(settings.get(member.profile)),
           });
         }
         membersRef.current = memberMap;
@@ -1067,6 +1144,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
             connected: m.profile === defaultRow?.name,
             model: profileRow.model || '',
             home: profileRow.path || '',
+            timestamps: m.timestamps,
           };
         });
         const presence = initialPresence(roomRoster);
@@ -1079,21 +1157,27 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           presenceStatuses[row.name] = isAwake(presence, row.profile) ? 'ready' : 'not-ready';
         }
         setStatuses(presenceStatuses);
-        const roomBots = roomRoster.map((r) => ({
-          name: r.name, profile: r.profile,
-          color: palette.label, borderColor: palette.bubbleBorder || palette.border,
-          icon: r.icon, primary: r.isDefault, modelHint: r.model,
-          home: r.home, endpoint: '',
-          offline: false, placeholder: false,
-        }));
+        const roomBots = roomRoster.map((r) => {
+          const p = buildTheme(skinForProfile(profileSkinsRef.current, r.profile, skinRef.current));
+          return {
+            name: r.name, profile: r.profile,
+            color: p.label, borderColor: p.bubbleBorder || p.border,
+            icon: r.icon, primary: r.isDefault, modelHint: r.model,
+            timestamps: r.timestamps,
+            home: r.home, endpoint: '',
+            offline: false, placeholder: false,
+          };
+        });
         botsRef.current = roomBots;
         const runtimeNext = {};
         for (const b of roomBots) runtimeNext[b.name] = { model: b.modelHint };
         setRuntimes(runtimeNext);
+        const primaryProfile = roomBots.find((b) => b.primary)?.profile || roomBots[0]?.profile || '';
         setFocusName(roomBots.find((b) => b.primary)?.name || roomBots[0]?.name || '');
         setOnline(true);
         setNotice((n) => (String(n).startsWith('hosted room:') ? '' : n));
-        void client.prewarmSessions(roomMembers);
+        void client.prewarmSessions(roomMembers, { priority: [primaryProfile] });
+        preloadCatalog(primaryProfile, 0);
 
         // Persisted transcript is local; drop bubbles from profiles that are not
         // seated in this room so an older room's speakers never leak into it.
@@ -1106,14 +1190,16 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
 
         // Capacity: a plugin-local, profile-scoped broker probes each profile's own
         // endpoint inside that profile's home. Stage never reads config or credentials;
-        // only slots/ctx and display metadata come back.
+        // only slots/ctx and display metadata come back. The probes run with a bounded
+        // pool and are cached for CAPACITY_TTL_MS.
         (async () => {
           const gates = new Map();
           const modelUpdates = new Map();
           let minSlots = Infinity;
           let maxCtx = 0;
+          const caps = await probeProfileCapacities(roomBots.map((b) => b.home));
           for (const bot of roomBots) {
-            const cap = await probeProfileCapacity(bot.home);
+            const cap = caps.get(bot.home) || { available: false, slots: 1, ctx: 0, model: '', base_url: '', error: '' };
             const endpoint = normalizeEndpoint(cap.base_url || '');
             if (cap.model) modelUpdates.set(bot.profile, cap.model);
             if (!endpoint) {
@@ -1194,7 +1280,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
       try { unsubscribe?.(); } catch {}
       try { wsRef.current?.close(); } catch {}
     };
-  }, [applyEvents, applyState]);
+  }, [applyEvents, applyState, recolorProfiles, preloadCatalog]);
 
   // Keep the focused profile's data row live. The gateway also streams
   // session.info / session.usage frames, which update the same map.
@@ -1221,6 +1307,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     bootPhase, bootAt: bootAtRef.current,
     bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
+    profileSkins: profileSkinsRef.current, skinRevision,
     bots: botsRef.current, tools, thinking, unread, clearUnread,
     queues, gates: gatesRef.current, capacity,
     refreshFeed: (profile) => { feedRef.current?.poll?.(profile); },

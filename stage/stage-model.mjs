@@ -11,7 +11,7 @@ import {
 } from './turn-parts.mjs';
 import { cleanInlineDiff } from './text-utils.mjs';
 import { normalizeDialogueEntries, normalizeMemberCursors } from './room-dialogue.mjs';
-import { MAX_STATE_MESSAGES, ROOM_STATE_PATH } from './stage-config.mjs';
+import { MAX_STATE_MESSAGES, ROOM_STATE_PATH, showReasoning } from './stage-config.mjs';
 
 
 export const newId = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -239,6 +239,7 @@ export function makeTurnBubble(turnId, member, at = Date.now()) {
     at,
     role: 'bot',
     icon: member.icon || '',
+    timestamps: member.timestamps,
     parts: [],
     asksPeer: false,
     peerTargets: [],
@@ -272,7 +273,7 @@ export function applyTurnStream(log, { turnId, member, type, payload, at = Date.
   if (type === 'message.start') {
     // The bubble already exists; keep it empty until the first part lands.
   } else if (type === 'reasoning.delta') {
-    parts = appendReasoningPart(parts, data.text);
+    if (showReasoning()) parts = appendReasoningPart(parts, data.text);
   } else if (type === 'message.delta' || type === 'message.interim') {
     if (data.text != null) parts = appendTextPart(parts, data.text);
   } else if (type === 'tool.start') {
@@ -311,9 +312,12 @@ export function finalizeTurnBubble(log, { turnId, member, payload, at = Date.now
   const index = list.findIndex((b) => b.id === id);
   let bubble = index >= 0 ? list[index] : (member ? makeTurnBubble(turnId, member, at) : null);
   if (!bubble) return list;
-  const baseParts = incoming && incoming.length
+  const rawParts = incoming && incoming.length
     ? incoming
     : (Array.isArray(bubble.parts) ? bubble.parts : []);
+  const baseParts = showReasoning()
+    ? rawParts
+    : rawParts.filter((part) => part.kind !== 'reasoning');
   const text = finalBubbleText(baseParts, data.text);
   const passed = data.passed === true;
   const finalText = passed && !text ? '(pass)' : text;

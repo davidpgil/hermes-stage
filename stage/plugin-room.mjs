@@ -25,6 +25,8 @@ import { RoomDialogueLog } from './room-dialogue.mjs';
 import { runDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
 import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens, sliceGraphemes } from './paste.mjs';
+import { showReasoning, CATALOG_TTL_MS } from './stage-config.mjs';
+import { profileShowsReasoning } from './profile-settings.mjs';
 
 export { buildMemberPrompt, resolveMentions, MAX_PROMPT_CHARS, MAX_RECENT_MESSAGE_CHARS, TRUNCATION_MARK } from './room-protocol.mjs';
 
@@ -78,6 +80,9 @@ export class PluginRoom {
     this.stoppedThrough = 0;
     this.slashChains = new Map();
     this.turnChains = new Map();
+    this.profileSettings = new Map();
+    this.catalogCache = new Map();
+    this.catalogInflight = new Map();
     // Each launch gets its own hidden member sessions. Reusing a titled
     // `Group: <room>` session would freeze that session's launch credentials;
     // after a config credential change the gateway refuses its turns
@@ -128,6 +133,8 @@ export class PluginRoom {
     this.stoppedThrough = 0;
     this.slashChains.clear();
     this.turnChains.clear();
+    this.catalogCache.clear();
+    this.catalogInflight.clear();
     // A reconnect after a config change also needs fresh sessions, not the
     // same launch-frozen credentials.
     this.sessionTitle = this._mintSessionTitle();
@@ -267,12 +274,49 @@ export class PluginRoom {
   /**
    * Open hidden sessions before the first message. Failures stay quiet: the
    * next ensureSession call tries again. Does not mark a profile awake.
+   *
+   * The fan-out is bounded and priority profiles (the default and the focused
+   * lens) start first, so a large roster does not queue every session.create
+   * ahead of the one the user is looking at.
    */
-  prewarmSessions(members) {
-    for (const member of members || []) {
-      if (!member || !member.profile) continue;
-      void this.ensureSession(member).catch(() => {});
-    }
+  prewarmSessions(members, { priority = [], concurrency = 2 } = {}) {
+    const list = (members || []).filter((m) => m && m.profile);
+    if (!list.length) return Promise.resolve();
+    const prioritySet = new Set((priority || []).filter(Boolean));
+    const ordered = [
+      ...list.filter((m) => prioritySet.has(m.profile)),
+      ...list.filter((m) => !prioritySet.has(m.profile)),
+    ];
+    const seen = new Set();
+    const queue = ordered.filter((m) => {
+      if (seen.has(m.profile)) return false;
+      seen.add(m.profile);
+      return true;
+    });
+    const limit = Math.max(1, Math.min(Number(concurrency) || 1, queue.length));
+    let next = 0;
+    const worker = async () => {
+      while (true) {
+        const index = next++;
+        if (index >= queue.length) return;
+        try {
+          await this.ensureSession(queue[index]);
+        } catch {
+          // A failed prewarm stays quiet; the next ensureSession retries.
+        }
+      }
+    };
+    return Promise.all(Array.from({ length: limit }, worker)).then(() => {});
+  }
+
+  /** Install the per-profile presentation settings fetched over the gateway. */
+  setProfileSettings(settings) {
+    this.profileSettings = settings instanceof Map ? settings : new Map(Object.entries(settings || {}));
+  }
+
+  /** Whether this profile's config shows reasoning (global env override wins). */
+  profileShowsReasoning(profile) {
+    return profileShowsReasoning(this.profileSettings.get(profile), showReasoning());
   }
 
   async _openSession(member) {
@@ -288,7 +332,9 @@ export class PluginRoom {
     void this.refreshRuntime(member.profile);
     // The gateway only streams reasoning.delta for a session whose show_reasoning
     // flag is on. This is a session-scoped display control, not a config write.
-    if (!this.reasoningSessions.has(sessionId)) {
+    // The profile's own display.show_reasoning decides; HERMES_STAGE_SHOW_REASONING=0
+    // remains a global override for a silent demo.
+    if (this.profileShowsReasoning(member.profile) && !this.reasoningSessions.has(sessionId)) {
       this.reasoningSessions.add(sessionId);
       try {
         await this.rpc('config.set', {
@@ -600,7 +646,18 @@ export class PluginRoom {
   }
 
   async slashCatalog(profile) {
-    return this.rpc('commands.catalog', { profile });
+    const cached = this.catalogCache.get(profile);
+    if (cached && Date.now() - cached.at < CATALOG_TTL_MS) return cached.catalog;
+    const inflight = this.catalogInflight.get(profile);
+    if (inflight) return inflight;
+    const pending = this.rpc('commands.catalog', { profile }).then((catalog) => {
+      this.catalogCache.set(profile, { at: Date.now(), catalog });
+      return catalog;
+    }).finally(() => {
+      this.catalogInflight.delete(profile);
+    });
+    this.catalogInflight.set(profile, pending);
+    return pending;
   }
 
   async sessionIdForProfile(profile) {

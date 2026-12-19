@@ -8,6 +8,7 @@ import stringWidth from 'string-width';
 import wrapAnsi from 'wrap-ansi';
 import { wrapDisplayLine, trimTrailingSpaces } from './text-utils.mjs';
 import { hasToolPartInArray, hasDiffPartInArray, ensureFinalText } from './turn-parts.mjs';
+import { showReasoning } from './stage-config.mjs';
 
 export function isAmbientMachine(b) {
   return Boolean(b && b.machine === true && b.peerIndicator !== true);
@@ -107,7 +108,7 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null, bodyWidth =
   const shownDisplay = b && b.done ? null : displayText;
   if (isAmbientMachine(b)) {
     const text = shownDisplay == null ? (b.text || '') : shownDisplay;
-    const metaRow = (b.tag || formatBubbleStamp(b.at)) ? 1 : 0;
+    const metaRow = (b.tag || (b.timestamps !== false && formatBubbleStamp(b.at))) ? 1 : 0;
     return machineRowLines(text, Math.max(8, bodyWidth)).length + metaRow + 1;
   }
   const width = Math.max(8, bubbleWidth - 2);
@@ -128,6 +129,7 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null, bodyWidth =
       return;
     }
     if (part.kind === 'reasoning') {
+      if (!showReasoning()) return;
       const reasoning = trimTrailingSpaces(part.text);
       if (!reasoning) return;
       lines += wrappedLineCount(`💭 ${reasoning}`, width);

@@ -24,7 +24,9 @@ the boot banner and frame. `hosted-room.mjs` is the hosted-room hook, and
 loop to `discussion-scheduler.mjs`, and its member turns to `turn-runner.mjs`.
 `room-dialogue.mjs` holds the persistent per-member dialogue cursor log and
 prompt-recap helpers. `room-protocol.mjs` holds shared constants and protocol
-helpers.
+helpers. `profile-settings.mjs` normalizes the per-profile `config.get` replies
+and the `gateway.ready` skin payload; `profile-capacity.mjs` wraps the
+profile-scoped capacity broker with a bounded pool and a short cache.
 
 Stage opens one authenticated WebSocket connection. `host-grant.py` mints the
 host-scoped ticket through the documented `hermes gateway attach` and
@@ -53,8 +55,27 @@ immediately and keeps a 15 s poll as a backstop.
 The gateway publishes `review.summary` with a session id and a formatted text
 payload. The plugin maps the session to its member and appends a dim machine row
 tagged `review`. The profile lens keeps the summary when it belongs to that
-profile. A global `skills.changed` signal bumps a catalog revision and refreshes
-an open profile skill menu without adding a transcript line.
+profile. A global `skills.changed` signal clears the per-profile catalog cache,
+bumps a catalog revision, and refreshes an open profile skill menu without
+adding a transcript line.
+
+## Profile settings and loading
+
+The gateway's `gateway.ready` frame carries the launch profile's resolved skin
+and a `profile_skins` map for the other served profiles. Stage keeps that map
+and applies a live `skin.changed` frame to the profile it names. Each profile's
+`display.show_reasoning` and `display.timestamps` come from the gateway's
+`config.get` RPC (`key: full` and `key: reasoning`), fetched with a bounded
+fan-out after `profiles.list`. The plugin never reads a profile's config file
+or `.env` directly.
+
+Per-profile gateway work is bounded and cached. Session prewarm starts the
+default and focused profiles first with at most two creates in flight; focusing
+a profile warms its session and slash catalog in the background. The catalog is
+cached per profile for 60 seconds and invalidated by `skills.changed`. Capacity
+probes run through a bounded pool and are cached for 30 seconds. The focused
+profile's catalog is preloaded after boot so opening the command menu is
+instant.
 
 ## Busy controls
 

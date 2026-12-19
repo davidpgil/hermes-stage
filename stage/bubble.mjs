@@ -12,6 +12,7 @@ import { toolTrailLabel } from './tool-labels.mjs';
 import { useClickArea } from './click-area.mjs';
 import { upsertToolPartInArray } from './turn-parts.mjs';
 import { clearStreamLine, noteStreamBox } from './stream-paint.mjs';
+import { showReasoning } from './stage-config.mjs';
 
 const h = React.createElement;
 const TOOL_CALL_COLOR = '#8A8F98';
@@ -220,7 +221,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
   const dots = b.done ? '' : '.'.repeat(1 + (tick % 3));
   const bubbleText = displayText == null ? (b.text || '') : displayText;
   const ambient = isAmbientMachine(b);
-  const stamp = formatBubbleStamp(b.at);
+  const stamp = b.timestamps === false ? '' : formatBubbleStamp(b.at);
 
   // System chatter gets its own full-width centred row: no bubble frame, no
   // speaker label. Anything a profile actually says or does keeps a bubble.
@@ -285,6 +286,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
         b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
         parts.map((part, i) => {
           if (part.kind === 'reasoning') {
+            if (!showReasoning()) return null;
             const reasoning = trimTrailingSpaces(part.text);
             if (!reasoning) return null;
             return h(Text, {

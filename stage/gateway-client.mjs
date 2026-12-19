@@ -232,7 +232,15 @@ function dialGrant(grant, onEvent, onRequest, onClose, onPhase, readyMs) {
         await ready;
         try { await rpc('client.capabilities', { server_requests: true }); } catch {}
         connected = true;
-        resolve({ ws, rpc, skin: readyPayload.skin || {} });
+        resolve({
+          ws,
+          rpc,
+          skin: readyPayload.skin || {},
+          skinProfile: readyPayload.skin_profile || '',
+          profileSkins: readyPayload.profile_skins && typeof readyPayload.profile_skins === 'object'
+            ? readyPayload.profile_skins
+            : {},
+        });
       } catch (e) {
         close(e);
       }

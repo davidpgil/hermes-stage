@@ -39,6 +39,33 @@ MODEL_FIELDS = {"default", "base_url", "key_env"}
 EMPTY = {"available": False, "slots": 1, "ctx": 0, "model": "", "base_url": "", "error": ""}
 
 
+def strip_yaml_comment(value: str) -> str:
+    """Drop an unquoted trailing ``#`` comment from a scalar value.
+
+    The profile configs carry inline comments such as
+    ``base_url: http://host:8112/v1  # hardcode-ok``. Keeping the comment made
+    the URL invalid for every non-default profile, so the probe silently fell
+    back to one slot. A ``#`` inside single or double quotes is data, not a
+    comment.
+    """
+    out: list[str] = []
+    quote = ""
+    for index, char in enumerate(value):
+        if quote:
+            out.append(char)
+            if char == quote:
+                quote = ""
+            continue
+        if char in "'\"":
+            quote = char
+            out.append(char)
+            continue
+        if char == "#" and (index == 0 or value[index - 1].isspace()):
+            break
+        out.append(char)
+    return "".join(out).strip()
+
+
 def read_model_block(path: Path) -> dict[str, str]:
     """Read only the top-level `model:` block, stopping at the next top-level key.
 
@@ -58,7 +85,10 @@ def read_model_block(path: Path) -> dict[str, str]:
                     break
                 m = re.match(r"^\s+([A-Za-z_]+):\s*(.*)$", line)
                 if m and m.group(1) in MODEL_FIELDS:
-                    out[m.group(1)] = m.group(2).strip().strip("'\"")
+                    value = strip_yaml_comment(m.group(2))
+                    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                        value = value[1:-1]
+                    out[m.group(1)] = value
     except OSError:
         return {}
     return out

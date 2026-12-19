@@ -4,6 +4,8 @@ import { Box, Text } from 'ink';
 import { useClickArea } from './click-area.mjs';
 import { fitText } from './text-utils.mjs';
 
+import { skinBorderColor } from './profile-settings.mjs';
+
 const PROFILE_COLORS = [
   '#e06c75', '#e5c07b', '#98c379', '#56b6c2', '#61afef', '#c678dd',
   '#d19a66', '#7f9cf5', '#f472b6', '#34d399', '#fbbf24', '#a78bfa',
@@ -19,18 +21,23 @@ export function profileAvatarColor(name) {
 /**
  * The exact avatar-block color for a rail tab. Pass the profile id (not the
  * display name) so it is the same hex as `profileColorMap(roster)` gives the
- * profile's chat-bubble edge.
+ * profile's chat-bubble edge. A profile skin's bubble_border wins when set;
+ * the deterministic palette is the fallback.
  */
-export function tabAvatarColor(tab) {
-  return profileAvatarColor(tab && (tab.profile || tab.name));
+export function tabAvatarColor(tab, skinMap = null) {
+  const profile = tab && (tab.profile || tab.name);
+  const skin = skinMap && typeof skinMap.get === 'function' ? skinMap.get(profile) : null;
+  return skinBorderColor(skin) || profileAvatarColor(profile);
 }
 
 /** Map a roster's display names to the same accent color their rail avatar uses. */
-export function profileColorMap(roster) {
+export function profileColorMap(roster, skinMap = null) {
   const map = new Map();
   for (const row of Array.isArray(roster) ? roster : []) {
     if (!row || !row.name) continue;
-    map.set(row.name, profileAvatarColor(row.profile || row.name));
+    const profile = row.profile || row.name;
+    const skin = skinMap && typeof skinMap.get === 'function' ? skinMap.get(profile) : null;
+    map.set(row.name, skinBorderColor(skin) || profileAvatarColor(profile));
   }
   return map;
 }
@@ -153,6 +160,7 @@ export function sidebarItemAt(area, row) {
 export function ProfileSidebar({
   tabs, view, cursor, unread, statuses, t, columns, tick,
   registerClickArea, approvalNames = new Set(), height = 20, onVisibleProfiles = null,
+  skinMap = null,
 }) {
   const metrics = railMetrics(columns);
   const width = metrics.width;
@@ -166,7 +174,7 @@ export function ProfileSidebar({
       key: item.name,
       kind: 'profile',
       label: item.name.split(' · ')[0],
-      color: tabAvatarColor(item),
+      color: tabAvatarColor(item, skinMap),
       active: view === item.name,
       pending: view !== item.name && cursor === item.name,
       asleep: st === 'not-ready',
