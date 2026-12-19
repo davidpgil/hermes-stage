@@ -14,6 +14,10 @@ message reaches the seated roster.
 Published screenshots pixelate private room content and profile labels. The
 Stage chrome, STAGE button, and date rail remain visible.
 
+![Hermes Stage title screen with the HERMES STAGE wordmark, HOW TO USE box, and PRESS SPACE TO BEGIN prompt](docs/images/hermes-stage-title.png)
+
+The title screen waits for Space before entering the room.
+
 The plugin opens one host-scoped gateway connection. For each profile it creates
 a member session with `session.create {profile}`, submits turns with
 `prompt.submit {profile}`, and reads the settled turn with
