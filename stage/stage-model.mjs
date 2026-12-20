@@ -354,19 +354,16 @@ export function finalizeTurnBubble(log, { turnId, member, payload, at = Date.now
   return list;
 }
 
-/** Target profile display names from a leading @handle, tolerant of trailing ':' or '.'. */
+/** Target profile display names from every resolved @handle, tolerant of trailing ':' or '.'. */
 export function resolveUserTargets(text, members) {
-  const raw = String(text || '').trim();
-  const first = raw.split(/\s+/)[0] || '';
-  const match = /^@([A-Za-z0-9][A-Za-z0-9._:-]*)/.exec(first);
-  if (!match) return [];
-  const handle = match[1].toLowerCase().replace(/[.:]+$/, '');
+  const raw = String(text || '');
   const out = [];
-  for (const m of members) {
-    const profile = String(m.profile || '').toLowerCase();
-    const short = String(m.name || '').split(' · ')[0].toLowerCase();
-    if (profile === handle || short === handle) {
-      if (!out.includes(m.name)) out.push(m.name);
+  for (const match of raw.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
+    const handle = match[1].toLowerCase().replace(/[.:]+$/, '');
+    for (const m of members) {
+      const profile = String(m.profile || '').toLowerCase();
+      const short = String(m.name || '').split(' · ')[0].toLowerCase();
+      if ((profile === handle || short === handle) && !out.includes(m.name)) out.push(m.name);
     }
   }
   return out;

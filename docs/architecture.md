@@ -116,9 +116,10 @@ The status glyph sits at the far left of each button, before the colored avatar.
 
 ## Discussion policy
 
-The plugin schedules responders: the member named by a leading mention, or the member who spoke
-last for a bare `STAGE` message (the default profile only before anyone has
-spoken). A buried `@handle` later in the message reaches nobody. It runs up to
+The plugin schedules responders: every member named by a resolved `@handle` in the
+user message, or the member who spoke last for a bare `STAGE` message (the default
+profile only before anyone has spoken). A member reply cites peers only by opening
+with a peer's `@handle`. It runs up to
 three rounds and uses `max(10, members × 3)` messages per discussion.
 
 ## Room awareness
@@ -159,8 +160,8 @@ A `message.member` event carries `peer_targets` and `peer_names` when a reply
 leads with another member's `@handle`. The reply still pulls that peer into the
 next round. The sender's profile lens keeps the full reply body; hiding it behind
 a thought summary made answers to the user vanish from that lens. `STAGE` shows
-the same body. The name resolver trims trailing `:` or `.` so a leading mention
-routes; a buried mention later in the message does not route. Bot-to-bot DMs stay
+the same body. The name resolver trims trailing `:` or `.` so a leading member-reply mention
+routes; a mention later in a member reply does not route. Bot-to-bot DMs stay
 a feed rewrite, not this projection.
 
 A local `message_agent` delivery records a `process_complete` row in the sender's

@@ -84,14 +84,28 @@ export const generationOf = (value) => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** Tokens in a user message: @handle only. There is no broadcast address. */
+/** Profiles named by any @handle in the text, deduped in first-seen order. There is no broadcast address. */
 export function resolveMentions(text, members) {
+  const raw = String(text || '');
+  const handles = new Map(members.map((m) => [String(m.handle || m.profile).toLowerCase(), m.profile]));
+  const out = [];
+  const seen = new Set();
+  for (const match of raw.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
+    // A handle glued to sentence punctuation (`@name:` / `@name.`) must still resolve:
+    // trim trailing separators that are not part of a profile name.
+    const h = match[1].toLowerCase().replace(/[.:]+$/, '');
+    const profile = handles.get(h);
+    if (profile && !seen.has(profile)) { seen.add(profile); out.push(profile); }
+  }
+  return out;
+}
+
+/** Profiles named by a leading @handle only; member replies cite peers by opening with their handle. */
+export function resolveLeadingMention(text, members) {
   const raw = String(text || '').trim();
   const first = raw.split(/\s+/)[0] || '';
   const match = /^@([A-Za-z0-9][A-Za-z0-9._:-]*)/.exec(first);
   if (!match) return [];
-  // A handle glued to sentence punctuation (`@name:` / `@name.`) must still resolve:
-  // trim trailing separators that are not part of a profile name.
   const h = match[1].toLowerCase().replace(/[.:]+$/, '');
   const handles = new Map(members.map((m) => [String(m.handle || m.profile).toLowerCase(), m.profile]));
   const profile = handles.get(h);
@@ -99,11 +113,12 @@ export function resolveMentions(text, members) {
 }
 
 /**
- * Profiles a user message addresses. A leading `@handle` routes to that member;
- * a message with no leading mention goes to the member who spoke last. A buried
- * `@handle` later in the message reaches nobody. Before anyone has spoken, a
- * bare message belongs to the default profile (the first seated member), so the
- * first bubble is visible in that profile's lens and STAGE, not every lens.
+ * Profiles a user message addresses. Every resolved @handle in the message
+ * wins over the last speaker; a message with no resolved mention goes to the
+ * member who spoke last, or to the default profile before anyone has spoken
+ * (the first seated member), so the first bubble is visible in that profile's
+ * lens and STAGE, not every lens. A member reply cites peers with a leading
+ * @handle only (resolveLeadingMention).
  */
 export function resolveResponders({ mentioned = [], members = [], lastSpeaker = null }) {
   const list = (Array.isArray(members) ? members : []).filter((m) => m && m.profile);
@@ -115,7 +130,7 @@ export function resolveResponders({ mentioned = [], members = [], lastSpeaker = 
 
 /** Peers cited by a member reply, excluding the speaker and already-heard members. */
 export function citedPeers(text, members, heard, speaker) {
-  return resolveMentions(text, members).filter((p) => p !== speaker && !heard.has(p));
+  return resolveLeadingMention(text, members).filter((p) => p !== speaker && !heard.has(p));
 }
 
 export function budgetFor(rosterSize) {

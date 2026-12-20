@@ -8,9 +8,10 @@ limited to six members and no sharding is needed.
 it shows user messages addressed to that profile and that profile's own replies,
 not another profile's exchange. A bare message in
 `STAGE` stays in `STAGE` and goes to the member who spoke last; before anyone has
-spoken, it goes to the default profile. Address every profile you want to
-message with `@name`; a user bubble appears in each lens it addresses and in
-`STAGE`, never in unrelated lenses.
+spoken, it goes to the default profile. Mention one or more profiles with `@name`
+anywhere in the message; every resolved mention receives it, and the last speaker is
+not added. A user bubble appears in each lens it addresses and in `STAGE`, never in
+unrelated lenses.
 
 Published screenshots pixelate private room content and profile labels. The
 Stage chrome, STAGE button, and date rail remain visible.
@@ -137,9 +138,10 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   only that member is routed.
 - A user bubble appears in the lens of every profile it was addressed to and in
   `STAGE`; unrelated profile lenses stay empty.
-- `@name` routes one message to that member; address each profile you want to
-  message. Display names are normalized to profile handles before sending. There
-  is no broadcast address.
+- Mention one or more profiles with `@name` anywhere in the message; every
+  resolved mention receives it and the last speaker is not added. Display names
+  are normalized to profile handles before sending. There is no broadcast
+  address.
 - **Tab / Shift+Tab** cycles and activates profile lenses.
 - **Up/Down/Left/Right** move the rail cursor without changing the active lens or
   clearing unread. **Enter** on an empty composer activates the highlighted
@@ -292,7 +294,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.6.1**
+Current release: **1.6.2**
 
 ## License
 

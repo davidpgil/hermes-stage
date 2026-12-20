@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.2] - 2026-12-19
+
+### Fixed
+
+- A user message that mentions one or more profiles anywhere in the message
+  routes only to those profiles and ignores the last speaker. Mention resolution
+  scans every resolved `@handle`, not just the first token. Member replies still
+  cite peers only with a leading `@handle`.
+
 ## [1.6.1] - 2026-12-19
 
 ### Fixed

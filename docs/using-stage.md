@@ -77,10 +77,12 @@ A bare message in `STAGE` goes to the member who spoke last; before anyone has
 spoken, it goes to the default profile. A bare message in a profile lens is
 prefixed with that member's `@handle`, so only that member is routed.
 
-A leading `@name` addresses that member. The first token is the addressee; a
-buried `@handle` later in the message reaches nobody. One message cannot answer
-the user and ping a teammate. Display names are normalized to profile handles
-before sending. There is no broadcast address.
+Any `@name` anywhere in a user message addresses that member. One or more
+resolved handles route the message only to those profiles; a message with no
+resolved handle goes to the last speaker (default before anyone has spoken).
+Display names are normalized to profile handles before sending. There is no
+broadcast address. A member reply cites a peer only when it starts with that
+peer's `@handle`.
 Mentions are highlighted in blue as `@name` tokens only. A bot reply that starts
 with `@name` is public and can pull that member into the next discussion round. A
 handle glued to punctuation (`@name:`, `@name.`) resolves normally.
