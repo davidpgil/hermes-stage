@@ -37,9 +37,10 @@ export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0
         return;
       }
       const firstIndex = round === startRound ? startIndex : 0;
-      const responders = (round === 0
+      const pool = round === 0
         ? disc.responders
-        : [...disc.cited].filter((p) => !disc.heard.has(p))).slice(firstIndex);
+        : [...disc.cited].filter((p) => !disc.heard.has(p));
+      const responders = pool.slice(firstIndex);
       if (!responders.length) {
         room._append('room.activity', {
           discussion_event_id: disc.eventId,
@@ -50,7 +51,8 @@ export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0
         finishDiscussion(room, disc);
         return;
       }
-      for (let offset = 0; offset < responders.length; offset += 1) {
+      let offset = 0;
+      while (offset < responders.length) {
         if (disc.cancelled) {
           room._append('room.activity', {
             discussion_event_id: disc.eventId,
@@ -61,7 +63,8 @@ export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0
           finishDiscussion(room, disc);
           return;
         }
-        if (disc.messages >= budget) {
+        const available = Math.max(0, budget - disc.messages);
+        if (available <= 0) {
           disc.bounded = true;
           disc.pausedRound = round;
           disc.pausedIndex = firstIndex + offset;
@@ -74,10 +77,20 @@ export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0
           });
           return;
         }
-        const profile = responders[offset];
-        const member = room.members.find((m) => m.profile === profile);
-        if (!member) continue;
-        await room.runMember(disc, member, round);
+        // Start independently addressed members in the same round together.
+        // A cold session or a slow turn on one profile must not serialize the
+        // other responders behind it; per-profile turns remain serialized in
+        // turn-runner.mjs.
+        const batch = [];
+        while (offset < responders.length && batch.length < available) {
+          const profile = responders[offset++];
+          const member = room.members.find((m) => m.profile === profile);
+          if (member) batch.push(member);
+        }
+        if (!batch.length) continue;
+        const settled = await Promise.allSettled(
+          batch.map((member) => room.runMember(disc, member, round)),
+        );
         if (disc.cancelled) {
           room._append('room.activity', {
             discussion_event_id: disc.eventId,
@@ -88,6 +101,8 @@ export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0
           finishDiscussion(room, disc);
           return;
         }
+        const failed = settled.find((result) => result.status === 'rejected');
+        if (failed) throw failed.reason;
       }
       round += 1;
     }

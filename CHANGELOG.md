@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.3] - 2026-12-19
+
+### Fixed
+
+- Responders named in the same user message start their turns together instead
+  of waiting for the earlier responder's turn to finish. A slow cold session or
+  long turn on one profile no longer blocks the other mentioned profiles; turns
+  within one profile remain serialized.
+
 ## [1.6.2] - 2026-12-19
 
 ### Fixed

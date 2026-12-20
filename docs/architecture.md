@@ -212,8 +212,9 @@ peer rounds.
 ## Event flow
 
 Stage sends user text into the plugin room. The driver appends the user event,
-plans responders, and drives member turns one at a time through the gateway
-session RPCs. It appends `turn.started`, `message.member`, `turn.settled`, and
+plans responders, and drives the round's responders concurrently through the
+gateway session RPCs; turns within one profile stay serialized. It appends
+`turn.started`, `message.member`, `turn.settled`, and
 `room.activity` events to the local log. A subscriber in the UI is notified on
 each append, so the transcript updates immediately. The 15 s poll is a backstop.
 A member that cannot start surfaces a `member.unavailable` machine notice.
@@ -297,7 +298,8 @@ The profile feed queries SQLite on a worker that keeps each database open, so
 the 15-second poll does not block the UI thread. The room file is written about one second after every visible turn has finished,
 not while a turn is still streaming.
 
-Member turns run sequentially and are read with `session.resume`. The roster size
+Member turns run concurrently across the responders in a round and are read
+with `session.resume`; turns within one profile stay serialized. The roster size
 is not capped by the gateway.
 
 ## Limits
