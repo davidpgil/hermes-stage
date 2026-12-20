@@ -93,10 +93,13 @@ its partial reply with `*[interrupted]*`.
 
 Rail buttons render a filtered view of the same room log: user messages addressed
 to that profile and that profile's own replies. A bare `STAGE` message resolves to
-the member it reached, and its user bubble is visible only in that member's lens.
-User bubbles without recorded targets (older persisted bare `STAGE` messages)
-are attributed to the member who spoke most recently before them; before anyone has spoken, they appear in every lens. Passes, machine rows, and mirrored feed
-bubbles do not count as speech for that attribution.
+the member it reached, and its user bubble is visible only in that member's lens;
+a user bubble appears in every lens it was addressed to and in `STAGE`, never in
+unrelated lenses. Before anyone has spoken, a bare `STAGE` message resolves to
+the default profile. User bubbles without recorded targets (older persisted bare
+`STAGE` messages) are attributed to the member who spoke most recently before
+them; before anyone has spoken, they appear in every lens. Passes, machine rows,
+and mirrored feed bubbles do not count as speech for that attribution.
 The lens excludes bot replies from other profiles.
 
 Stage projects the rail at render time. Unread tabs float to the top in
@@ -114,7 +117,7 @@ The status glyph sits at the far left of each button, before the colored avatar.
 ## Discussion policy
 
 The plugin schedules responders: the member named by a leading mention, or the member who spoke
-last for a bare `STAGE` message (the seated roster only before anyone has
+last for a bare `STAGE` message (the default profile only before anyone has
 spoken). A buried `@handle` later in the message reaches nobody. It runs up to
 three rounds and uses `max(10, members × 3)` messages per discussion.
 

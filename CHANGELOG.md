@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.1] - 2026-12-19
+
+### Fixed
+
+- The first user bubble in an empty room no longer appears in every profile
+  lens. A first bare `STAGE` message routes only to the default profile; a first
+  message addressed with a leading `@handle` appears only in that profile's lens
+  and `STAGE`, like every later addressed message.
+
 ## [1.6.0] - 2026-12-19
 
 ### Added

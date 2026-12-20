@@ -8,9 +8,10 @@ lenses over the same transcript, not separate private chats.
 `STAGE` shows the full room. A profile lens shows user messages addressed to that
 profile and that profile's own replies; other profiles' exchanges are not shown.
 A bare `STAGE` message stays in `STAGE` for routing, and its user bubble appears
-in the lens of the member it reached. User bubbles with no recorded targets
-(older persisted bare `STAGE` messages) follow the member who spoke most recently
-before them; before anyone has spoken, they appear in every lens.
+in the lens of the profile that received it. A user bubble appears in every lens
+it was addressed to and in `STAGE`, never in unrelated lenses. User bubbles with
+no recorded targets (older persisted bare `STAGE` messages) follow the member who
+spoke most recently before them; before anyone has spoken, they appear in every lens.
 
 The left rail reorders at render time. Profiles with unread notifications float
 to the top in the order those notifications arrived (newest first). After that,
@@ -73,8 +74,8 @@ visible draft. Room submissions also cap the expanded body at the prompt limit.
 ## Messages and mentions
 
 A bare message in `STAGE` goes to the member who spoke last; before anyone has
-spoken, it reaches the seated roster. A bare message in a profile lens is prefixed with
-that member's `@handle`, so only that member is routed.
+spoken, it goes to the default profile. A bare message in a profile lens is
+prefixed with that member's `@handle`, so only that member is routed.
 
 A leading `@name` addresses that member. The first token is the addressee; a
 buried `@handle` later in the message reaches nobody. One message cannot answer

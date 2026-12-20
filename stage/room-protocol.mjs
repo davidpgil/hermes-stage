@@ -101,14 +101,16 @@ export function resolveMentions(text, members) {
 /**
  * Profiles a user message addresses. A leading `@handle` routes to that member;
  * a message with no leading mention goes to the member who spoke last. A buried
- * `@handle` later in the message reaches nobody. Only a room where nobody has
- * spoken yet falls back to the whole roster.
+ * `@handle` later in the message reaches nobody. Before anyone has spoken, a
+ * bare message belongs to the default profile (the first seated member), so the
+ * first bubble is visible in that profile's lens and STAGE, not every lens.
  */
 export function resolveResponders({ mentioned = [], members = [], lastSpeaker = null }) {
-  const list = Array.isArray(members) ? members : [];
+  const list = (Array.isArray(members) ? members : []).filter((m) => m && m.profile);
   if (Array.isArray(mentioned) && mentioned.length) return mentioned;
-  if (lastSpeaker && list.some((m) => m && m.profile === lastSpeaker)) return [lastSpeaker];
-  return list.map((m) => m && m.profile).filter(Boolean);
+  if (lastSpeaker && list.some((m) => m.profile === lastSpeaker)) return [lastSpeaker];
+  const fallback = list.find((m) => m.profile === 'default') || list[0];
+  return fallback ? [fallback.profile] : [];
 }
 
 /** Peers cited by a member reply, excluding the speaker and already-heard members. */
