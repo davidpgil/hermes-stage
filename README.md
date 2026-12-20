@@ -138,6 +138,9 @@ Use `HERMES_STAGE_PROFILES=all` for the full roster.
   only that member is routed.
 - A user bubble appears in the lens of every profile it was addressed to and in
   `STAGE`; unrelated profile lenses stay empty.
+- When a message routes to a member, that member's bubble appears immediately
+  with an animated dots placeholder; session startup and model latency happen
+  inside that bubble.
 - Mention one or more profiles with `@name` anywhere in the message; every
   resolved mention receives it and the last speaker is not added. Display names
   are normalized to profile handles before sending. There is no broadcast
@@ -294,7 +297,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.6.3**
+Current release: **1.6.4**
 
 ## License
 

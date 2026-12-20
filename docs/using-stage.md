@@ -13,6 +13,11 @@ it was addressed to and in `STAGE`, never in unrelated lenses. User bubbles with
 no recorded targets (older persisted bare `STAGE` messages) follow the member who
 spoke most recently before them; before anyone has spoken, they appear in every lens.
 
+When a message routes to a member, its pending bubble appears immediately with
+the animated dots indicator, before session creation/resume or the first token
+arrives. A failed or cancelled turn removes the pending bubble and records the
+error.
+
 The left rail reorders at render time. Profiles with unread notifications float
 to the top in the order those notifications arrived (newest first). After that,
 the member that spoke most recently is topmost. Members that have not spoken keep

@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.4] - 2026-12-19
+
+### Fixed
+
+- A member's pending bubble, with the animated dots indicator, appears as soon
+  as a user message routes to that member. The turn start is emitted before
+  session creation or resume; failed or cancelled turns remove the pending
+  placeholder.
+
 ## [1.6.3] - 2026-12-19
 
 ### Fixed

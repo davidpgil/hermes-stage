@@ -213,11 +213,13 @@ peer rounds.
 
 Stage sends user text into the plugin room. The driver appends the user event,
 plans responders, and drives the round's responders concurrently through the
-gateway session RPCs; turns within one profile stay serialized. It appends
-`turn.started`, `message.member`, `turn.settled`, and
+gateway session RPCs; turns within one profile stay serialized. It emits
+`turn.started` before session create/resume so the pending member bubble (with
+animated dots) appears immediately; `turn.failed` and `turn.cancelled` remove
+that placeholder. It appends `turn.started`, `message.member`, `turn.settled`, and
 `room.activity` events to the local log. A subscriber in the UI is notified on
 each append, so the transcript updates immediately. The 15 s poll is a backstop.
-A member that cannot start surfaces a `member.unavailable` machine notice.
+A member that cannot start surfaces a failed-turn machine notice.
 
 ## Rendering
 

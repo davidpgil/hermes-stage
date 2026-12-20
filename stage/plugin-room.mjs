@@ -411,6 +411,7 @@ export class PluginRoom {
     const ev = this._append('room.stop_requested', { cancel_id: cancelId });
     for (const row of this.active.values()) {
       row.cancelled = true;
+      if (!row.sessionId) continue;
       const generation = generationOf(row.generation);
       const interruptParams = { session_id: row.sessionId, profile: row.member.profile };
       if (Number.isFinite(generation)) interruptParams.execution_generation = generation;

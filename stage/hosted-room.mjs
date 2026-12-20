@@ -17,7 +17,7 @@ import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, pres
 import { probeProfileCapacities } from './profile-capacity.mjs';
 import { connectRaw } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
-import { loadRoomSnapshot, saveRoomState, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
+import { loadRoomSnapshot, saveRoomState, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
 import { needsAnimationTick } from './status.mjs';
@@ -464,6 +464,12 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           statusPatch[m.name] = 'streaming…';
           thinkPatch[m.name] = true;
           if (at > bootAtRef.current) markAwake(m.profile);
+          if (payload.turn_id != null) {
+            ops.push({
+              kind: 'stream', turnId: payload.turn_id, member: m, at,
+              type: 'message.start', payload: {},
+            });
+          }
         }
         continue;
       }
@@ -479,6 +485,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
       if (ev.kind === 'turn.failed') {
         const m = memberFor(payload.member_id);
         if (payload.turn_id) { finalizedTurnsRef.current.add(payload.turn_id); pruneSet(finalizedTurnsRef.current); }
+        if (payload.turn_id != null) ops.push({ kind: 'dropTurn', turnId: payload.turn_id });
         appendBubble(machineBubble(`⚠ ${m ? m.name : 'member'}: ${payload.error || 'turn failed'}`, ev.event_id, at));
         if (m) { statusPatch[m.name] = 'error'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
         continue;
@@ -486,6 +493,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
       if (ev.kind === 'turn.cancelled') {
         const m = memberFor(payload.member_id);
         if (payload.turn_id) { finalizedTurnsRef.current.add(payload.turn_id); pruneSet(finalizedTurnsRef.current); }
+        if (payload.turn_id != null) ops.push({ kind: 'dropTurn', turnId: payload.turn_id });
         appendBubble(machineBubble(`⏹ ${m ? m.name : 'member'}: cancelled — ${payload.reason || 'stopped'}`, ev.event_id, at));
         if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
         continue;
@@ -524,6 +532,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         }
         if (op.kind === 'stream') return applyTurnStream(log, op);
         if (op.kind === 'finalize') return finalizeTurnBubble(log, op);
+        if (op.kind === 'dropTurn') {
+          const id = turnBubbleId(op.turnId);
+          if (!log.some((b) => b.id === id)) return log;
+          return log.filter((b) => b.id !== id);
+        }
         return log;
       }, prev), paint);
     }

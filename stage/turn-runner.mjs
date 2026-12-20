@@ -183,38 +183,16 @@ export function runMember(room, disc, member, roundIndex, options = {}) {
   }
 
 export async function runMemberNow(room, disc, member, roundIndex, { promptOverride = null, noPeers = false } = {}) {
-    let sessionId;
-    try {
-      sessionId = await room.ensureSession(member);
-    } catch (err) {
-      room._append('member.unavailable', {
-        error: `${member.display_name || member.profile}: could not create session — ${err.message}`,
-        reason_code: 'session_create_failed',
-      });
-      return false;
-    }
-
-    let opening;
-    try {
-      opening = await room.resume(member, sessionId);
-    } catch (err) {
-      room._append('member.unavailable', {
-        error: `${member.display_name || member.profile}: could not resume session — ${err.message}`,
-        reason_code: 'session_resume_failed',
-      });
-      return false;
-    }
-    const baseline = Array.isArray(opening.messages) ? opening.messages.length : 0;
-    room.syncApprovals(member, sessionId, opening);
-
     const turnId = room.turnIdFor(member, disc, roundIndex);
     const row = {
-      turnId, member, sessionId, status: 'running', startedAt: now(), cancelled: false,
+      turnId, member, sessionId: null, status: 'running', startedAt: now(), cancelled: false,
       roundIndex, discussion: disc, parts: [], admissionId: null, generation: null,
       done: false, passed: false, text: '', error: null, interrupted: false,
       streamed: false, progressAt: Date.now(), currentTool: '',
     };
     room.active.set(turnId, row);
+    // Emit the pending bubble before session create/resume. A cold session can
+    // take minutes; the member bubble must appear with dots at send time.
     room._append('turn.started', {
       turn_id: turnId,
       member_id: member.member_id,
@@ -223,6 +201,69 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       thread_id: disc.threadId,
       discussion_event_id: disc.eventId,
     });
+
+    let sessionId;
+    try {
+      sessionId = await room.ensureSession(member);
+    } catch (err) {
+      room.active.delete(turnId);
+      room._append('turn.failed', {
+        turn_id: turnId,
+        member_id: member.member_id,
+        member_index: room.memberIndex(member),
+        round_index: roundIndex,
+        thread_id: disc.threadId,
+        discussion_event_id: disc.eventId,
+        error: `could not create session — ${err.message}`,
+      });
+      return false;
+    }
+    row.sessionId = sessionId;
+    if (row.cancelled) {
+      room.active.delete(turnId);
+      room._append('turn.cancelled', {
+        turn_id: turnId,
+        member_id: member.member_id,
+        member_index: room.memberIndex(member),
+        round_index: roundIndex,
+        thread_id: disc.threadId,
+        discussion_event_id: disc.eventId,
+        reason: 'member turn cancelled',
+      });
+      return false;
+    }
+
+    let opening;
+    try {
+      opening = await room.resume(member, sessionId);
+    } catch (err) {
+      room.active.delete(turnId);
+      room._append('turn.failed', {
+        turn_id: turnId,
+        member_id: member.member_id,
+        member_index: room.memberIndex(member),
+        round_index: roundIndex,
+        thread_id: disc.threadId,
+        discussion_event_id: disc.eventId,
+        error: `could not resume session — ${err.message}`,
+      });
+      return false;
+    }
+    if (row.cancelled) {
+      room.active.delete(turnId);
+      room._append('turn.cancelled', {
+        turn_id: turnId,
+        member_id: member.member_id,
+        member_index: room.memberIndex(member),
+        round_index: roundIndex,
+        thread_id: disc.threadId,
+        discussion_event_id: disc.eventId,
+        reason: 'member turn cancelled',
+      });
+      return false;
+    }
+    const baseline = Array.isArray(opening.messages) ? opening.messages.length : 0;
+    room.syncApprovals(member, sessionId, opening);
 
     const catchup = promptOverride ? null : room.memberCatchup(member);
     const planned = catchup ? planMemberPrompt({
