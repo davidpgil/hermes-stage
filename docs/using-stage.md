@@ -35,10 +35,12 @@ exact hex color as that profile's chat-bubble edge, keyed by the profile id so t
 rail and the bubble cannot drift apart. The whole button paints
 `#262626` with a gold border when active. Inactive buttons, scroll markers, and
 the rail column leave the background unset, so they use the terminal surface.
-`STAGE` is a full-width room button with no avatar block. A one-row spacer
-separates it from the profile buttons. Profile buttons indent two columns and are
-narrower, with aligned right edges and touching buttons. Three columns of padding
-separate the rail from the transcript on a normal terminal.
+`STAGE` is a true tab: a solid primary-color fill with black text that starts at
+the screen's left edge and ends where the old room button ended, with no rounded
+border and no avatar block. A one-row spacer separates it from the profile
+buttons. Profile buttons indent two columns and are narrower, with aligned right
+edges and touching buttons. Three columns of padding separate the rail from the
+transcript on a normal terminal.
 
 Clicking a rail button activates that profile. The rail scrolls in whole buttons
 with `▲` and `▼` markers when the roster is taller than the frame. `STAGE` stays

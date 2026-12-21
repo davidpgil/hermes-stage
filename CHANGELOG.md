@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.0] - 2026-12-21
+
+### Changed
+
+- The `STAGE` room tab is now a true tab: a solid primary-color fill with black
+  text that starts at the screen's left edge and ends where the old room button
+  ended. It has no rounded border and no avatar block; the profile buttons keep
+  their framed boxes.
+
 ## [1.11.0] - 2026-12-21
 
 ### Added

@@ -276,6 +276,29 @@ export function ProfileSidebar({
     key, width: metrics.roomWidth, color: t.muted, dimColor: true, wrap: 'truncate-end',
   }, `${glyph} ${count} more`);
 
+  // The room tab is a true tab: a solid fill with black text that starts at the
+  // screen's left edge and ends where the old room button ended. No border, no
+  // rounded button frame.
+  const renderRoomTab = (item) => {
+    const tabColor = t.primary || '#FFD700';
+    const tabWidth = metrics.roomWidth + 1;
+    const labelWidth = Math.max(3, tabWidth - 4);
+    const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
+    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
+    const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
+    return React.createElement(Box, {
+      key: 'sidebar-room-tab',
+      width: tabWidth,
+      marginLeft: -1,
+      flexShrink: 0,
+      height: RAIL_BUTTON_ROWS,
+      flexDirection: 'row',
+      backgroundColor: tabColor,
+    },
+      React.createElement(Text, { color: '#000000', bold: true }, glyph),
+      React.createElement(Text, { color: '#000000', bold: true }, ` ${label}`));
+  };
+
   const renderButton = (item, index) => {
     const isRoom = item.kind === 'room';
     const buttonWidth = isRoom ? metrics.roomWidth : metrics.memberWidth;
@@ -313,7 +336,7 @@ export function ProfileSidebar({
     flexShrink: 0,
     paddingRight: metrics.gap,
   },
-    renderButton(stageItem, 0),
+    renderRoomTab(stageItem),
     tabs.length ? React.createElement(Box, { key: 'sidebar-stage-gap', height: RAIL_STAGE_GAP_ROWS, flexShrink: 0 }) : null,
     hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
     ...windowItems.map((item, i) => renderButton(item, i + 1)),
