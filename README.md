@@ -264,6 +264,51 @@ The plugin runs up to three rounds and uses a budget of
 `max(10, members × 3)`. There is no gateway `hosted_rooms` setting and no
 six-member cap. A full round of the seated roster fits the budget.
 
+## Rooms, the swarm, and budgets
+
+The room is deliberation; the Kanban board is execution truth. A room-tagged
+card carries `tenant = <room id>` (the default room is `stage`). The coordinator
+profile reads the board with the `board_state` tool and creates and links cards
+with the native `kanban_*` tools; the plugin never creates cards from a bare
+mention and never writes the board. The bundled `stage-protocol` skill carries
+the coordinator brief and the worker rule: one short summary plus artifact
+paths, never the room transcript.
+
+Per member turn the injected context is bounded: a static header (about 600
+tokens), the folded room state head (about 2,000 tokens), and the addressed
+delta since the cursor (about 2,000 tokens). Older history is a tool call
+(`read_room`, `search_room`, `room_state`, `board_state`). The room's own
+backpressure is a per-profile wake rate limit and a rolling hourly token budget;
+a turn over either is deferred with `turn.deferred` and does not advance the
+cursor. Idle member sessions are evicted past the idle TTL and over the session
+cap; the cursor and summary head survive, so the next turn re-creates the
+session and still receives the dialogue since the cursor.
+
+| Need | Where it lives |
+| --- | --- |
+| Durable task, lease, dependency, assignment, worker process | Kanban board (gateway dispatcher) |
+| Durable specialisation: SOUL, skills, memory, credentials, model | Hermes profile |
+| Conversational coordination and the human-facing transcript | Stage room (plugin) |
+| Scheduled or periodic work | Hermes cron |
+| Large outputs | Files in the task workspace, passed by path |
+| Room membership, transcripts, cursors, summary head | `plugin_db("hermes-stage")` and the room state files |
+
+Two failure modes to watch:
+
+- A member that never reads the room. Its prompt carries only the header, the
+  state head, and the dialogue addressed to it; if it does not call `read_room`
+  or `board_state`, it works from that bounded view. The protocol skill tells it
+  when to read.
+- A room that grows without summaries. A long room without folds keeps a large
+  delta; the summary chain folds at round boundaries and caps the head at about
+  2,000 tokens. A room that outgrows its budget is a sign the work should move
+  to cards.
+
+Launcher flags: `hermes-stage --prompt-size` shows the per-turn prompt-size
+panel and writes the prompt ledger log; `hermes-stage --board` shows the
+room-tagged board panel (read-only). In the composer, `/stage rooms` lists the
+registry rooms and `/stage compact` folds the room state head now.
+
 ## Limitations
 
 - Approval cards use the canonical `approval.respond` contract and are covered
@@ -274,7 +319,8 @@ six-member cap. A full round of the seated roster fits the budget.
   session continuity, tool state, and prior reasoning are not resumed.
 - The profile feed is narrow: only public Bot Chat speech, cron reports, and
   background or delegation notices are mirrored. Other sessions, subagents, and
-  dispatcher workers do not reach the room.
+  dispatcher workers do not reach the room; the board mirror shows only
+  room-tagged cards (`tenant = room id`).
 - Capacity and slot counts are display-only. The gateway owns admission.
 - Nothing pushes outside the terminal. Cron wake is presence only, and an
   unanswered approval card closes on timeout.
@@ -298,7 +344,7 @@ six-member cap. A full round of the seated roster fits the budget.
 
 ## Version
 
-Current release: **1.16.0**
+Current release: **1.17.0**
 
 ## License
 

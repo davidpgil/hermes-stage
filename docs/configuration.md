@@ -225,6 +225,8 @@ and these environment variables:
 - `HERMES_STAGE_CAPACITY_CONCURRENCY`: capacity-probe pool size (default 4).
 - `HERMES_STAGE_PROMPT_SIZE`: set `1` to show the prompt-size debug panel and
   write the prompt-ledger JSONL log; unset keeps the panel hidden.
+- `HERMES_STAGE_BOARD`: set `1` to show the room-tagged Kanban board panel
+  (read-only); `hermes-stage --board` sets it.
 - `HERMES_STAGE_ADDRESS_FILTER`: set `1` to deliver only the entries addressed
   to a member; unset keeps the bounded peer delta.
 - `HERMES_STAGE_MAX_MEMBERS`: room membership cap (default 8, clamped 2 to 8).
@@ -334,6 +336,8 @@ with `seq`, `kind`, `speaker`, `text`, `at`, and an optional `profile`;
 - The mouse wheel over the rail scrolls the profile window without moving the
   cursor. Elsewhere it scrolls the transcript.
 - `/statusbar [on|off|top|bottom]` toggles or moves the focused data row.
+- `/stage rooms` lists the registry rooms; `/stage compact` folds the room state
+  head now.
 - `/stop` cancels the discussion and interrupts active member sessions.
 - `/continue` resumes a bounded discussion with a fresh budget.
 - Approvals come from each member's `session.resume` prompts and answer with

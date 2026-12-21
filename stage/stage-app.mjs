@@ -5,11 +5,11 @@
 import React from 'react';
 import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize, useStdin } from 'ink';
 import { resolveStatusSource } from './status.mjs';
-import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand } from './commands.mjs';
+import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand } from './commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
-import { StagePanelBar, StatusDataRow, PromptSizePanel } from './status-board.mjs';
+import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel } from './status-board.mjs';
 import { wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, COMPOSER_MAX_LINES } from './composer.mjs';
 import { ComposerHost, createComposerStore, slashModel } from './composer-host.mjs';
 import { expandTokens, stripPasteChips } from './paste.mjs';
@@ -21,7 +21,7 @@ import { TranscriptScrollbar, BlankColumn, TimelineRail } from './scroll-columns
 import { buildTheme, displayBubble, lensBubbles, resolveUserTargets, approvalsForProfile } from './stage-model.mjs';
 import { BootFrame, StageTitleScreen } from './stage-chrome.mjs';
 import { useHostedRoom } from './hosted-room.mjs';
-import { STAGE_VERSION, promptSizeEnabled, ROOM_ID } from './stage-config.mjs';
+import { STAGE_VERSION, promptSizeEnabled, boardEnabled, ROOM_ID } from './stage-config.mjs';
 
 const h = React.createElement;
 
@@ -373,7 +373,9 @@ function Stage({ redraw } = {}) {
   // driver; the ledger is empty until a member turn has been submitted.
   const promptSizeEntry = promptSizeEnabled() ? room.promptSize() : null;
   const promptSizeVisible = !!promptSizeEntry;
-  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + (promptSizeVisible ? 1 : 0) + composerRows + 1 + (room.notice ? 1 : 0) + (queuedImageVisible ? 1 : 0);
+  const boardEntry = boardEnabled() ? room.boardState() : null;
+  const boardVisible = !!boardEntry;
+  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + (promptSizeVisible ? 1 : 0) + (boardVisible ? 1 : 0) + composerRows + 1 + (room.notice ? 1 : 0) + (queuedImageVisible ? 1 : 0);
   const menuBudget = Math.max(0, rows - 1 - fixedChromeRows - 3);
   const approval = viewApproval;
   const maxApprovalRows = approval
@@ -512,6 +514,24 @@ function Stage({ redraw } = {}) {
         room.setNotice('usage: /statusbar [on|off|top|bottom]');
       }
       resetComposerAfterSend();
+      return;
+    }
+    const stageCommand = parseStageCommand(commandText);
+    if (stageCommand) {
+      if (stageCommand.arg === 'rooms') {
+        const rooms = room.rooms || [];
+        const summary = rooms.map((r) => `${r.id} (${(r.members || []).length})`).join(' · ');
+        room.setNotice(summary ? `rooms: ${summary}` : 'no rooms');
+        resetComposerAfterSend();
+        return;
+      }
+      if (stageCommand.arg === 'compact') {
+        const started = room.compactNow();
+        room.setNotice(started ? 'compacting room state…' : 'compaction unavailable');
+        if (started) resetComposerAfterSend();
+        return;
+      }
+      room.setNotice('usage: /stage rooms | /stage compact');
       return;
     }
     if (commandText === '/stop') {
@@ -1433,6 +1453,9 @@ function Stage({ redraw } = {}) {
   const promptSizePanel = promptSizeVisible
     ? h(PromptSizePanel, { entry: promptSizeEntry, t, columns: bodyWidth })
     : null;
+  const boardPanel = boardVisible
+    ? h(BoardPanel, { board: boardEntry, t, columns: bodyWidth })
+    : null;
   const bottomRule = h(Text, {
     key: 'bottom-rule',
     color: t.border,
@@ -1580,6 +1603,7 @@ function Stage({ redraw } = {}) {
     }),
     statusBarBottom,
     promptSizePanel,
+    boardPanel,
     bottomRule);
 
   return h(Box, { flexDirection: 'column', paddingX: 1, height: rows },

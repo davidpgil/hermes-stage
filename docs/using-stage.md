@@ -176,6 +176,10 @@ reply or round budget.
   most recent reply (or the Nth most recent) to the clipboard.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the focused data row.
   **`/quit`** exits.
+- **`/stage rooms`** lists the registry rooms with their member counts.
+  **`/stage compact`** folds the room state head now. The launcher flags
+  `hermes-stage --prompt-size` and `hermes-stage --board` show the prompt-size
+  and room-tagged board panels.
 - **`/stop`** asks the gateway to stop the room's live work. In a profile lens it
   interrupts only that profile. **`/continue`** grants one more budget after a
   bounded discussion.

@@ -65,6 +65,14 @@ export function parseQueueCommand(text) {
   return { payload, control };
 }
 
+/** `/stage rooms` lists the registry rooms; `/stage compact` folds the head now. */
+export function parseStageCommand(text) {
+  const trimmed = String(text || '').trim();
+  const match = trimmed.match(/^\/stage(?:\s+(\S+))?$/i);
+  if (!match) return null;
+  return { arg: (match[1] || '').toLowerCase() };
+}
+
 /** Skill rows from a profile's commands.catalog reply. */
 export function skillCatalogItems(catalog) {
   const pairs = Array.isArray(catalog && catalog.pairs) ? catalog.pairs : [];

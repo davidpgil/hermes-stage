@@ -12,7 +12,7 @@ import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PEND
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
-import { startKanbanMirror, kanbanDbPath } from './kanban-mirror.mjs';
+import { startKanbanMirror, kanbanDbPath, boardSummary } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
@@ -1459,6 +1459,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     bots: botsRef.current, tools, thinking, unread, clearUnread,
     queues, gates: gatesRef.current, capacity, rooms: railRooms,
     promptSize: () => clientRef.current?.promptLedger?.last() || null,
+    boardState: () => boardSummary(kanbanDbPath(DEFAULT_HOME), roomId),
+    compactNow: () => clientRef.current?.compactNow?.() || false,
     refreshFeed: (profile) => { feedRef.current?.poll?.(profile); },
   };
 }

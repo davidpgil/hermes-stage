@@ -245,12 +245,12 @@ export class PluginRoom {
    * through the stage-fold command; the fold runs off the round loop and a
    * failure leaves the previous head in place.
    */
-  maybeFoldSummary(roundIndex) {
+  maybeFoldSummary(roundIndex, { force = false } = {}) {
     const foldPath = this.foldRequestPath;
     if (this.foldInflight || !addressFilterEnabled() || !foldPath) return null;
     const head = this.summaryHead || emptyHead();
     const entries = this.dialogueLog.entries.filter((entry) => Number(entry.round || 0) > head.as_of_round);
-    if (!shouldFold({ round: roundIndex, head, entriesSinceFold: entries.length })) return null;
+    if (!force && !shouldFold({ round: roundIndex, head, entriesSinceFold: entries.length })) return null;
     const profile = [...this.sessions.keys()].find((p) => this.sessions.get(p));
     const sessionId = profile ? this.sessions.get(profile) : null;
     if (!profile || !sessionId) return null;
@@ -281,6 +281,18 @@ export class PluginRoom {
 
   advanceMemberCursor(profile, seq) {
     this.dialogueLog.advance(profile, seq);
+  }
+
+  /**
+   * `/stage compact`: fold the room state head now, at the current round
+   * boundary. Returns false when no fold could start (no session yet, a fold
+   * already in flight, or the fold path is unset).
+   */
+  compactNow() {
+    const round = this.dialogueLog.entries.reduce(
+      (max, entry) => Math.max(max, Number(entry.round) || 0), 0,
+    );
+    return Boolean(this.maybeFoldSummary(round, { force: true }));
   }
 
   /**

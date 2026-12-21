@@ -4,6 +4,21 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.0] - 2026-12-21
+
+### Added
+
+- Packaging and parity: `plugin.yaml` declares `python_dependencies: []` and
+  `capabilities: []` (no privileged surface is used), and `board_state` is in
+  `provides_tools`.
+- Launcher flag `hermes-stage --board` (`HERMES_STAGE_BOARD=1`) shows the
+  room-tagged board panel (read-only counts plus the first open card).
+- Stage-local commands `/stage rooms` (registry rooms with member counts) and
+  `/stage compact` (fold the room state head now).
+- README documents the room/swarm model, the per-turn budgets, the substrate
+  table, and the two failure modes (a member that never reads the room, a room
+  that grows without summaries).
+
 ## [1.16.0] - 2026-12-21
 
 ### Added

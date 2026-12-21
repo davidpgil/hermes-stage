@@ -434,3 +434,15 @@ export function PromptSizePanel({ entry, t, columns }) {
   return React.createElement(Box, { width, height: 1, flexShrink: 0 },
     React.createElement(Text, { color: t.muted, wrap: 'truncate-end' }, text));
 }
+
+/** Debug-only board panel: room-tagged card counts plus the first open card. */
+export function BoardPanel({ board, t, columns }) {
+  if (!board) return null;
+  const width = Math.max(10, columns - 2);
+  const counts = board.counts || {};
+  const parts = Object.entries(counts).map(([status, n]) => `${status} ${n}`).join(' · ');
+  const next = Array.isArray(board.cards) && board.cards.length ? board.cards[0] : null;
+  const text = `board · ${parts || 'empty'}${next ? ` · ${next.id} ${next.status} ${next.title}` : ''}`;
+  return React.createElement(Box, { width, height: 1, flexShrink: 0 },
+    React.createElement(Text, { color: t.muted, wrap: 'truncate-end' }, text));
+}

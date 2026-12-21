@@ -106,7 +106,9 @@ reason: it is an in-memory ring in the room driver, not a `plugin_db()` table.
   `stage/kanban-mirror.mjs` (`readOnly: true`), polling `task_events` after a
   cursor seeded at the latest event id and filtered to the room's tenant
   (`tenant = <room id>`). The Python plugin host reads the same DB read-only in
-  the `board_state` tool (tenant-filtered, bounded to 50 cards).
+  the `board_state` tool (tenant-filtered, bounded to 50 cards). The `--board`
+  panel reads the same DB read-only through `boardSummary` (counts plus the
+  first open card).
 - **Room tag contract:** a room-tagged card carries `tenant = <room id>` (the
   default room is `stage`). A card without the room's tenant never appears in
   the room mirror or `board_state`.

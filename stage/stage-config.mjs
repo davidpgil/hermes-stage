@@ -53,7 +53,7 @@ export const MAX_ROOM_MEMBERS = Math.max(2, Math.min(8, Number(process.env.HERME
 // The room id this launch serves; the registry (plugin_db) holds its explicit
 // membership. Unset keeps the single default room.
 export const ROOM_ID = String(process.env.HERMES_STAGE_ROOM || 'stage').trim() || 'stage';
-export const STAGE_VERSION = '1.16.0';
+export const STAGE_VERSION = '1.17.0';
 
 function envNumber(name, fallback) {
   const raw = process.env[name];
@@ -79,6 +79,13 @@ export const FOLD_REQUEST_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/
 /** `--prompt-size` / HERMES_STAGE_PROMPT_SIZE=1 shows the prompt-size debug panel. */
 export function promptSizeEnabled() {
   const raw = process.env.HERMES_STAGE_PROMPT_SIZE;
+  if (raw == null || String(raw).trim() === '') return false;
+  return !['0', 'off', 'false', 'no'].includes(String(raw).trim().toLowerCase());
+}
+
+/** `--board` / HERMES_STAGE_BOARD=1 shows the room-tagged board panel. */
+export function boardEnabled() {
+  const raw = process.env.HERMES_STAGE_BOARD;
   if (raw == null || String(raw).trim() === '') return false;
   return !['0', 'off', 'false', 'no'].includes(String(raw).trim().toLowerCase());
 }

@@ -8,7 +8,7 @@ and `slash.exec` remain available; only the CLI-side `hermes stage` command
 registration is skipped.
 
 Usage:
-    scripts/hermes-stage [--profile NAME] [--home PATH] [--dry-run]
+    scripts/hermes-stage [--profile NAME] [--home PATH] [--prompt-size] [--board] [--dry-run]
 """
 
 from __future__ import annotations
@@ -113,6 +113,11 @@ def main() -> int:
         action="store_true",
         help="show the per-turn prompt-size debug panel and write the prompt ledger log",
     )
+    parser.add_argument(
+        "--board",
+        action="store_true",
+        help="show the room-tagged Kanban board panel (read-only)",
+    )
     args = parser.parse_args()
 
     if args.profile and args.home:
@@ -172,6 +177,8 @@ def main() -> int:
     env = stage_env(home, root)
     if args.prompt_size:
         env["HERMES_STAGE_PROMPT_SIZE"] = "1"
+    if args.board:
+        env["HERMES_STAGE_BOARD"] = "1"
     print("Hermes Stage: starting room…", flush=True)
     os.execve(node, [node, str(STAGE_ENTRY)], env)
     return 0

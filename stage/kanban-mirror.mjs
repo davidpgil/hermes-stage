@@ -67,6 +67,38 @@ export function kanbanCountsOn(db, tenant = '') {
   return counts;
 }
 
+/**
+ * Bounded board summary for the `--board` panel: counts by status plus the
+ * first few open cards for the room's tenant. Read-only; null when the board
+ * is absent.
+ */
+export function boardSummary(dbPath, tenant = '', limit = 5) {
+  if (!dbPath || !existsSync(dbPath)) return null;
+  let db;
+  try {
+    db = openKanbanDb(dbPath);
+    const room = String(tenant || '').trim();
+    const counts = kanbanCountsOn(db, room);
+    const sql = `SELECT id, title, assignee, status FROM tasks WHERE 1=1${room ? ' AND tenant = ?' : ''}`
+      + " ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'ready' THEN 1 WHEN 'todo' THEN 2"
+      + " WHEN 'blocked' THEN 3 WHEN 'review' THEN 4 ELSE 5 END, created_at DESC LIMIT ?";
+    const rows = room ? db.prepare(sql).all(room, limit) : db.prepare(sql).all(limit);
+    return {
+      counts,
+      cards: rows.map((row) => ({
+        id: String(row.id || ''),
+        title: String(row.title || ''),
+        assignee: String(row.assignee || ''),
+        status: String(row.status || ''),
+      })),
+    };
+  } catch {
+    return null;
+  } finally {
+    try { db?.close(); } catch { /* the next poll retries */ }
+  }
+}
+
 function payloadSummary(raw) {
   let payload = null;
   try {
