@@ -4,6 +4,24 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.0] - 2026-12-21
+
+### Added
+
+- Runtime scaling: idle member sessions are evicted past
+  `HERMES_STAGE_SESSION_IDLE_MS` and the least-recently used idle sessions are
+  dropped over `HERMES_STAGE_SESSION_CAP`; a session with an active turn or a
+  pending approval is never evicted. The room cursor and summary head survive
+  eviction, so the next turn re-creates the session and still receives the
+  dialogue since the cursor.
+- A per-profile wake rate limit (`HERMES_STAGE_WAKE_RATE_MAX` wakes per
+  `HERMES_STAGE_WAKE_RATE_WINDOW_MS`) and a rolling hourly token budget per room
+  (`HERMES_STAGE_ROOM_TOKENS_PER_HOUR`). A turn over either limit is deferred
+  with `turn.deferred` (`wake_rate_limited` or `token_budget`) before the
+  pending bubble, and the cursor does not advance. Tokens are reserved at
+  admission so a concurrent batch cannot overshoot the budget; a refused submit
+  refunds them.
+
 ## [1.14.0] - 2026-12-21
 
 ### Added

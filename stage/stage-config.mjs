@@ -53,7 +53,24 @@ export const MAX_ROOM_MEMBERS = Math.max(2, Math.min(8, Number(process.env.HERME
 // The room id this launch serves; the registry (plugin_db) holds its explicit
 // membership. Unset keeps the single default room.
 export const ROOM_ID = String(process.env.HERMES_STAGE_ROOM || 'stage').trim() || 'stage';
-export const STAGE_VERSION = '1.14.0';
+export const STAGE_VERSION = '1.15.0';
+
+function envNumber(name, fallback) {
+  const raw = process.env[name];
+  if (raw == null || String(raw).trim() === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+// Runtime scaling: idle session eviction, per-profile wake rate limit, and a
+// rolling hourly token budget per room. The budget is the plugin's own
+// backpressure; the capacity probe is display-only and the gateway's
+// per-session busy FIFO does admission.
+export const SESSION_IDLE_MS = Math.max(60000, envNumber('HERMES_STAGE_SESSION_IDLE_MS', 30 * 60 * 1000));
+export const SESSION_CAP = Math.max(2, Math.floor(envNumber('HERMES_STAGE_SESSION_CAP', 32)));
+export const WAKE_RATE_MAX = Math.max(1, Math.floor(envNumber('HERMES_STAGE_WAKE_RATE_MAX', 6)));
+export const WAKE_RATE_WINDOW_MS = Math.max(1000, envNumber('HERMES_STAGE_WAKE_RATE_WINDOW_MS', 60000));
+export const ROOM_TOKENS_PER_HOUR = Math.max(0, Math.floor(envNumber('HERMES_STAGE_ROOM_TOKENS_PER_HOUR', 2000000)));
 
 export const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 export const PROMPT_LEDGER_LOG_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-prompt-ledger.jsonl` : '';

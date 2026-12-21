@@ -186,6 +186,42 @@ export function runMember(room, disc, member, roundIndex, options = {}) {
 
 export async function runMemberNow(room, disc, member, roundIndex, { promptOverride = null, noPeers = false, fanOut = 0 } = {}) {
     const turnId = room.turnIdFor(member, disc, roundIndex);
+    // Plan the prompt before the pending bubble so the plugin's own
+    // backpressure (wake rate limit, hourly token budget) can defer the turn
+    // without leaving a pending bubble behind.
+    const addressedOnly = addressFilterEnabled();
+    const catchup = promptOverride ? null : room.memberCatchup(member, { addressedOnly });
+    const summaryHead = headText(room.summaryHead);
+    const planned = catchup ? planMemberPrompt({
+      roomName: room.name,
+      member,
+      members: room.members,
+      recent: catchup.entries,
+      roundIndex,
+      addressedOnly,
+      excludedRounds: catchup.excludedRounds || [],
+      summaryHead,
+    }) : null;
+    const prompt = promptOverride || planned.text;
+    const included = planned && Array.isArray(planned.included) ? planned.included : [];
+    const lastIncluded = included.length ? included[included.length - 1].seq : null;
+    // Delivery id: the same delivery (profile, discussion, round, last delivered
+    // entry) reuses the same submission_id, so the gateway's idempotency key
+    // dedupes a retry instead of re-injecting or double-advancing.
+    const deliveryId = `delivery:${member.profile}:${disc.eventId}:${roundIndex}:${lastIncluded ?? 0}`;
+    const admission = room.admitTurn(member, prompt);
+    if (!admission.ok) {
+      room._append('turn.deferred', {
+        turn_id: turnId,
+        member_id: member.member_id,
+        member_index: room.memberIndex(member),
+        round_index: roundIndex,
+        thread_id: disc.threadId,
+        discussion_event_id: disc.eventId,
+        reason: admission.reason,
+      });
+      return false;
+    }
     const row = {
       turnId, member, sessionId: null, status: 'running', startedAt: now(), cancelled: false,
       roundIndex, discussion: disc, parts: [], admissionId: null, generation: null,
@@ -208,6 +244,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     try {
       sessionId = await room.ensureSession(member);
     } catch (err) {
+      room.refundTurn(admission.tokens);
       room.active.delete(turnId);
       room._append('turn.failed', {
         turn_id: turnId,
@@ -222,6 +259,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     }
     row.sessionId = sessionId;
     if (row.cancelled) {
+      room.refundTurn(admission.tokens);
       room.active.delete(turnId);
       room._append('turn.cancelled', {
         turn_id: turnId,
@@ -239,6 +277,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     try {
       opening = await room.resume(member, sessionId);
     } catch (err) {
+      room.refundTurn(admission.tokens);
       room.active.delete(turnId);
       room._append('turn.failed', {
         turn_id: turnId,
@@ -252,6 +291,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       return false;
     }
     if (row.cancelled) {
+      room.refundTurn(admission.tokens);
       room.active.delete(turnId);
       room._append('turn.cancelled', {
         turn_id: turnId,
@@ -267,27 +307,6 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     const baseline = Array.isArray(opening.messages) ? opening.messages.length : 0;
     room.syncApprovals(member, sessionId, opening);
 
-    const addressedOnly = addressFilterEnabled();
-    const catchup = promptOverride ? null : room.memberCatchup(member, { addressedOnly });
-    const summaryHead = headText(room.summaryHead);
-    const planned = catchup ? planMemberPrompt({
-      roomName: room.name,
-      member,
-      members: room.members,
-      recent: catchup.entries,
-      roundIndex,
-      addressedOnly,
-      excludedRounds: catchup.excludedRounds || [],
-      summaryHead,
-    }) : null;
-    const prompt = promptOverride || planned.text;
-    const included = planned && Array.isArray(planned.included) ? planned.included : [];
-    const lastIncluded = included.length ? included[included.length - 1].seq : null;
-    // Delivery id: the same delivery (profile, discussion, round, last delivered
-    // entry) reuses the same submission_id, so the gateway's idempotency key
-    // dedupes a retry instead of re-injecting or double-advancing.
-    const deliveryId = `delivery:${member.profile}:${disc.eventId}:${roundIndex}:${lastIncluded ?? 0}`;
-
     let receipt = null;
     try {
       receipt = await room.rpc('prompt.submit', {
@@ -297,6 +316,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
         profile: member.profile,
       });
     } catch (err) {
+      room.refundTurn(admission.tokens);
       room.active.delete(turnId);
       room._append('turn.failed', {
         turn_id: turnId,

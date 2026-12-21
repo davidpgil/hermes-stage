@@ -26,7 +26,9 @@ import { RoomDialogueLog } from './room-dialogue.mjs';
 import { runDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
 import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens, sliceGraphemes } from './paste.mjs';
-import { showReasoning, CATALOG_TTL_MS, promptSizeEnabled, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, addressFilterEnabled } from './stage-config.mjs';
+import { showReasoning, CATALOG_TTL_MS, promptSizeEnabled, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, addressFilterEnabled, SESSION_IDLE_MS, SESSION_CAP, WAKE_RATE_MAX, WAKE_RATE_WINDOW_MS, ROOM_TOKENS_PER_HOUR } from './stage-config.mjs';
+import { WakeLimiter, HourlyTokenBudget } from './runtime-budget.mjs';
+import { estimateTokens } from './prompt-ledger.mjs';
 import { profileShowsReasoning } from './profile-settings.mjs';
 import { PromptLedger, makeLedgerEntry } from './prompt-ledger.mjs';
 import { emptyHead, shouldFold, foldRequest, mergeFoldResult } from './summary-chain.mjs';
@@ -108,6 +110,17 @@ export class PluginRoom {
     // as the summary part.
     this.summaryHead = emptyHead();
     this.foldInflight = false;
+    // Runtime scaling: idle sessions are evicted from the cache (the room
+    // cursor and summary head live here, so the next turn re-creates the
+    // session and still gets the dialogue since the cursor). The wake limiter
+    // and hourly token budget are the plugin's own backpressure; the capacity
+    // probe is display-only, the gateway's per-session busy FIFO does
+    // admission, and the Kanban board bounds work processes.
+    this.sessionLastUsed = new Map();
+    this.sessionIdleMs = SESSION_IDLE_MS;
+    this.sessionCap = SESSION_CAP;
+    this.wakeLimiter = new WakeLimiter({ max: WAKE_RATE_MAX, windowMs: WAKE_RATE_WINDOW_MS });
+    this.tokenBudget = new HourlyTokenBudget({ limit: ROOM_TOKENS_PER_HOUR });
   }
 
   _mintSessionTitle() {
@@ -138,6 +151,7 @@ export class PluginRoom {
     this.store.reset();
     this.dialogueLog.resetForReconnect();
     this.sessions.clear();
+    this.sessionLastUsed.clear();
     this.sessionInflight.clear();
     this.sessionMembers.clear();
     this.reasoningSessions.clear();
@@ -283,6 +297,7 @@ export class PluginRoom {
   }
 
   state() {
+    this.evictIdleSessions();
     const activity = [];
     for (const row of this.active.values()) {
       activity.push({
@@ -323,9 +338,13 @@ export class PluginRoom {
   async ensureSession(member) {
     if (!member || !member.profile) throw new Error('session create: profile missing');
     const profile = member.profile;
-    if (this.sessions.has(profile)) return this.sessions.get(profile);
+    if (this.sessions.has(profile)) {
+      this.touchSession(profile);
+      return this.sessions.get(profile);
+    }
     const inflight = this.sessionInflight.get(profile);
     if (inflight) return inflight;
+    this.evictIdleSessions();
     const pending = this._openSession(member);
     this.sessionInflight.set(profile, pending);
     try {
@@ -333,6 +352,81 @@ export class PluginRoom {
     } finally {
       this.sessionInflight.delete(profile);
     }
+  }
+
+  /** Mark a profile's session as used now (LRU and idle-TTL input). */
+  touchSession(profile, now = Date.now()) {
+    if (profile) this.sessionLastUsed.set(profile, now);
+  }
+
+  /**
+   * Drop idle sessions past the idle TTL, then the least-recently-used idle
+   * sessions over the cache cap. A session with an active turn or a pending
+   * approval is never evicted. The room cursor and summary head live on the
+   * room, so the next turn re-creates the session and still receives the
+   * dialogue since the cursor.
+   */
+  evictIdleSessions(now = Date.now()) {
+    const busy = new Set();
+    for (const row of this.active.values()) {
+      if (row && row.member && row.sessionId) busy.add(row.member.profile);
+    }
+    for (const approval of this.approvals.values()) {
+      const member = approval && approval.session_id ? this.sessionMembers.get(approval.session_id) : null;
+      if (member) busy.add(member.profile);
+    }
+    let evicted = 0;
+    for (const [profile, at] of [...this.sessionLastUsed]) {
+      if (busy.has(profile)) continue;
+      if (now - at >= this.sessionIdleMs) {
+        this._dropSession(profile);
+        evicted += 1;
+      }
+    }
+    const idle = [...this.sessions.keys()]
+      .filter((profile) => !busy.has(profile))
+      .sort((a, b) => (this.sessionLastUsed.get(a) || 0) - (this.sessionLastUsed.get(b) || 0));
+    while (this.sessions.size > this.sessionCap && idle.length) {
+      this._dropSession(idle.shift());
+      evicted += 1;
+    }
+    return evicted;
+  }
+
+  _dropSession(profile) {
+    const sessionId = this.sessions.get(profile);
+    this.sessions.delete(profile);
+    this.sessionLastUsed.delete(profile);
+    if (sessionId) {
+      this.sessionMembers.delete(sessionId);
+      this.reasoningSessions.delete(sessionId);
+    }
+  }
+
+  /**
+   * Check the plugin's own backpressure before a member turn: the per-profile
+   * wake rate limit and the room's rolling hourly token budget. The tokens are
+   * reserved and the wake recorded here, before the async submit, so a
+   * concurrent batch cannot all pass the check and overshoot the budget. A
+   * refused submit refunds the tokens (refundTurn).
+   */
+  admitTurn(member, prompt, now = Date.now()) {
+    const tokens = estimateTokens(String(prompt || '').length);
+    if (this.tokenBudget.limit && this.tokenBudget.remaining(now) < tokens) {
+      return { ok: false, reason: 'token_budget', tokens };
+    }
+    if (!this.wakeLimiter.allow(member.profile, now)) {
+      return { ok: false, reason: 'wake_rate_limited', tokens };
+    }
+    this.tokenBudget.spend(tokens, now);
+    this.wakeLimiter.record(member.profile, now);
+    return { ok: true, reason: '', tokens };
+  }
+
+  /** Refund a reserved turn whose submit was refused. */
+  refundTurn(tokens, now = Date.now()) {
+    const n = Math.max(0, Math.floor(Number(tokens) || 0));
+    if (n) this.tokenBudget.spend(-n, now);
   }
 
   /**
@@ -391,6 +485,7 @@ export class PluginRoom {
     });
     const sessionId = snap.session_id;
     this.sessions.set(member.profile, sessionId);
+    this.touchSession(member.profile);
     this.sessionMembers.set(sessionId, member);
     void this.refreshRuntime(member.profile);
     // The gateway only streams reasoning.delta for a session whose show_reasoning

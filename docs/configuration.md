@@ -58,6 +58,25 @@ The plugin sets `MAX_ROUNDS = 3` and
 `hosted_rooms` setting and no six-member cap. A full round of the seated roster
 fits the budget.
 
+## Runtime scaling
+
+- `HERMES_STAGE_SESSION_IDLE_MS`: idle session eviction TTL (default 30 min,
+  minimum 60 s). An idle session past the TTL is dropped from the cache; the
+  next turn re-creates it.
+- `HERMES_STAGE_SESSION_CAP`: cached session cap (default 32, minimum 2). Over
+  the cap, the least-recently used idle sessions are evicted.
+- `HERMES_STAGE_WAKE_RATE_MAX`: member turns (wakes) allowed per profile per
+  window (default 6).
+- `HERMES_STAGE_WAKE_RATE_WINDOW_MS`: wake-rate window (default 60000 ms).
+- `HERMES_STAGE_ROOM_TOKENS_PER_HOUR`: rolling hourly token budget per room
+  (default 2000000; `0` disables it). Tokens use the prompt ledger's 4
+  characters-per-token estimate.
+
+A turn over the wake limit or the token budget is deferred with `turn.deferred`
+(`wake_rate_limited` or `token_budget`) and does not advance the member cursor.
+The capacity probe is display-only; admission is the gateway's per-session busy
+FIFO and the Kanban board bounds work processes.
+
 ## Mouse mode
 
 Terminal mouse tracking is always on so rail buttons and approval choices are
