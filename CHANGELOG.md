@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.1] - 2026-12-21
+
+### Fixed
+
+- The boot path threw `ReferenceError: DEFAULT_ROOM_ID is not defined` after
+  `profiles.list` (the multi-room commit dropped the import while keeping the
+  use), so the title screen stayed on `CONNECTING…`. The import is restored and
+  a static check asserts every room-registry name used in `hosted-room.mjs` is
+  imported.
+
 ## [1.17.0] - 2026-12-21
 
 ### Added

@@ -85,6 +85,13 @@ summary, bubble line budgets, timestamp ordering, `review.summary` binding,
 `skills.changed`, and the redirect and interrupt paths. The suite is local-only
 and is not part of the published repository.
 
+A boot-path regression check in `packaging.test.mjs` asserts that every
+room-registry name used in `hosted-room.mjs` is imported; a missing import in
+the hook's boot path leaves the title screen on `CONNECTING…` because the
+connect effect's catch swallows the `ReferenceError` into the room notice. Run
+the launcher once after touching the hook: the title screen must reach
+`PRESS SPACE TO BEGIN`.
+
 Local verification is the 1.0 support model: the repository carries no GitHub test
 workflow, and the local suite, `hermes plugins validate .`, and the tracked
 pre-commit gate are the release evidence. For a fully green local run with the
