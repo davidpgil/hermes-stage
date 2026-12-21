@@ -42,20 +42,26 @@ export function latestKanbanEventId(db) {
   return Number(row && row.m) || 0;
 }
 
-export function kanbanEventsOn(db, afterId = 0) {
-  return db.prepare(`
+export function kanbanEventsOn(db, afterId = 0, tenant = '') {
+  const room = String(tenant || '').trim();
+  const sql = `
     SELECT e.id, e.task_id, e.kind, e.payload, e.created_at,
-           t.title, t.assignee, t.status
+           t.title, t.assignee, t.status, t.tenant
     FROM task_events AS e
     LEFT JOIN tasks AS t ON t.id = e.task_id
-    WHERE e.id > ?
+    WHERE e.id > ?${room ? ' AND t.tenant = ?' : ''}
     ORDER BY e.id ASC
     LIMIT ?
-  `).all(afterId, KANBAN_EVENT_LIMIT);
+  `;
+  const params = room ? [afterId, room, KANBAN_EVENT_LIMIT] : [afterId, KANBAN_EVENT_LIMIT];
+  return db.prepare(sql).all(...params);
 }
 
-export function kanbanCountsOn(db) {
-  const rows = db.prepare('SELECT status, COUNT(*) AS n FROM tasks GROUP BY status').all();
+export function kanbanCountsOn(db, tenant = '') {
+  const room = String(tenant || '').trim();
+  const rows = room
+    ? db.prepare('SELECT status, COUNT(*) AS n FROM tasks WHERE tenant = ? GROUP BY status').all(room)
+    : db.prepare('SELECT status, COUNT(*) AS n FROM tasks GROUP BY status').all();
   const counts = {};
   for (const row of rows) counts[row.status] = Number(row.n) || 0;
   return counts;
@@ -117,17 +123,18 @@ export function makeKanbanBubble(event, roster = []) {
  * seeds at the latest event id on the first poll, so a restart does not replay
  * the board history. The mirror never writes the DB.
  */
-export function startKanbanMirror({ dbPath, roster = [], addBubble, intervalMs = KANBAN_MIRROR_MS, onError } = {}) {
+export function startKanbanMirror({ dbPath, roster = [], addBubble, intervalMs = KANBAN_MIRROR_MS, onError, tenant = '' } = {}) {
   let cursor = 0;
   let timer = null;
   let stopped = false;
+  const room = String(tenant || '').trim();
   const poll = () => {
     if (stopped || !dbPath || !existsSync(dbPath)) return;
     let db;
     try {
       db = openKanbanDb(dbPath);
       if (!cursor) cursor = latestKanbanEventId(db);
-      const events = kanbanEventsOn(db, cursor);
+      const events = kanbanEventsOn(db, cursor, room);
       for (const event of events) {
         cursor = Math.max(cursor, Number(event.id) || 0);
         if (typeof addBubble === 'function') addBubble(makeKanbanBubble(event, roster));

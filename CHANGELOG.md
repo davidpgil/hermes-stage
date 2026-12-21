@@ -4,6 +4,24 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.16.0] - 2026-12-21
+
+### Added
+
+- Swarm orchestration: the bundled `stage-protocol` skill (loaded as
+  `hermes-stage:stage-protocol`) carries the room protocol, the coordinator card
+  brief (Goal, Context, Constraints, Definition of done, Artifact paths), the
+  worker summary rule, and `[SILENT]` / `NO_REPLY`.
+- The `board_state` tool (toolset `hermes-stage`) reads the room-tagged Kanban
+  cards read-only (`tenant = room id`), bounded to 50 cards, with counts by
+  status, parents, and the last comment.
+- Room tag contract: a room-tagged card carries `tenant = <room id>`; the room
+  mirror filters `task_events` to the same tenant, so a non-room card never
+  appears in the room.
+- The coordinator profile's static prompt header names the room and the tenant
+  and points at `board_state`; the reply instruction adds the `[SILENT]` rule.
+- `isPass` treats `NO_REPLY` and `[NO_REPLY]` as a silent turn.
+
 ## [1.15.0] - 2026-12-21
 
 ### Added

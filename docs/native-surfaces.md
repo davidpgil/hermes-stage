@@ -104,22 +104,32 @@ reason: it is an in-memory ring in the room driver, not a `plugin_db()` table.
   itself does not write the board.
 - **Read:** read-only SQLite on the shared board DB through
   `stage/kanban-mirror.mjs` (`readOnly: true`), polling `task_events` after a
-  cursor seeded at the latest event id.
+  cursor seeded at the latest event id and filtered to the room's tenant
+  (`tenant = <room id>`). The Python plugin host reads the same DB read-only in
+  the `board_state` tool (tenant-filtered, bounded to 50 cards).
+- **Room tag contract:** a room-tagged card carries `tenant = <room id>` (the
+  default room is `stage`). A card without the room's tenant never appears in
+  the room mirror or `board_state`.
 - **Not permitted:** writing the board DB directly, or reading a control file
   or credential to reach the board.
 
 ## Stage protocol tools (Python plugin host)
 
 `__init__.py` registers `read_room`, `search_room`, `room_state`,
-`list_members`, and `stage_rooms` with `ctx.register_tool` (toolset
-`hermes-stage`). The room tools read the persisted room state at
+`list_members`, `stage_rooms`, and `board_state` with `ctx.register_tool`
+(toolset `hermes-stage`). The room tools read the persisted room state at
 `state/hermes-stage-room.json` under the active profile home
 (`get_hermes_home()`), which the Node room driver writes; `list_members` lists
 the install roster on demand (paged by `query` and `limit`, tombstones
-excluded); `stage_rooms` lists or proposes a room in `plugin_db("hermes-stage")`.
-Results are bounded (50 entries, 2,000 characters per entry) and carry an
-explicit truncation marker. History is a tool call, never part of a member
-prompt.
+excluded); `stage_rooms` lists or proposes a room in `plugin_db("hermes-stage")`;
+`board_state` reads the room-tagged Kanban cards read-only (tenant = room id,
+counts by status, parents, last comment). Results are bounded (50 entries, 2,000
+characters per entry) and carry an explicit truncation marker. History is a tool
+call, never part of a member prompt.
+
+It also registers the bundled `stage-protocol` skill with `ctx.register_skill`
+(loaded as `hermes-stage:stage-protocol`): the room protocol, the coordinator
+card brief, the worker summary rule, and `[SILENT]` / `NO_REPLY`.
 
 It also registers the `stage-fold` command (`ctx.register_command`). The Node
 room driver triggers it through the existing `slash.exec` RPC at a round

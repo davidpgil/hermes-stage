@@ -26,7 +26,7 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const norm = (s) => String(s || '').trim();
 export const isPass = (s) => {
   const n = norm(s);
-  return !n || /^\(?\s*pass\s*\)?\.?$/i.test(n) || /^\s*\[silent\]\s*$/i.test(n);
+  return !n || /^\(?\s*pass\s*\)?\.?$/i.test(n) || /^\s*\[?\s*(silent|no[_-]?reply)\s*\]?\s*$/i.test(n);
 };
 
 /** Dim stand-by line for a pass or [SILENT] reply. */
@@ -241,14 +241,18 @@ function excludedRoundLines(excludedRounds) {
  */
 function memberPromptBody({
   roomName, member, members, recent, roundIndex, omitted = false,
-  addressedOnly = false, excludedRounds = [], summaryHead = '',
+  addressedOnly = false, excludedRounds = [], summaryHead = '', coordinator = '', roomId = '',
 }) {
   const handles = members.map((m) => `@${m.handle || m.profile}`).join(', ');
-  const roleLine = `[Discussion: "${roomName}"] You are @${member.handle || member.profile}, one participant with ${handles} and the user.`;
+  const room = roomId || 'stage';
+  const roleHint = coordinator && member.profile === coordinator
+    ? ` You coordinate room ${room}: read the board with board_state, then create and link cards with the kanban tools; tag each card tenant=${room}.`
+    : '';
+  const roleLine = `[Discussion: "${roomName}"] You are @${member.handle || member.profile}, one participant with ${handles} and the user.${roleHint}`;
   const roundLine = addressedOnly
     ? `Round ${roundIndex + 1}. Messages addressed to you since your last turn (oldest first):`
     : `Round ${roundIndex + 1}. New messages since your last turn (oldest first):`;
-  const instruction = 'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, start your reply with their @handle. Do not repeat points already made.';
+  const instruction = 'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, start your reply with their @handle. Do not repeat points already made. If you have nothing to add, reply [SILENT].';
   const head = String(summaryHead || '').trim();
   const lines = [roleLine, ''];
   if (head) lines.push(head, '');
@@ -276,17 +280,20 @@ function memberPromptBody({
 export function planMemberPrompt({
   roomName, member, members, recent, roundIndex,
   addressedOnly = false, excludedRounds = [], summaryHead = '', maxChars = null,
+  coordinator = '', roomId = '',
 }) {
   const list = Array.isArray(recent) ? recent : [];
   const notes = Array.isArray(excludedRounds) ? excludedRounds : [];
   const headerOnly = memberPromptBody({
     roomName, member, members, recent: [], roundIndex, addressedOnly, excludedRounds: [], summaryHead,
+    coordinator, roomId,
   });
   const cap = Number.isFinite(Number(maxChars)) && Number(maxChars) > 0
     ? Number(maxChars)
     : (addressedOnly ? headerOnly.parts.header + MAX_ADDRESSED_DELTA_CHARS : MAX_PROMPT_CHARS);
   const full = memberPromptBody({
     roomName, member, members, recent: list, roundIndex, addressedOnly, excludedRounds: notes, summaryHead,
+    coordinator, roomId,
   });
   if (graphemes(full.text).length <= cap) {
     return { text: full.text, included: list, omitted: 0, parts: full.parts };
@@ -296,7 +303,7 @@ export function planMemberPrompt({
     const candidate = list.slice(i);
     const body = memberPromptBody({
       roomName, member, members, recent: candidate, roundIndex, omitted: i > 0,
-      addressedOnly, excludedRounds: notes, summaryHead,
+      addressedOnly, excludedRounds: notes, summaryHead, coordinator, roomId,
     });
     if (graphemes(body.text).length > cap) break;
     start = i;
@@ -305,7 +312,7 @@ export function planMemberPrompt({
     const included = list.slice(start);
     const body = memberPromptBody({
       roomName, member, members, recent: included, roundIndex, omitted: start > 0,
-      addressedOnly, excludedRounds: notes, summaryHead,
+      addressedOnly, excludedRounds: notes, summaryHead, coordinator, roomId,
     });
     return {
       text: body.text,
@@ -319,6 +326,7 @@ export function planMemberPrompt({
   const newest = list.slice(-1);
   const raw = memberPromptBody({
     roomName, member, members, recent: newest, roundIndex, addressedOnly, excludedRounds: notes, summaryHead,
+    coordinator, roomId,
   });
   const budget = Math.max(0, cap - 1 - graphemes(TRUNCATION_MARK).length);
   const cut = graphemes(raw.text).slice(0, budget).join('');

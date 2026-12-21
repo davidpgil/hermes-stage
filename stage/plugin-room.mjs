@@ -53,7 +53,7 @@ function sanitizePastes(pastes, displayText = '') {
 
 export class PluginRoom {
   constructor(rpc, members = [], {
-    roomId = 'stage-room', name = ROOM_NAME,
+    roomId = 'stage-room', name = ROOM_NAME, coordinator = 'default',
     turnTimeoutMs = TURN_TIMEOUT_MS, pollMs = POLL_MS, tickMs = TICK_MS,
     history = [], memberCursors = {},
     ledgerLogPath = PROMPT_LEDGER_LOG_PATH, foldRequestPath = FOLD_REQUEST_PATH,
@@ -61,6 +61,7 @@ export class PluginRoom {
     this.rpc = rpc;
     this.roomId = roomId;
     this.name = name;
+    this.coordinator = coordinator;
     this.ledgerLogPath = ledgerLogPath;
     this.foldRequestPath = foldRequestPath;
     this.members = members;

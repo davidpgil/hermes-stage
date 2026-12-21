@@ -77,6 +77,15 @@ A turn over the wake limit or the token budget is deferred with `turn.deferred`
 The capacity probe is display-only; admission is the gateway's per-session busy
 FIFO and the Kanban board bounds work processes.
 
+## Swarm and the board
+
+A room-tagged Kanban card carries `tenant = <room id>` (default room `stage`).
+The coordinator profile reads the board with the `board_state` tool and creates
+and links cards with the native `kanban_*` tools; the plugin never writes the
+board. The room mirror shows only cards with the room's tenant. The bundled
+`stage-protocol` skill carries the coordinator and worker protocol; a member
+with nothing to add replies `[SILENT]` or `NO_REPLY`.
+
 ## Mouse mode
 
 Terminal mouse tracking is always on so rail buttons and approval choices are

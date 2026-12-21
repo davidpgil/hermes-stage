@@ -703,10 +703,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       roster: rosterRef.current,
       addBubble: addFeedBubble,
       intervalMs: PROFILE_FEED_MS,
+      tenant: roomId,
       onError: (err) => setNotice(`kanban mirror: ${err.message}`),
     });
     return () => mirror.stop();
-  }, [rosterKey, addFeedBubble, setNotice]);
+  }, [rosterKey, addFeedBubble, setNotice, roomId]);
 
   // Due cron jobs wake their profile for the old hold window, then it sleeps again.
   React.useEffect(() => {
@@ -1199,6 +1200,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         const client = new PluginRoom(raw.rpc, members, {
           roomId,
           name: roomName,
+          coordinator: registered ? registered.coordinator : 'default',
           history,
           memberCursors: initial.memberCursors || {},
           ledgerLogPath: roomLedgerPathFor(roomId, PROMPT_LEDGER_LOG_PATH),

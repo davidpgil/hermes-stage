@@ -182,6 +182,28 @@ capacity probe is display-only; admission is the gateway's per-session busy FIFO
 and the Kanban board bounds work processes. A room trigger runs only the
 addressed set, never the whole membership.
 
+## Swarm orchestration
+
+The room is deliberation; the Kanban board is execution truth. A room-tagged
+card carries `tenant = <room id>` (the default room is `stage`). The coordinator
+profile (the room registry's `coordinator`, default `default`) gets a static
+header hint naming the room and the tenant; it reads the board with the
+`board_state` tool and creates and links cards with the native `kanban_*` tools.
+The plugin never creates cards from a bare mention and never writes the board.
+
+`board_state` (Python plugin host) reads the shared board DB read-only, filtered
+to the room's tenant, bounded to 50 cards, with counts by status, parents, and
+the last comment. The Node mirror (`stage/kanban-mirror.mjs`) filters
+`task_events` to the same tenant, so a non-room card never appears in the room.
+
+The bundled `stage-protocol` skill (registered with `ctx.register_skill`, loaded
+as `hermes-stage:stage-protocol`) carries the protocol: reply with an answer or
+blocker, `[SILENT]` / `NO_REPLY` when you have nothing to add, the coordinator's
+card brief (Goal, Context, Constraints, Definition of done, Artifact paths), and
+the worker rule (one short summary plus artifact paths, never the room
+transcript). Workers are Kanban worker processes spawned by the gateway; the
+brief is in the card. Persistent specialists are for standing roles only.
+
 ## Room awareness
 
 Room dialogue is public by design. `RoomDialogueLog` records `message.user` and

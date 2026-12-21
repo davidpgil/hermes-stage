@@ -304,6 +304,98 @@ def _handle_list_members(args: dict, **kwargs) -> str:
     return json.dumps({"members": names[:limit], "truncated": truncated}, ensure_ascii=False)
 
 
+# --- Kanban board state (read-only) --------------------------------------
+#
+# The shared board DB lives at the default Hermes root (HERMES_KANBAN_DB pins
+# it). The plugin reads it read-only; card creation and progress go through the
+# native kanban_* tools or the `hermes kanban` CLI. A room-tagged card carries
+# tenant = <room id>.
+
+_BOARD_STATUS_ORDER = (
+    "running", "ready", "todo", "blocked", "review", "triage", "scheduled",
+    "done", "archived",
+)
+
+
+def _kanban_db_path() -> Path:
+    pinned = os.environ.get("HERMES_KANBAN_DB", "").strip()
+    if pinned:
+        return Path(pinned)
+    return Path(get_default_hermes_root()) / "kanban.db"
+
+
+def _handle_board_state(args: dict, **kwargs) -> str:
+    room = str(args.get("room") or "stage").strip() or "stage"
+    status = str(args.get("status") or "").strip().lower()
+    limit = max(1, min(int(args.get("limit") or 20), MAX_TOOL_ENTRIES))
+    path = _kanban_db_path()
+    if not path.exists():
+        return json.dumps({
+            "room": room, "counts": {}, "cards": [], "truncated": False, "note": "no board",
+        }, ensure_ascii=False)
+    try:
+        import sqlite3
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+    except Exception as exc:
+        return json.dumps({"room": room, "error": f"board unavailable: {exc}"}, ensure_ascii=False)
+    try:
+        counts = {}
+        for row in conn.execute(
+            "SELECT status, COUNT(*) AS n FROM tasks WHERE tenant = ? GROUP BY status", (room,),
+        ):
+            counts[str(row["status"])] = int(row["n"] or 0)
+        order = " ".join(
+            f"WHEN '{name}' THEN {idx}" for idx, name in enumerate(_BOARD_STATUS_ORDER)
+        )
+        sql = (
+            "SELECT id, title, assignee, status, created_at, started_at, completed_at "
+            "FROM tasks WHERE tenant = ?"
+        )
+        params: list = [room]
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        sql += f" ORDER BY CASE status {order} ELSE 99 END, created_at DESC LIMIT ?"
+        params.append(limit + 1)
+        rows = conn.execute(sql, tuple(params)).fetchall()
+        truncated = len(rows) > limit
+        cards = []
+        for row in rows[:limit]:
+            task_id = str(row["id"])
+            parents = [str(r[0]) for r in conn.execute(
+                "SELECT parent_id FROM task_links WHERE child_id = ? ORDER BY parent_id", (task_id,),
+            )]
+            comment = conn.execute(
+                "SELECT author, body FROM task_comments WHERE task_id = ? ORDER BY id DESC LIMIT 1",
+                (task_id,),
+            ).fetchone()
+            cards.append({
+                "id": task_id,
+                "title": _truncate(row["title"], 200),
+                "assignee": row["assignee"] or "",
+                "status": row["status"],
+                "parents": parents,
+                "created_at": int(row["created_at"] or 0),
+                "started_at": int(row["started_at"] or 0),
+                "completed_at": int(row["completed_at"] or 0),
+                "last_comment": (
+                    {"author": comment["author"], "body": _truncate(comment["body"], 200)}
+                    if comment else None
+                ),
+            })
+        return json.dumps({
+            "room": room, "counts": counts, "cards": cards, "truncated": truncated,
+        }, ensure_ascii=False)
+    except Exception as exc:
+        return json.dumps({"room": room, "error": f"board read failed: {exc}"}, ensure_ascii=False)
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 _READ_ROOM_SCHEMA = {
     "name": "read_room",
     "description": (
@@ -359,6 +451,23 @@ _LIST_MEMBERS_SCHEMA = {
         "properties": {
             "query": {"type": "string", "description": "Case-insensitive substring filter on the profile name."},
             "limit": {"type": "integer", "description": "Maximum members to return (default 20, max 50)."},
+        },
+    },
+}
+
+_BOARD_STATE_SCHEMA = {
+    "name": "board_state",
+    "description": (
+        "Read the room-tagged Kanban cards (tenant = room id) read-only: counts by "
+        "status, card rows with assignee, status, parents, and the last comment. "
+        "Bounded and truncated; the plugin never writes the board."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "room": {"type": "string", "description": "Room id (tenant) to read (default: stage)."},
+            "status": {"type": "string", "description": "Optional status filter (running, ready, todo, blocked, review, done, ...)."},
+            "limit": {"type": "integer", "description": "Maximum cards to return (default 20, max 50)."},
         },
     },
 }
@@ -577,6 +686,22 @@ def register(ctx) -> None:
         description=_STAGE_ROOMS_SCHEMA["description"],
         emoji="🏠",
     )
+    ctx.register_tool(
+        name="board_state",
+        toolset="hermes-stage",
+        schema=_BOARD_STATE_SCHEMA,
+        handler=_handle_board_state,
+        description=_BOARD_STATE_SCHEMA["description"],
+        emoji="🗂",
+    )
+    try:
+        ctx.register_skill(
+            name="stage-protocol",
+            path=PLUGIN_ROOT / "skills" / "stage-protocol" / "SKILL.md",
+            description="Hermes Stage room protocol: send, silent, coordinate, cards.",
+        )
+    except Exception:
+        pass
     ctx.register_command(
         "stage-fold",
         handler=_handle_stage_fold,

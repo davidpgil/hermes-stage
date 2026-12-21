@@ -201,6 +201,8 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       addressedOnly,
       excludedRounds: catchup.excludedRounds || [],
       summaryHead,
+      coordinator: room.coordinator || '',
+      roomId: room.roomId || '',
     }) : null;
     const prompt = promptOverride || planned.text;
     const included = planned && Array.isArray(planned.included) ? planned.included : [];
