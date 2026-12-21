@@ -46,9 +46,17 @@ export const ROOM_STATE_PATH = process.env.HERMES_STAGE_ROOM_STATE
 export const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
   || (ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json` : '');
 export const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
-export const STAGE_VERSION = '1.6.4';
+export const STAGE_VERSION = '1.7.0';
 
 export const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
+export const PROMPT_LEDGER_LOG_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-prompt-ledger.jsonl` : '';
+
+/** `--prompt-size` / HERMES_STAGE_PROMPT_SIZE=1 shows the prompt-size debug panel. */
+export function promptSizeEnabled() {
+  const raw = process.env.HERMES_STAGE_PROMPT_SIZE;
+  if (raw == null || String(raw).trim() === '') return false;
+  return !['0', 'off', 'false', 'no'].includes(String(raw).trim().toLowerCase());
+}
 
 /** Unset keeps the 💭 reasoning paint. 0/off/false/no hides it for a silent demo. */
 export function showReasoning() {

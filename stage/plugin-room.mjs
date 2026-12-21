@@ -25,8 +25,9 @@ import { RoomDialogueLog } from './room-dialogue.mjs';
 import { runDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
 import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens, sliceGraphemes } from './paste.mjs';
-import { showReasoning, CATALOG_TTL_MS } from './stage-config.mjs';
+import { showReasoning, CATALOG_TTL_MS, promptSizeEnabled, PROMPT_LEDGER_LOG_PATH } from './stage-config.mjs';
 import { profileShowsReasoning } from './profile-settings.mjs';
+import { PromptLedger, makeLedgerEntry } from './prompt-ledger.mjs';
 
 export { buildMemberPrompt, resolveMentions, MAX_PROMPT_CHARS, MAX_RECENT_MESSAGE_CHARS, TRUNCATION_MARK } from './room-protocol.mjs';
 
@@ -89,6 +90,13 @@ export class PluginRoom {
     // (launch_credentials_unavailable). A launch-unique title mints fresh
     // sessions under the current config.
     this.sessionTitle = this._mintSessionTitle();
+    // Prompt-size ledger: in-memory ring owned by this Node room driver, with an
+    // optional JSONL debug log when --prompt-size is on. Not plugin_db(): the
+    // Python plugin host is a separate process and Node cannot call it directly.
+    this.promptLedger = new PromptLedger({
+      logPath: PROMPT_LEDGER_LOG_PATH,
+      enabled: promptSizeEnabled(),
+    });
   }
 
   _mintSessionTitle() {
@@ -198,6 +206,11 @@ export class PluginRoom {
   /** Dialogue since this member's last turn, oldest first. */
   memberCatchup(member) {
     return this.dialogueLog.catchupFor(member && member.profile);
+  }
+
+  /** Record one per-turn prompt-size ledger entry (observability only). */
+  recordPromptSize(entry) {
+    return this.promptLedger.record(makeLedgerEntry(entry));
   }
 
   advanceMemberCursor(profile, seq) {

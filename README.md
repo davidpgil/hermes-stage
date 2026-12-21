@@ -291,13 +291,14 @@ six-member cap. A full round of the seated roster fits the budget.
 - [Using Stage](docs/using-stage.md)
 - [Configuration](docs/configuration.md)
 - [Architecture](docs/architecture.md)
+- [Native surfaces](docs/native-surfaces.md)
 - [Development](docs/development.md)
 - [Security and disclosures](docs/security.md)
 - [Changelog](CHANGELOG.md)
 
 ## Version
 
-Current release: **1.6.4**
+Current release: **1.7.0**
 
 ## License
 

@@ -108,6 +108,11 @@ def main() -> int:
     parser.add_argument("--profile", default=None, help="profile name (default profile uses ~/.hermes)")
     parser.add_argument("--home", default=None, help="explicit profile home path")
     parser.add_argument("--dry-run", action="store_true", help="print resolved paths")
+    parser.add_argument(
+        "--prompt-size",
+        action="store_true",
+        help="show the per-turn prompt-size debug panel and write the prompt ledger log",
+    )
     args = parser.parse_args()
 
     if args.profile and args.home:
@@ -165,6 +170,8 @@ def main() -> int:
         return 5
 
     env = stage_env(home, root)
+    if args.prompt_size:
+        env["HERMES_STAGE_PROMPT_SIZE"] = "1"
     print("Hermes Stage: starting room…", flush=True)
     os.execve(node, [node, str(STAGE_ENTRY)], env)
     return 0

@@ -182,7 +182,7 @@ export function runMember(room, disc, member, roundIndex, options = {}) {
     return next;
   }
 
-export async function runMemberNow(room, disc, member, roundIndex, { promptOverride = null, noPeers = false } = {}) {
+export async function runMemberNow(room, disc, member, roundIndex, { promptOverride = null, noPeers = false, fanOut = 0 } = {}) {
     const turnId = room.turnIdFor(member, disc, roundIndex);
     const row = {
       turnId, member, sessionId: null, status: 'running', startedAt: now(), cancelled: false,
@@ -303,6 +303,18 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     const included = planned && Array.isArray(planned.included) ? planned.included : [];
     const lastIncluded = included.length ? included[included.length - 1].seq : null;
     if (lastIncluded != null) room.advanceMemberCursor(member.profile, lastIncluded);
+    // Prompt-size ledger: observability only, recorded after the submit receipt
+    // so it counts prompts the gateway actually accepted. A slash/skill override
+    // has no planned breakdown; its whole body is the volatile delta.
+    room.recordPromptSize({
+      profile: member.profile,
+      room: room.name,
+      round: roundIndex + 1,
+      parts: planned && planned.parts ? planned.parts : { header: 0, summary: 0, delta: prompt.length },
+      eventsDelivered: included.length,
+      eventsSkipped: planned && Number.isFinite(planned.omitted) ? planned.omitted : 0,
+      fanOut,
+    });
     if (row.admissionId) {
       room.byAdmission.set(row.admissionId, row);
       const pending = room.pendingFrames.filter((frame) => (

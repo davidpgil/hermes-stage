@@ -195,7 +195,25 @@ and these environment variables:
 - `HERMES_STAGE_SHOW_REASONING`: set `0`/`off`/`false`/`no` to hide reasoning
   for every profile; unset follows each profile's `display.show_reasoning`.
 - `HERMES_STAGE_CAPACITY_CONCURRENCY`: capacity-probe pool size (default 4).
+- `HERMES_STAGE_PROMPT_SIZE`: set `1` to show the prompt-size debug panel and
+  write the prompt-ledger JSONL log; unset keeps the panel hidden.
 - `HERMES_STAGE_FORK`: Git fork used by the catalog release helper.
+
+## Prompt-size ledger
+
+The room driver keeps a bounded in-memory ring of per-turn prompt-size entries:
+`{profile, room, round, injected_chars, injected_tokens, events_delivered,
+events_skipped, fan_out, at}`. `injected_tokens` splits the prompt into the
+static role/room header, the folded summary head (0 until the summary chain
+exists), and the volatile delta since the member cursor. Token counts are
+estimates at four characters per token, rounded up; `injected_chars` keeps the
+exact character counts so the estimate is auditable.
+
+The ledger is observability only and never changes prompt assembly. It lives in
+the Node room driver, not `plugin_db()`, because the Python plugin host is a
+separate process. `hermes-stage --prompt-size` (or `HERMES_STAGE_PROMPT_SIZE=1`)
+shows a separate debug row beside the data row and appends each entry to
+`hermes-stage-prompt-ledger.jsonl` next to the room state file.
 
 The state file has these version 1 fields: `version`, `savedAt`, `bubbles`,
 `dialogue`, and `memberCursors`. The `dialogue` entries are bounded recap rows

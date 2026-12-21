@@ -12,6 +12,7 @@ install path, then read the room model before changing configuration.
 ## Reference
 
 - [Architecture](architecture.md): how the shared room, gateway sessions, and event flow fit together.
+- [Native surfaces](native-surfaces.md): which Hermes surfaces the plugin can call from Node versus Python.
 - [Development](development.md): repository layout, tests, release process, and hooks.
 - [Security and disclosures](security.md): local network behavior, credential handling, and stored state.
 

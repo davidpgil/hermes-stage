@@ -4,6 +4,25 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-20
+
+### Added
+
+- A per-turn prompt-size ledger in the Node room driver records the injected
+  prompt breakdown (static header, folded summary head, volatile delta), the
+  delivered and skipped event counts, and the round fan-out. Token counts are
+  estimates at four characters per token; exact character counts ride alongside.
+- `hermes-stage --prompt-size` (or `HERMES_STAGE_PROMPT_SIZE=1`) shows a
+  separate prompt-size debug row beside the data row and appends each entry to
+  `hermes-stage-prompt-ledger.jsonl` next to the room state file.
+- `docs/native-surfaces.md` records which Hermes surfaces the plugin can call
+  from Node versus Python, with the process map and the Kanban access path.
+
+### Changed
+
+- `planMemberPrompt` returns a `parts` breakdown alongside the prompt text; the
+  assembled prompt text is unchanged.
+
 ## [1.6.4] - 2026-12-19
 
 ### Fixed

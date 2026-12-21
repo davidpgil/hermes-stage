@@ -9,7 +9,7 @@ import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQu
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
-import { StagePanelBar, StatusDataRow } from './status-board.mjs';
+import { StagePanelBar, StatusDataRow, PromptSizePanel } from './status-board.mjs';
 import { wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, COMPOSER_MAX_LINES } from './composer.mjs';
 import { ComposerHost, createComposerStore, slashModel } from './composer-host.mjs';
 import { expandTokens, stripPasteChips } from './paste.mjs';
@@ -21,7 +21,7 @@ import { TranscriptScrollbar, BlankColumn, TimelineRail } from './scroll-columns
 import { buildTheme, displayBubble, lensBubbles, resolveUserTargets, approvalsForProfile } from './stage-model.mjs';
 import { BootFrame, StageTitleScreen } from './stage-chrome.mjs';
 import { useHostedRoom } from './hosted-room.mjs';
-import { STAGE_VERSION } from './stage-config.mjs';
+import { STAGE_VERSION, promptSizeEnabled } from './stage-config.mjs';
 
 const h = React.createElement;
 
@@ -356,7 +356,12 @@ function Stage({ redraw } = {}) {
   // (its two rules plus every visible wrapped row), bottom rule, and an optional
   // notice row. Menu rows are budgeted separately.
   const queuedImageVisible = !!(queuedImage && skillsProfile && queuedImage.profile === skillsProfile);
-  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + composerRows + 1 + (room.notice ? 1 : 0) + (queuedImageVisible ? 1 : 0);
+  // Debug-only prompt-size panel: its own row beside the data row, never a
+  // stock data-row field. It reads the last per-turn ledger entry from the room
+  // driver; the ledger is empty until a member turn has been submitted.
+  const promptSizeEntry = promptSizeEnabled() ? room.promptSize() : null;
+  const promptSizeVisible = !!promptSizeEntry;
+  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + (promptSizeVisible ? 1 : 0) + composerRows + 1 + (room.notice ? 1 : 0) + (queuedImageVisible ? 1 : 0);
   const menuBudget = Math.max(0, rows - 1 - fixedChromeRows - 3);
   const approval = viewApproval;
   const maxApprovalRows = approval
@@ -1370,6 +1375,9 @@ function Stage({ redraw } = {}) {
 
   const statusBarTop = statusBarMode === 'top' ? statusBar : null;
   const statusBarBottom = statusBarMode === 'bottom' ? statusBar : null;
+  const promptSizePanel = promptSizeVisible
+    ? h(PromptSizePanel, { entry: promptSizeEntry, t, columns: bodyWidth })
+    : null;
   const bottomRule = h(Text, {
     key: 'bottom-rule',
     color: t.border,
@@ -1516,6 +1524,7 @@ function Stage({ redraw } = {}) {
       onSlashRows,
     }),
     statusBarBottom,
+    promptSizePanel,
     bottomRule);
 
   return h(Box, { flexDirection: 'column', paddingX: 1, height: rows },

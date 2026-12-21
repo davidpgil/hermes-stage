@@ -416,3 +416,21 @@ export function StatusDataRow({
       }, rightLabel))
     : null);
 }
+
+/**
+ * Debug-only prompt-size panel. It reads the last per-turn ledger entry and is
+ * rendered as its own row above the data row, never as a stock data-row field.
+ * Token counts are estimates (4 chars/token); the ledger keeps the exact chars.
+ */
+export function PromptSizePanel({ entry, t, columns }) {
+  if (!entry) return null;
+  const width = Math.max(10, columns - 2);
+  const tok = entry.injected_tokens || {};
+  const header = Number(tok.header) || 0;
+  const summary = Number(tok.summary) || 0;
+  const delta = Number(tok.delta) || 0;
+  const total = header + summary + delta;
+  const text = `prompt-size · @${entry.profile} · round ${entry.round} · hdr ${header} · sum ${summary} · delta ${delta} · total ${total} tok · delivered ${entry.events_delivered} · skipped ${entry.events_skipped} · fan-out ${entry.fan_out}`;
+  return React.createElement(Box, { width, height: 1, flexShrink: 0 },
+    React.createElement(Text, { color: t.muted, wrap: 'truncate-end' }, text));
+}

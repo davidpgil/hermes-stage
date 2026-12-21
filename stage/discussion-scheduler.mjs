@@ -89,7 +89,7 @@ export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0
         }
         if (!batch.length) continue;
         const settled = await Promise.allSettled(
-          batch.map((member) => room.runMember(disc, member, round)),
+          batch.map((member) => room.runMember(disc, member, round, { fanOut: batch.length })),
         );
         if (disc.cancelled) {
           room._append('room.activity', {

@@ -1362,6 +1362,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     profileSkins: profileSkinsRef.current, skinRevision,
     bots: botsRef.current, tools, thinking, unread, clearUnread,
     queues, gates: gatesRef.current, capacity,
+    promptSize: () => clientRef.current?.promptLedger?.last() || null,
     refreshFeed: (profile) => { feedRef.current?.poll?.(profile); },
   };
 }

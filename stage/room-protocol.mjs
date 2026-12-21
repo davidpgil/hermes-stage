@@ -150,32 +150,41 @@ function memberMessageLine(msg) {
   return `  ${msg && msg.speaker}: ${text}`;
 }
 
+/**
+ * Assemble the member prompt body and its prompt-ledger breakdown.
+ *
+ * `parts` carries character counts for the static role/room header (the role
+ * line plus the reply instruction), the folded summary head (0 until the
+ * summary chain exists), and the volatile delta (the round line, the dialogue
+ * entries, and the truncation marker). The three counts sum to `text.length`.
+ */
 function memberPromptBody({ roomName, member, members, recent, roundIndex, omitted = false }) {
   const handles = members.map((m) => `@${m.handle || m.profile}`).join(', ');
-  const lines = [
-    `[Discussion: "${roomName}"] You are @${member.handle || member.profile}, one participant with ${handles} and the user.`,
-    '',
-    `Round ${roundIndex + 1}. New messages since your last turn (oldest first):`,
-  ];
+  const roleLine = `[Discussion: "${roomName}"] You are @${member.handle || member.profile}, one participant with ${handles} and the user.`;
+  const roundLine = `Round ${roundIndex + 1}. New messages since your last turn (oldest first):`;
+  const instruction = 'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, start your reply with their @handle. Do not repeat points already made.';
+  const lines = [roleLine, '', roundLine];
   for (const msg of recent) lines.push(memberMessageLine(msg));
-  lines.push(
-    '',
-    'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, start your reply with their @handle. Do not repeat points already made.',
-  );
+  lines.push('', instruction);
   if (omitted) lines.push(TRUNCATION_MARK);
-  return lines.join('\n');
+  const text = lines.join('\n');
+  const header = roleLine.length + instruction.length;
+  const summary = 0;
+  const delta = Math.max(0, text.length - header - summary);
+  return { text, parts: { header, summary, delta } };
 }
 
 /**
  * Fit the member prompt into MAX_PROMPT_CHARS by keeping the newest dialogue
  * entries that fit. Older entries are dropped behind the explicit truncation
  * marker, and `included` tells the caller which entries may advance the cursor.
+ * `parts` is the prompt-ledger breakdown of the returned text.
  */
 export function planMemberPrompt({ roomName, member, members, recent, roundIndex }) {
   const list = Array.isArray(recent) ? recent : [];
   const full = memberPromptBody({ roomName, member, members, recent: list, roundIndex });
-  if (graphemes(full).length <= MAX_PROMPT_CHARS) {
-    return { text: full, included: list, omitted: 0 };
+  if (graphemes(full.text).length <= MAX_PROMPT_CHARS) {
+    return { text: full.text, included: list, omitted: 0, parts: full.parts };
   }
   let start = list.length;
   for (let i = list.length - 1; i >= 0; i -= 1) {
@@ -183,17 +192,19 @@ export function planMemberPrompt({ roomName, member, members, recent, roundIndex
     const body = memberPromptBody({
       roomName, member, members, recent: candidate, roundIndex, omitted: i > 0,
     });
-    if (graphemes(body).length > MAX_PROMPT_CHARS) break;
+    if (graphemes(body.text).length > MAX_PROMPT_CHARS) break;
     start = i;
   }
   if (start < list.length) {
     const included = list.slice(start);
+    const body = memberPromptBody({
+      roomName, member, members, recent: included, roundIndex, omitted: start > 0,
+    });
     return {
-      text: memberPromptBody({
-        roomName, member, members, recent: included, roundIndex, omitted: start > 0,
-      }),
+      text: body.text,
       included,
       omitted: start,
+      parts: body.parts,
     };
   }
   // A single entry plus the marker should fit well under the cap; keep a safe
@@ -201,11 +212,13 @@ export function planMemberPrompt({ roomName, member, members, recent, roundIndex
   const newest = list.slice(-1);
   const raw = memberPromptBody({ roomName, member, members, recent: newest, roundIndex });
   const budget = Math.max(0, MAX_PROMPT_CHARS - 1 - graphemes(TRUNCATION_MARK).length);
-  const cut = graphemes(raw).slice(0, budget).join('');
+  const cut = graphemes(raw.text).slice(0, budget).join('');
+  const text = `${cut} ${TRUNCATION_MARK}`;
   return {
-    text: `${cut} ${TRUNCATION_MARK}`,
+    text,
     included: newest,
     omitted: Math.max(0, list.length - newest.length),
+    parts: { header: raw.parts.header, summary: 0, delta: Math.max(0, text.length - raw.parts.header) },
   };
 }
 
