@@ -241,7 +241,7 @@ function excludedRoundLines(excludedRounds) {
  */
 function memberPromptBody({
   roomName, member, members, recent, roundIndex, omitted = false,
-  addressedOnly = false, excludedRounds = [],
+  addressedOnly = false, excludedRounds = [], summaryHead = '',
 }) {
   const handles = members.map((m) => `@${m.handle || m.profile}`).join(', ');
   const roleLine = `[Discussion: "${roomName}"] You are @${member.handle || member.profile}, one participant with ${handles} and the user.`;
@@ -249,14 +249,17 @@ function memberPromptBody({
     ? `Round ${roundIndex + 1}. Messages addressed to you since your last turn (oldest first):`
     : `Round ${roundIndex + 1}. New messages since your last turn (oldest first):`;
   const instruction = 'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, start your reply with their @handle. Do not repeat points already made.';
-  const lines = [roleLine, '', roundLine];
+  const head = String(summaryHead || '').trim();
+  const lines = [roleLine, ''];
+  if (head) lines.push(head, '');
+  lines.push(roundLine);
   for (const msg of recent) lines.push(addressedOnly ? addressedMessageLine(msg) : memberMessageLine(msg));
   if (addressedOnly) lines.push(...excludedRoundLines(excludedRounds));
   lines.push('', instruction);
   if (omitted) lines.push(TRUNCATION_MARK);
   const text = lines.join('\n');
   const header = roleLine.length + instruction.length;
-  const summary = 0;
+  const summary = head.length;
   const delta = Math.max(0, text.length - header - summary);
   return { text, parts: { header, summary, delta } };
 }
@@ -272,18 +275,18 @@ function memberPromptBody({
  */
 export function planMemberPrompt({
   roomName, member, members, recent, roundIndex,
-  addressedOnly = false, excludedRounds = [], maxChars = null,
+  addressedOnly = false, excludedRounds = [], summaryHead = '', maxChars = null,
 }) {
   const list = Array.isArray(recent) ? recent : [];
   const notes = Array.isArray(excludedRounds) ? excludedRounds : [];
   const headerOnly = memberPromptBody({
-    roomName, member, members, recent: [], roundIndex, addressedOnly, excludedRounds: [],
+    roomName, member, members, recent: [], roundIndex, addressedOnly, excludedRounds: [], summaryHead,
   });
   const cap = Number.isFinite(Number(maxChars)) && Number(maxChars) > 0
     ? Number(maxChars)
     : (addressedOnly ? headerOnly.parts.header + MAX_ADDRESSED_DELTA_CHARS : MAX_PROMPT_CHARS);
   const full = memberPromptBody({
-    roomName, member, members, recent: list, roundIndex, addressedOnly, excludedRounds: notes,
+    roomName, member, members, recent: list, roundIndex, addressedOnly, excludedRounds: notes, summaryHead,
   });
   if (graphemes(full.text).length <= cap) {
     return { text: full.text, included: list, omitted: 0, parts: full.parts };
@@ -293,7 +296,7 @@ export function planMemberPrompt({
     const candidate = list.slice(i);
     const body = memberPromptBody({
       roomName, member, members, recent: candidate, roundIndex, omitted: i > 0,
-      addressedOnly, excludedRounds: notes,
+      addressedOnly, excludedRounds: notes, summaryHead,
     });
     if (graphemes(body.text).length > cap) break;
     start = i;
@@ -302,7 +305,7 @@ export function planMemberPrompt({
     const included = list.slice(start);
     const body = memberPromptBody({
       roomName, member, members, recent: included, roundIndex, omitted: start > 0,
-      addressedOnly, excludedRounds: notes,
+      addressedOnly, excludedRounds: notes, summaryHead,
     });
     return {
       text: body.text,
@@ -315,7 +318,7 @@ export function planMemberPrompt({
   // hard truncation fallback for malformed oversize input.
   const newest = list.slice(-1);
   const raw = memberPromptBody({
-    roomName, member, members, recent: newest, roundIndex, addressedOnly, excludedRounds: notes,
+    roomName, member, members, recent: newest, roundIndex, addressedOnly, excludedRounds: notes, summaryHead,
   });
   const budget = Math.max(0, cap - 1 - graphemes(TRUNCATION_MARK).length);
   const cut = graphemes(raw.text).slice(0, budget).join('');
@@ -324,7 +327,7 @@ export function planMemberPrompt({
     text,
     included: newest,
     omitted: Math.max(0, list.length - newest.length),
-    parts: { header: raw.parts.header, summary: 0, delta: Math.max(0, text.length - raw.parts.header) },
+    parts: { header: raw.parts.header, summary: raw.parts.summary, delta: Math.max(0, text.length - raw.parts.header - raw.parts.summary) },
   };
 }
 

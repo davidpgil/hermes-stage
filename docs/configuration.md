@@ -233,8 +233,24 @@ to this member appear as a mechanical note (`Round 7: 3 messages, 0 addressed to
 you`). The delta is capped at about 2,000 tokens (8,000 characters) plus the
 static header, with the explicit truncation marker.
 
-The flag is off by default. The default stays at the bounded peer delta until
-the Phase 3 summary head exists; Phase 3 flips the default.
+The flag is on by default since Phase 3 (the summary head exists); set
+`HERMES_STAGE_ADDRESS_FILTER=0` (or `off`/`false`/`no`) to keep the bounded peer
+delta.
+
+## Summary chain
+
+The room driver folds the dialogue into a round-keyed, appendable state head
+(`stage/summary-chain.mjs`): decisions, owners, open questions, file paths, and
+unresolved failures. A fold runs at a round boundary when K rounds (4) passed
+since the last fold or M entries (12) accumulated. The head is capped at about
+2,000 tokens (8,000 characters); the oldest items are trimmed first.
+
+The model call runs in the Python plugin host through the `stage-fold` command
+(`ctx.register_command`), which calls `ctx.llm.complete_structured` with a JSON
+schema and returns the new items. A helper subprocess cannot call `ctx.llm`, so
+the plugin-host command is the bridge. The fold runs off the round loop; a
+failure leaves the previous head in place. The head rides in the member prompt
+as the summary part, between the static header and the volatile delta.
 
 ## Kanban mirror and room tools
 

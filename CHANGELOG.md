@@ -4,6 +4,23 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.0] - 2026-12-21
+
+### Added
+
+- A summary chain (`stage/summary-chain.mjs`) folds the room dialogue into a
+  round-keyed, appendable state head (decisions, owners, open questions, file
+  paths, unresolved failures), capped at about 2,000 tokens (8,000 characters).
+  A fold runs at a round boundary when K rounds (4) passed since the last fold
+  or M entries (12) accumulated.
+- The Python plugin host registers the `stage-fold` command
+  (`ctx.register_command`), which calls `ctx.llm.complete_structured` with a
+  JSON schema. The Node room driver triggers it through `slash.exec` and stores
+  the folded head; the head rides in the member prompt as the summary part.
+- The addressed-delta flag now defaults to on (narrowed delivery) now that the
+  summary head exists; `HERMES_STAGE_ADDRESS_FILTER=0` keeps the bounded peer
+  delta.
+
 ## [1.9.0] - 2026-12-21
 
 ### Added

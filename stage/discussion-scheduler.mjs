@@ -104,6 +104,9 @@ export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0
         const failed = settled.find((result) => result.status === 'rejected');
         if (failed) throw failed.reason;
       }
+      // Fold the room state at a round boundary (off the round loop; the
+      // Python plugin host performs the ctx.llm call through stage-fold).
+      room.maybeFoldSummary?.(round);
       round += 1;
     }
     room._append('room.activity', {

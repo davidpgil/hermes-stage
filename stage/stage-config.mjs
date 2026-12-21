@@ -46,10 +46,11 @@ export const ROOM_STATE_PATH = process.env.HERMES_STAGE_ROOM_STATE
 export const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
   || (ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json` : '');
 export const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
-export const STAGE_VERSION = '1.9.0';
+export const STAGE_VERSION = '1.10.0';
 
 export const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 export const PROMPT_LEDGER_LOG_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-prompt-ledger.jsonl` : '';
+export const FOLD_REQUEST_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-fold-request.json` : '';
 
 /** `--prompt-size` / HERMES_STAGE_PROMPT_SIZE=1 shows the prompt-size debug panel. */
 export function promptSizeEnabled() {
@@ -59,13 +60,14 @@ export function promptSizeEnabled() {
 }
 
 /**
- * HERMES_STAGE_ADDRESS_FILTER=1 narrows member delivery to entries addressed
- * to that member (direct @mention or pulled into the round). The default stays
- * at the bounded peer delta until the Phase 3 summary head exists.
+ * HERMES_STAGE_ADDRESS_FILTER narrows member delivery to entries addressed to
+ * that member (direct @mention or pulled into the round). Phase 3 flipped the
+ * default to narrowed delivery now that the summary head exists; set 0/off/
+ * false/no to keep the bounded peer delta.
  */
 export function addressFilterEnabled() {
   const raw = process.env.HERMES_STAGE_ADDRESS_FILTER;
-  if (raw == null || String(raw).trim() === '') return false;
+  if (raw == null || String(raw).trim() === '') return true;
   return !['0', 'off', 'false', 'no'].includes(String(raw).trim().toLowerCase());
 }
 

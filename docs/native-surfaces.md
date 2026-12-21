@@ -114,6 +114,12 @@ room state at `state/hermes-stage-room.json` under the active profile home
 (50 entries, 2,000 characters per entry) and carry an explicit truncation
 marker. History is a tool call, never part of a member prompt.
 
+It also registers the `stage-fold` command (`ctx.register_command`). The Node
+room driver triggers it through the existing `slash.exec` RPC at a round
+boundary; the handler calls `ctx.llm.complete_structured` with a JSON schema and
+returns the folded items. A helper subprocess cannot call `ctx.llm` (it is a
+plugin-host facade), so the plugin-host command is the bridge.
+
 ## Questions for the maintainer
 
 - Whether `ctx.dispatch_tool` can be reached from a standalone Python helper

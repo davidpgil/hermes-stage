@@ -14,6 +14,7 @@
  * plugin-owned room log, roster-sized budget, rounds, presence, and approvals.
  */
 
+import { writeFileSync, unlinkSync } from 'node:fs';
 import { finalBubbleText, ensureFinalText } from './turn-parts.mjs';
 import { retryRpc } from './rpc-retry.mjs';
 import {
@@ -25,9 +26,10 @@ import { RoomDialogueLog } from './room-dialogue.mjs';
 import { runDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
 import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens, sliceGraphemes } from './paste.mjs';
-import { showReasoning, CATALOG_TTL_MS, promptSizeEnabled, PROMPT_LEDGER_LOG_PATH } from './stage-config.mjs';
+import { showReasoning, CATALOG_TTL_MS, promptSizeEnabled, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, addressFilterEnabled } from './stage-config.mjs';
 import { profileShowsReasoning } from './profile-settings.mjs';
 import { PromptLedger, makeLedgerEntry } from './prompt-ledger.mjs';
+import { emptyHead, shouldFold, foldRequest, mergeFoldResult } from './summary-chain.mjs';
 
 export { buildMemberPrompt, resolveMentions, MAX_PROMPT_CHARS, MAX_RECENT_MESSAGE_CHARS, TRUNCATION_MARK } from './room-protocol.mjs';
 
@@ -97,6 +99,12 @@ export class PluginRoom {
       logPath: PROMPT_LEDGER_LOG_PATH,
       enabled: promptSizeEnabled(),
     });
+    // Room summary chain: the head is folded by the Python plugin host's
+    // ctx.llm.complete_structured through the stage-fold command. The Node
+    // driver owns the head and the fold trigger; the head rides in the prompt
+    // as the summary part.
+    this.summaryHead = emptyHead();
+    this.foldInflight = false;
   }
 
   _mintSessionTitle() {
@@ -211,6 +219,45 @@ export class PluginRoom {
   /** Record one per-turn prompt-size ledger entry (observability only). */
   recordPromptSize(entry) {
     return this.promptLedger.record(makeLedgerEntry(entry));
+  }
+
+  /**
+   * Fold the room dialogue into the summary head at a round boundary. The
+   * Python plugin host performs the model call (ctx.llm.complete_structured)
+   * through the stage-fold command; the fold runs off the round loop and a
+   * failure leaves the previous head in place.
+   */
+  maybeFoldSummary(roundIndex) {
+    if (this.foldInflight || !addressFilterEnabled() || !FOLD_REQUEST_PATH) return null;
+    const head = this.summaryHead || emptyHead();
+    const entries = this.dialogueLog.entries.filter((entry) => Number(entry.round || 0) > head.as_of_round);
+    if (!shouldFold({ round: roundIndex, head, entriesSinceFold: entries.length })) return null;
+    const profile = [...this.sessions.keys()].find((p) => this.sessions.get(p));
+    const sessionId = profile ? this.sessions.get(profile) : null;
+    if (!profile || !sessionId) return null;
+    this.foldInflight = true;
+    const request = foldRequest({ room: this.name, head, entries });
+    return (async () => {
+      try {
+        writeFileSync(FOLD_REQUEST_PATH, JSON.stringify(request), { mode: 0o600 });
+        const directive = await this.rpc('slash.exec', {
+          command: `stage-fold ${FOLD_REQUEST_PATH}`,
+          session_id: sessionId,
+          profile,
+        });
+        const output = directive && typeof directive === 'object' ? directive.output : '';
+        const parsed = JSON.parse(String(output || '{}'));
+        if (parsed && !parsed.error) {
+          this.summaryHead = mergeFoldResult(head, parsed, roundIndex);
+          this._notify();
+        }
+      } catch {
+        // A fold failure leaves the previous head in place.
+      } finally {
+        this.foldInflight = false;
+        try { unlinkSync(FOLD_REQUEST_PATH); } catch { /* best effort */ }
+      }
+    })();
   }
 
   advanceMemberCursor(profile, seq) {

@@ -13,6 +13,7 @@ import {
   pickRuntimeFields, pickUsageFields,
 } from './room-protocol.mjs';
 import { addressFilterEnabled } from './stage-config.mjs';
+import { headText } from './summary-chain.mjs';
 
 export function appendStream(room, row, type, payload) {
     room._append('turn.stream', {
@@ -268,6 +269,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
 
     const addressedOnly = addressFilterEnabled();
     const catchup = promptOverride ? null : room.memberCatchup(member, { addressedOnly });
+    const summaryHead = headText(room.summaryHead);
     const planned = catchup ? planMemberPrompt({
       roomName: room.name,
       member,
@@ -276,6 +278,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       roundIndex,
       addressedOnly,
       excludedRounds: catchup.excludedRounds || [],
+      summaryHead,
     }) : null;
     const prompt = promptOverride || planned.text;
     const included = planned && Array.isArray(planned.included) ? planned.included : [];

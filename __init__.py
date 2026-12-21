@@ -327,7 +327,84 @@ _ROOM_STATE_SCHEMA = {
 }
 
 
+# --- Room summary chain ---------------------------------------------------
+#
+# The Node room driver owns the head and the fold trigger; this plugin-host
+# command performs the model call through ctx.llm.complete_structured. A helper
+# subprocess cannot call ctx.llm, so the plugin-host command is the bridge.
+
+_CTX = None
+
+_FOLD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "decisions": {"type": "array", "items": {"type": "string"}},
+        "owners": {"type": "array", "items": {"type": "string"}},
+        "open_questions": {"type": "array", "items": {"type": "string"}},
+        "file_paths": {"type": "array", "items": {"type": "string"}},
+        "unresolved_failures": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["decisions", "owners", "open_questions", "file_paths", "unresolved_failures"],
+}
+
+_FOLD_INSTRUCTIONS = (
+    "You fold a Hermes Stage room dialogue into a compact room-state head. "
+    "Read the current head and the new entries. Return ONLY the new items the "
+    "entries add: decisions, owners, open questions, file paths, and unresolved "
+    "failures. Do not repeat items already in the head. Keep each item one short "
+    "line. If nothing new, return empty arrays."
+)
+
+
+def _result_field(result, name, default=None):
+    if isinstance(result, dict):
+        return result.get(name, default)
+    return getattr(result, name, default)
+
+
+def _handle_stage_fold(raw_args: str, **kwargs) -> str:
+    path = str(raw_args or "").strip()
+    if not path:
+        return json.dumps({"error": "missing request path"})
+    try:
+        request = json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception as exc:
+        return json.dumps({"error": f"cannot read request: {exc}"})
+    head = request.get("head") if isinstance(request, dict) else None
+    entries = request.get("entries") if isinstance(request, dict) else None
+    lines = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        lines.append(f"[round {entry.get('round')}] {entry.get('speaker')}: {entry.get('text')}")
+    input_text = (
+        "Current head:\n" + json.dumps(head or {}, ensure_ascii=False)
+        + "\n\nNew entries:\n" + "\n".join(lines)
+    )
+    ctx = _CTX
+    if ctx is None:
+        return json.dumps({"error": "plugin context unavailable"})
+    try:
+        result = ctx.llm.complete_structured(
+            instructions=_FOLD_INSTRUCTIONS,
+            input=[{"type": "text", "text": input_text}],
+            json_schema=_FOLD_SCHEMA,
+            schema_name="stage_room_fold",
+            max_tokens=1200,
+            purpose="stage-room-fold",
+        )
+    except Exception as exc:
+        return json.dumps({"error": f"fold call failed: {exc}"})
+    parsed = _result_field(result, "parsed")
+    if not isinstance(parsed, dict):
+        text = str(_result_field(result, "text", "") or "")
+        return json.dumps({"error": "fold returned no JSON", "text": text[:500]})
+    return json.dumps(parsed, ensure_ascii=False)
+
+
 def register(ctx) -> None:
+    global _CTX
+    _CTX = ctx
     ctx.register_cli_command(
         "stage",
         "Launch Hermes Stage (multi-profile Ink room over the canonical gateway)",
@@ -358,4 +435,10 @@ def register(ctx) -> None:
         handler=_handle_room_state,
         description=_ROOM_STATE_SCHEMA["description"],
         emoji="🗂",
+    )
+    ctx.register_command(
+        "stage-fold",
+        handler=_handle_stage_fold,
+        description="Fold a Hermes Stage room summary request through ctx.llm.complete_structured.",
+        args_hint="<request-path>",
     )

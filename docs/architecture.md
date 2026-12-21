@@ -74,8 +74,20 @@ CLI. Stage owns no task table, claim, lease, or dispatcher.
 The Python plugin host registers `read_room`, `search_room`, and `room_state`
 (toolset `hermes-stage`). They read the persisted room state at
 `state/hermes-stage-room.json` under the active profile home. Results are bounded
-and carry an explicit truncation marker. History is a tool call, never part of a
-member prompt.
+and carry an explicit truncation marker.
+
+## Summary chain
+
+`summary-chain.mjs` folds the dialogue into a round-keyed, appendable state head
+(decisions, owners, open questions, file paths, unresolved failures), capped at
+about 2,000 tokens (8,000 characters). A fold runs at a round boundary when K
+rounds (4) passed since the last fold or M entries (12) accumulated. The Node
+room driver owns the head and the trigger; the Python plugin host performs the
+model call through the `stage-fold` command (`ctx.register_command` →
+`ctx.llm.complete_structured` with a JSON schema). The head rides in the member
+prompt as the summary part, between the static header and the volatile delta. A
+fold rewrites the head, so folds run at round boundaries and the static header
+stays untouched.
 
 ## Profile settings and loading
 
