@@ -204,8 +204,8 @@ export class PluginRoom {
   }
 
   /** Dialogue since this member's last turn, oldest first. */
-  memberCatchup(member) {
-    return this.dialogueLog.catchupFor(member && member.profile);
+  memberCatchup(member, options = {}) {
+    return this.dialogueLog.catchupFor(member && member.profile, options);
   }
 
   /** Record one per-turn prompt-size ledger entry (observability only). */
@@ -523,6 +523,10 @@ export class PluginRoom {
       return member ? (member.display_name || profile) : profile;
     });
     if (targets.length) payload.targets = targets;
+    // Profiles this message is addressed to (Phase 1 address filter). The
+    // dialogue log stores this so a member's catchup can deliver only the
+    // entries addressed to it.
+    payload.addresses = responders;
     const userEvent = this._append('message.user', payload, { kind: 'user', id: 'desktop' });
     const disc = {
       eventId: userEvent.event_id,
@@ -580,6 +584,7 @@ export class PluginRoom {
         text: display,
         thread_id: threadId,
         targets: [member.display_name || member.profile],
+        addresses: [member.profile],
       }, { kind: 'user', id: 'desktop' });
       const disc = {
         eventId: userEvent.event_id,
@@ -611,6 +616,7 @@ export class PluginRoom {
         text: shown,
         thread_id: threadId,
         targets: [member.display_name || member.profile],
+        addresses: [member.profile],
       }, { kind: 'user', id: 'desktop' });
       const disc = {
         eventId: userEvent.event_id,
@@ -736,6 +742,7 @@ export class PluginRoom {
         text: bodyText,
         thread_id: threadId,
         targets: [member.display_name || member.profile],
+        addresses: [member.profile],
       };
       const displayText = display == null ? bodyText : String(display);
       const pastes = sanitizePastes(opts.pastes, displayText);

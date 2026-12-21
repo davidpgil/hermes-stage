@@ -12,6 +12,7 @@ import {
   generationOf, planMemberPrompt, citedPeers, now, sleep, norm, isPass, passFlavor,
   pickRuntimeFields, pickUsageFields,
 } from './room-protocol.mjs';
+import { addressFilterEnabled } from './stage-config.mjs';
 
 export function appendStream(room, row, type, payload) {
     room._append('turn.stream', {
@@ -265,21 +266,30 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     const baseline = Array.isArray(opening.messages) ? opening.messages.length : 0;
     room.syncApprovals(member, sessionId, opening);
 
-    const catchup = promptOverride ? null : room.memberCatchup(member);
+    const addressedOnly = addressFilterEnabled();
+    const catchup = promptOverride ? null : room.memberCatchup(member, { addressedOnly });
     const planned = catchup ? planMemberPrompt({
       roomName: room.name,
       member,
       members: room.members,
       recent: catchup.entries,
       roundIndex,
+      addressedOnly,
+      excludedRounds: catchup.excludedRounds || [],
     }) : null;
     const prompt = promptOverride || planned.text;
+    const included = planned && Array.isArray(planned.included) ? planned.included : [];
+    const lastIncluded = included.length ? included[included.length - 1].seq : null;
+    // Delivery id: the same delivery (profile, discussion, round, last delivered
+    // entry) reuses the same submission_id, so the gateway's idempotency key
+    // dedupes a retry instead of re-injecting or double-advancing.
+    const deliveryId = `delivery:${member.profile}:${disc.eventId}:${roundIndex}:${lastIncluded ?? 0}`;
 
     let receipt = null;
     try {
       receipt = await room.rpc('prompt.submit', {
         session_id: sessionId,
-        submission_id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${member.profile}`,
+        submission_id: deliveryId,
         text: prompt,
         profile: member.profile,
       });
@@ -300,8 +310,6 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     row.generation = receipt && (receipt.execution_generation ?? receipt.executionGeneration) || null;
     row.queued = receipt && receipt.status === 'queued';
     row.status = row.queued ? 'queued' : 'running';
-    const included = planned && Array.isArray(planned.included) ? planned.included : [];
-    const lastIncluded = included.length ? included[included.length - 1].seq : null;
     if (lastIncluded != null) room.advanceMemberCursor(member.profile, lastIncluded);
     // Prompt-size ledger: observability only, recorded after the submit receipt
     // so it counts prompts the gateway actually accepted. A slash/skill override
@@ -312,7 +320,8 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       round: roundIndex + 1,
       parts: planned && planned.parts ? planned.parts : { header: 0, summary: 0, delta: prompt.length },
       eventsDelivered: included.length,
-      eventsSkipped: planned && Number.isFinite(planned.omitted) ? planned.omitted : 0,
+      eventsSkipped: (planned && Number.isFinite(planned.omitted) ? planned.omitted : 0)
+        + (catchup && Number.isFinite(catchup.skipped) ? catchup.skipped : 0),
       fanOut,
     });
     if (row.admissionId) {

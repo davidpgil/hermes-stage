@@ -4,6 +4,31 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-21
+
+### Added
+
+- Address-filtered member delivery behind `HERMES_STAGE_ADDRESS_FILTER=1`: a
+  member receives only the entries addressed to it (a direct `@mention`, or a
+  peer reply that cites its handle), with sender attribution such as
+  `Message from @coder (round 7, triggered by @you): ...`. The catchup window
+  ends at the last addressed entry, so the cursor advances only through
+  delivered entries.
+- The addressed prompt caps the delta at about 2,000 tokens (8,000 characters)
+  plus the static header, and emits a mechanical note for rounds that carried
+  messages but none addressed to the member.
+- Handle resolution tries the canonical profile name first, then the friendly
+  display name; a collision returns the roster instead of guessing, and
+  tombstone profiles never resolve.
+
+### Changed
+
+- `prompt.submit` reuses a deterministic delivery id (`profile`, discussion,
+  round, last delivered entry) as its `submission_id`, so the gateway's
+  idempotency key dedupes a retry instead of re-injecting or double-advancing.
+- Dialogue entries persist `addresses`, `round`, and `trigger`; entries written
+  before this release carry no `addresses` field and stay addressed to everyone.
+
 ## [1.7.0] - 2026-12-20
 
 ### Added

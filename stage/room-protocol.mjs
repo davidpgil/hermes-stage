@@ -84,18 +84,53 @@ export const generationOf = (value) => {
   return Number.isFinite(n) ? n : null;
 };
 
+function isTombstoneProfile(profile) {
+  const name = String(profile || '').trim().toLowerCase();
+  if (!name) return true;
+  return name.startsWith('.') || name.includes('.deleted');
+}
+
+/**
+ * Handle index for one roster: canonical profile name first, friendly display
+ * name second. Tombstones (`.deleted`, dot-prefixed parked dirs) never resolve.
+ */
+function handleIndex(members) {
+  const canonical = new Map();
+  const friendly = new Map();
+  for (const m of Array.isArray(members) ? members : []) {
+    if (!m || !m.profile || isTombstoneProfile(m.profile)) continue;
+    const handle = String(m.handle || m.profile).toLowerCase();
+    if (!canonical.has(handle)) canonical.set(handle, m.profile);
+    const short = String(m.display_name || '').split(' · ')[0].trim().toLowerCase();
+    if (short && short !== handle) {
+      if (!friendly.has(short)) friendly.set(short, []);
+      friendly.get(short).push(m.profile);
+    }
+  }
+  return { canonical, friendly };
+}
+
+/** Candidate profiles for one @token: canonical first, then friendly; a collision returns the roster. */
+function resolveHandleToken(token, index) {
+  const h = String(token || '').toLowerCase().replace(/[.:]+$/, '');
+  if (!h) return [];
+  if (index.canonical.has(h)) return [index.canonical.get(h)];
+  if (index.friendly.has(h)) return index.friendly.get(h);
+  return [];
+}
+
 /** Profiles named by any @handle in the text, deduped in first-seen order. There is no broadcast address. */
 export function resolveMentions(text, members) {
   const raw = String(text || '');
-  const handles = new Map(members.map((m) => [String(m.handle || m.profile).toLowerCase(), m.profile]));
+  const index = handleIndex(members);
   const out = [];
   const seen = new Set();
   for (const match of raw.matchAll(/@([A-Za-z0-9][A-Za-z0-9._:-]*)/g)) {
     // A handle glued to sentence punctuation (`@name:` / `@name.`) must still resolve:
     // trim trailing separators that are not part of a profile name.
-    const h = match[1].toLowerCase().replace(/[.:]+$/, '');
-    const profile = handles.get(h);
-    if (profile && !seen.has(profile)) { seen.add(profile); out.push(profile); }
+    for (const profile of resolveHandleToken(match[1], index)) {
+      if (!seen.has(profile)) { seen.add(profile); out.push(profile); }
+    }
   }
   return out;
 }
@@ -106,10 +141,7 @@ export function resolveLeadingMention(text, members) {
   const first = raw.split(/\s+/)[0] || '';
   const match = /^@([A-Za-z0-9][A-Za-z0-9._:-]*)/.exec(first);
   if (!match) return [];
-  const h = match[1].toLowerCase().replace(/[.:]+$/, '');
-  const handles = new Map(members.map((m) => [String(m.handle || m.profile).toLowerCase(), m.profile]));
-  const profile = handles.get(h);
-  return profile ? [profile] : [];
+  return resolveHandleToken(match[1], handleIndex(members));
 }
 
 /**
@@ -140,6 +172,9 @@ export function budgetFor(rosterSize) {
 export const MAX_PROMPT_CHARS = 32000;
 export const MAX_RECENT_MESSAGE_CHARS = 8000;
 export const TRUNCATION_MARK = '… [truncated]';
+// Addressed-delta budget for the flag-on path: about 2,000 tokens at four
+// characters per token, matching the target table's delta row.
+export const MAX_ADDRESSED_DELTA_CHARS = 8000;
 
 function memberMessageLine(msg) {
   const full = String(msg && msg.text || '');
@@ -150,6 +185,48 @@ function memberMessageLine(msg) {
   return `  ${msg && msg.speaker}: ${text}`;
 }
 
+/** Sender attribution for the addressed-delta path: who, which round, what pulled them in. */
+function addressedMessageLine(msg) {
+  const full = String(msg && msg.text || '');
+  const chars = graphemes(full);
+  const text = chars.length > MAX_RECENT_MESSAGE_CHARS
+    ? `${chars.slice(0, MAX_RECENT_MESSAGE_CHARS).join('')} ${TRUNCATION_MARK}`
+    : full;
+  const sender = String(msg && msg.speaker || '').trim();
+  const from = sender.toLowerCase() === 'you' ? 'you' : sender;
+  const round = Number.isFinite(Number(msg && msg.round)) ? Number(msg.round) + 1 : 1;
+  const trigger = String(msg && msg.trigger || '').trim();
+  const suffix = trigger && trigger.toLowerCase() !== from.toLowerCase()
+    ? `, triggered by @${trigger}`
+    : '';
+  return `  Message from @${from} (round ${round}${suffix}): ${text}`;
+}
+
+/** Group excluded rounds into contiguous ranges so the note stays bounded. */
+function excludedRoundLines(excludedRounds) {
+  const notes = (Array.isArray(excludedRounds) ? excludedRounds : [])
+    .map((note) => ({ round: Number(note && note.round), count: Number(note && note.count) || 0 }))
+    .filter((note) => Number.isFinite(note.round) && note.round >= 0 && note.count > 0)
+    .sort((a, b) => a.round - b.round);
+  const lines = [];
+  let i = 0;
+  while (i < notes.length) {
+    let j = i;
+    let total = notes[i].count;
+    while (j + 1 < notes.length && notes[j + 1].round === notes[j].round + 1) {
+      j += 1;
+      total += notes[j].count;
+    }
+    if (i === j) {
+      lines.push(`  Round ${notes[i].round + 1}: ${total} messages, 0 addressed to you`);
+    } else {
+      lines.push(`  Rounds ${notes[i].round + 1}-${notes[j].round + 1}: ${total} messages, 0 addressed to you`);
+    }
+    i = j + 1;
+  }
+  return lines;
+}
+
 /**
  * Assemble the member prompt body and its prompt-ledger breakdown.
  *
@@ -157,14 +234,24 @@ function memberMessageLine(msg) {
  * line plus the reply instruction), the folded summary head (0 until the
  * summary chain exists), and the volatile delta (the round line, the dialogue
  * entries, and the truncation marker). The three counts sum to `text.length`.
+ *
+ * `addressedOnly` switches the delta to the addressed-delta format: only the
+ * entries addressed to this member, with sender attribution, plus a mechanical
+ * note for rounds that carried messages but none addressed to this member.
  */
-function memberPromptBody({ roomName, member, members, recent, roundIndex, omitted = false }) {
+function memberPromptBody({
+  roomName, member, members, recent, roundIndex, omitted = false,
+  addressedOnly = false, excludedRounds = [],
+}) {
   const handles = members.map((m) => `@${m.handle || m.profile}`).join(', ');
   const roleLine = `[Discussion: "${roomName}"] You are @${member.handle || member.profile}, one participant with ${handles} and the user.`;
-  const roundLine = `Round ${roundIndex + 1}. New messages since your last turn (oldest first):`;
+  const roundLine = addressedOnly
+    ? `Round ${roundIndex + 1}. Messages addressed to you since your last turn (oldest first):`
+    : `Round ${roundIndex + 1}. New messages since your last turn (oldest first):`;
   const instruction = 'Reply with your answer, result, or concrete blocker. To pull a teammate into the next round, start your reply with their @handle. Do not repeat points already made.';
   const lines = [roleLine, '', roundLine];
-  for (const msg of recent) lines.push(memberMessageLine(msg));
+  for (const msg of recent) lines.push(addressedOnly ? addressedMessageLine(msg) : memberMessageLine(msg));
+  if (addressedOnly) lines.push(...excludedRoundLines(excludedRounds));
   lines.push('', instruction);
   if (omitted) lines.push(TRUNCATION_MARK);
   const text = lines.join('\n');
@@ -175,15 +262,30 @@ function memberPromptBody({ roomName, member, members, recent, roundIndex, omitt
 }
 
 /**
- * Fit the member prompt into MAX_PROMPT_CHARS by keeping the newest dialogue
+ * Fit the member prompt into the character cap by keeping the newest dialogue
  * entries that fit. Older entries are dropped behind the explicit truncation
  * marker, and `included` tells the caller which entries may advance the cursor.
  * `parts` is the prompt-ledger breakdown of the returned text.
+ *
+ * With `addressedOnly`, the cap is the static header plus the addressed-delta
+ * budget (about 2,000 tokens); the excluded-round notes stay in the prompt.
  */
-export function planMemberPrompt({ roomName, member, members, recent, roundIndex }) {
+export function planMemberPrompt({
+  roomName, member, members, recent, roundIndex,
+  addressedOnly = false, excludedRounds = [], maxChars = null,
+}) {
   const list = Array.isArray(recent) ? recent : [];
-  const full = memberPromptBody({ roomName, member, members, recent: list, roundIndex });
-  if (graphemes(full.text).length <= MAX_PROMPT_CHARS) {
+  const notes = Array.isArray(excludedRounds) ? excludedRounds : [];
+  const headerOnly = memberPromptBody({
+    roomName, member, members, recent: [], roundIndex, addressedOnly, excludedRounds: [],
+  });
+  const cap = Number.isFinite(Number(maxChars)) && Number(maxChars) > 0
+    ? Number(maxChars)
+    : (addressedOnly ? headerOnly.parts.header + MAX_ADDRESSED_DELTA_CHARS : MAX_PROMPT_CHARS);
+  const full = memberPromptBody({
+    roomName, member, members, recent: list, roundIndex, addressedOnly, excludedRounds: notes,
+  });
+  if (graphemes(full.text).length <= cap) {
     return { text: full.text, included: list, omitted: 0, parts: full.parts };
   }
   let start = list.length;
@@ -191,14 +293,16 @@ export function planMemberPrompt({ roomName, member, members, recent, roundIndex
     const candidate = list.slice(i);
     const body = memberPromptBody({
       roomName, member, members, recent: candidate, roundIndex, omitted: i > 0,
+      addressedOnly, excludedRounds: notes,
     });
-    if (graphemes(body.text).length > MAX_PROMPT_CHARS) break;
+    if (graphemes(body.text).length > cap) break;
     start = i;
   }
   if (start < list.length) {
     const included = list.slice(start);
     const body = memberPromptBody({
       roomName, member, members, recent: included, roundIndex, omitted: start > 0,
+      addressedOnly, excludedRounds: notes,
     });
     return {
       text: body.text,
@@ -210,8 +314,10 @@ export function planMemberPrompt({ roomName, member, members, recent, roundIndex
   // A single entry plus the marker should fit well under the cap; keep a safe
   // hard truncation fallback for malformed oversize input.
   const newest = list.slice(-1);
-  const raw = memberPromptBody({ roomName, member, members, recent: newest, roundIndex });
-  const budget = Math.max(0, MAX_PROMPT_CHARS - 1 - graphemes(TRUNCATION_MARK).length);
+  const raw = memberPromptBody({
+    roomName, member, members, recent: newest, roundIndex, addressedOnly, excludedRounds: notes,
+  });
+  const budget = Math.max(0, cap - 1 - graphemes(TRUNCATION_MARK).length);
   const cut = graphemes(raw.text).slice(0, budget).join('');
   const text = `${cut} ${TRUNCATION_MARK}`;
   return {

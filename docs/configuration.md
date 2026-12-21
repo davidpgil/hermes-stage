@@ -197,6 +197,8 @@ and these environment variables:
 - `HERMES_STAGE_CAPACITY_CONCURRENCY`: capacity-probe pool size (default 4).
 - `HERMES_STAGE_PROMPT_SIZE`: set `1` to show the prompt-size debug panel and
   write the prompt-ledger JSONL log; unset keeps the panel hidden.
+- `HERMES_STAGE_ADDRESS_FILTER`: set `1` to deliver only the entries addressed
+  to a member; unset keeps the bounded peer delta.
 - `HERMES_STAGE_FORK`: Git fork used by the catalog release helper.
 
 ## Prompt-size ledger
@@ -214,6 +216,25 @@ the Node room driver, not `plugin_db()`, because the Python plugin host is a
 separate process. `hermes-stage --prompt-size` (or `HERMES_STAGE_PROMPT_SIZE=1`)
 shows a separate debug row beside the data row and appends each entry to
 `hermes-stage-prompt-ledger.jsonl` next to the room state file.
+
+## Addressed-delta mode
+
+`HERMES_STAGE_ADDRESS_FILTER=1` narrows member delivery to the entries addressed
+to that member: a direct `@mention`, or a peer reply that cites the member's
+handle. The catchup window ends at the last addressed entry, so the cursor
+advances only through delivered entries. Entries with no `addresses` field
+(written before this mode existed) stay addressed to everyone, so flipping the
+flag never blinds a member to old history.
+
+The addressed prompt keeps the static role/room header and replaces the delta
+with sender-attributed lines such as `Message from @coder (round 7, triggered by
+@you): ...`. Rounds inside the window that carried messages but none addressed
+to this member appear as a mechanical note (`Round 7: 3 messages, 0 addressed to
+you`). The delta is capped at about 2,000 tokens (8,000 characters) plus the
+static header, with the explicit truncation marker.
+
+The flag is off by default. The default stays at the bounded peer delta until
+the Phase 3 summary head exists; Phase 3 flips the default.
 
 The state file has these version 1 fields: `version`, `savedAt`, `bubbles`,
 `dialogue`, and `memberCursors`. The `dialogue` entries are bounded recap rows

@@ -8,7 +8,7 @@
  * message.user and message.member dialogue enters the log; machine rows,
  * command output, reviews, cron reports, and approval rows never do.
  */
-import { MAX_RECENT_MESSAGE_CHARS, TRUNCATION_MARK } from './room-protocol.mjs';
+import { MAX_RECENT_MESSAGE_CHARS, TRUNCATION_MARK, resolveMentions } from './room-protocol.mjs';
 import { graphemes } from './text-utils.mjs';
 import { expandTokens } from './paste.mjs';
 
@@ -58,6 +58,15 @@ export function normalizeDialogueEntries(raw) {
     seen.add(seq);
     const entry = { seq: Math.floor(seq), kind: item.kind, speaker, text, at };
     if (profile) entry.profile = profile;
+    // Address metadata (Phase 1): which profiles this entry was addressed to,
+    // the round it was posted in, and what pulled the reader in. Older entries
+    // carry no `addresses` field and stay addressed to everyone (no blind window).
+    if (Array.isArray(item.addresses)) {
+      entry.addresses = [...new Set(item.addresses.filter((p) => typeof p === 'string' && p))];
+    }
+    const round = Number(item.round);
+    if (Number.isFinite(round) && round >= 0) entry.round = Math.floor(round);
+    if (typeof item.trigger === 'string' && item.trigger.trim()) entry.trigger = item.trigger.trim();
     list.push(entry);
   }
   list.sort((a, b) => a.seq - b.seq);
@@ -87,9 +96,17 @@ export function dialogueFromBubbles(bubbles, members = []) {
         ? expandTokens(b.text, b.pastes)
         : String(b.text || '');
       if (!text.trim()) continue;
+      const targets = Array.isArray(b.targets) ? b.targets : [];
+      const addresses = targets
+        .map((t) => (members || []).find((m) => m && (
+          m.display_name === t || m.profile === t || m.handle === t || m.name === t
+        )))
+        .map((m) => m && m.profile)
+        .filter(Boolean);
       ordered.push({
         kind: 'user', speaker: 'You', text,
         at: Number(b.at) || 0, order: ordered.length,
+        ...(addresses.length ? { addresses } : {}),
       });
       continue;
     }
@@ -102,9 +119,13 @@ export function dialogueFromBubbles(bubbles, members = []) {
       if (!member || !member.profile) continue;
       const text = String(b.text || '');
       if (!text.trim()) continue;
+      const peerTargets = Array.isArray(b.peerTargets)
+        ? b.peerTargets.filter((p) => typeof p === 'string' && p)
+        : [];
       ordered.push({
         kind: 'member', speaker: member.handle || member.profile, profile: member.profile,
         text, at: Number(b.at) || 0, order: ordered.length,
+        ...(peerTargets.length ? { addresses: peerTargets } : {}),
       });
     }
   }
@@ -114,6 +135,7 @@ export function dialogueFromBubbles(bubbles, members = []) {
     kind: entry.kind,
     speaker: entry.speaker,
     ...(entry.profile ? { profile: entry.profile } : {}),
+    ...(entry.addresses ? { addresses: entry.addresses } : {}),
     text: entry.text,
     at: entry.at,
   })));
@@ -149,9 +171,19 @@ export class RoomDialogueLog {
       }
       const text = capMessageText(event.payload && event.payload.text);
       if (!text.trim()) return null;
+      const payload = event.payload || {};
+      let addresses;
+      if (Array.isArray(payload.addresses)) {
+        addresses = payload.addresses.filter((p) => typeof p === 'string' && p);
+      } else {
+        const resolved = Array.isArray(members) ? resolveMentions(text, members) : [];
+        if (resolved.length) addresses = resolved;
+      }
       entry = {
         seq: this.seq + 1, kind: 'user', speaker: 'You', text,
         at: Number(event.created_at) || 0,
+        ...(addresses !== undefined ? { addresses } : {}),
+        round: 0, trigger: 'you',
       };
     } else if (event.kind === 'message.member') {
       const payload = event.payload || {};
@@ -162,9 +194,18 @@ export class RoomDialogueLog {
         (m) => m && m.member_id === payload.member_id,
       ) || (Number.isInteger(payload.member_index) ? members[payload.member_index] : null);
       if (!member || !member.profile) return null;
+      const round = Number.isInteger(payload.round_index) ? payload.round_index : 0;
+      // An explicit peer_targets list (even empty) is the address set; a missing
+      // list predates Phase 1 and stays addressed to everyone.
+      const addresses = Array.isArray(payload.peer_targets)
+        ? payload.peer_targets.filter((p) => typeof p === 'string' && p)
+        : undefined;
+      const handle = member.handle || member.profile;
       entry = {
-        seq: this.seq + 1, kind: 'member', speaker: member.handle || member.profile,
+        seq: this.seq + 1, kind: 'member', speaker: handle,
         profile: member.profile, text, at: Number(event.created_at) || 0,
+        ...(addresses !== undefined ? { addresses } : {}),
+        round, trigger: round === 0 ? 'you' : handle,
       };
     } else {
       return null;
@@ -175,15 +216,55 @@ export class RoomDialogueLog {
     return entry;
   }
 
-  /** Dialogue after the member's cursor, oldest first, excluding its own replies. */
-  catchupFor(profile) {
+  /**
+   * Dialogue after the member's cursor, oldest first, excluding its own replies.
+   *
+   * With `addressedOnly`, only entries addressed to this member are returned:
+   * a direct @mention, or a peer reply that cited them. The window ends at the
+   * last addressed entry, so the cursor advances only through delivered entries.
+   * Rounds inside the window that carried messages but none addressed to this
+   * member come back as `excludedRounds` for the mechanical note.
+   */
+  catchupFor(profile, { addressedOnly = false } = {}) {
     const cursor = this.cursors.get(profile) || 0;
-    const entries = this.entries.filter((entry) => (
+    const since = this.entries.filter((entry) => (
       entry.seq > cursor
       && (entry.kind === 'user' || (entry.kind === 'member' && entry.profile !== profile))
     ));
-    const toSeq = entries.length ? entries[entries.length - 1].seq : 0;
-    return { entries: entries.map((entry) => ({ ...entry })), toSeq };
+    if (!addressedOnly) {
+      const toSeq = since.length ? since[since.length - 1].seq : 0;
+      return { entries: since.map((entry) => ({ ...entry })), toSeq };
+    }
+    // An entry with no `addresses` field predates Phase 1 and stays addressed
+    // to everyone, so flipping the flag never blinds a member to old history.
+    const isAddressed = (entry) => !Array.isArray(entry.addresses) || entry.addresses.includes(profile);
+    let lastIdx = -1;
+    for (let i = since.length - 1; i >= 0; i -= 1) {
+      if (isAddressed(since[i])) { lastIdx = i; break; }
+    }
+    if (lastIdx < 0) return { entries: [], toSeq: cursor, excludedRounds: [], skipped: 0 };
+    const window = since.slice(0, lastIdx + 1);
+    const addressed = window.filter(isAddressed);
+    const skipped = window.length - addressed.length;
+    const byRound = new Map();
+    for (const entry of window) {
+      const round = Number.isFinite(Number(entry.round)) ? Number(entry.round) : 0;
+      if (!byRound.has(round)) byRound.set(round, { count: 0, addressed: 0 });
+      const bucket = byRound.get(round);
+      bucket.count += 1;
+      if (isAddressed(entry)) bucket.addressed += 1;
+    }
+    const excludedRounds = [];
+    for (const [round, bucket] of byRound) {
+      if (bucket.count > 0 && bucket.addressed === 0) excludedRounds.push({ round, count: bucket.count });
+    }
+    excludedRounds.sort((a, b) => a.round - b.round);
+    return {
+      entries: addressed.map((entry) => ({ ...entry })),
+      toSeq: addressed[addressed.length - 1].seq,
+      excludedRounds,
+      skipped,
+    };
   }
 
   advance(profile, seq) {
