@@ -4,6 +4,20 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.0] - 2026-12-21
+
+### Added
+
+- A room registry in `plugin_db("hermes-stage")` (`rooms` and `room_members`
+  tables): a room is a small fixed-membership team with a kind (`coordinator`
+  5 to 8, `work` 2 to 6, `bulletin` announce-only), a coordinator profile
+  (default `default`), and an optional board slug. The Node room driver reads
+  the store read-only (`stage/room-registry.mjs`); tombstones never enter a room.
+- The `stage_rooms` tool (toolset `hermes-stage`) lists rooms and proposes one;
+  membership stays explicit.
+- `HERMES_STAGE_ROOM` selects the room id this launch serves; when the registry
+  has that room, its explicit membership wins over the launch roster.
+
 ## [1.12.0] - 2026-12-21
 
 ### Changed

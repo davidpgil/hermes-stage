@@ -202,6 +202,8 @@ and these environment variables:
 - `HERMES_STAGE_MAX_MEMBERS`: room membership cap (default 8, clamped 2 to 8).
   A single room never carries the whole install roster in its header; the rest
   of the roster is available through the `list_members` tool.
+- `HERMES_STAGE_ROOM`: room id this launch serves (default `stage`). The room
+  registry in `plugin_db("hermes-stage")` holds its explicit membership.
 - `HERMES_STAGE_FORK`: Git fork used by the catalog release helper.
 
 ## Prompt-size ledger
@@ -277,6 +279,15 @@ lists only the room's members' handles, so the header token count stays constant
 as the install roster grows. The rest of the install roster is discovered on
 demand through the `list_members` tool (paged by `query` and `limit`), never in
 the prompt. Tombstones (`.deleted`, dot-prefixed parked dirs) never resolve.
+
+Rooms are small fixed-membership teams stored in `plugin_db("hermes-stage")`
+(`rooms` and `room_members` tables). The Python plugin host owns the tables; the
+Node room driver reads them read-only (`stage/room-registry.mjs`). A room has a
+kind (`coordinator` 5 to 8, `work` 2 to 6, `bulletin` announce-only), a
+coordinator profile (default `default`), and an optional board slug. The
+`stage_rooms` tool lists rooms and proposes one; membership stays explicit, and
+tombstones never enter a room. When the registry has the room named by
+`HERMES_STAGE_ROOM`, its explicit membership wins over the launch roster.
 
 The state file has these version 1 fields: `version`, `savedAt`, `bubbles`,
 `dialogue`, and `memberCursors`. The `dialogue` entries are bounded recap rows

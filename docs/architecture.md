@@ -71,11 +71,12 @@ restart does not replay board history. The plugin never writes the board; card
 creation and progress go through the `kanban_*` tools or the `hermes kanban`
 CLI. Stage owns no task table, claim, lease, or dispatcher.
 
-The Python plugin host registers `read_room`, `search_room`, `room_state`, and
-`list_members` (toolset `hermes-stage`). The room tools read the persisted room
-state at `state/hermes-stage-room.json` under the active profile home;
-`list_members` lists the install roster on demand (paged by `query` and `limit`,
-tombstones excluded). Results are bounded and carry an explicit truncation
+The Python plugin host registers `read_room`, `search_room`, `room_state`,
+`list_members`, and `stage_rooms` (toolset `hermes-stage`). The room tools read
+the persisted room state at `state/hermes-stage-room.json` under the active
+profile home; `list_members` lists the install roster on demand (paged by `query`
+and `limit`, tombstones excluded); `stage_rooms` lists or proposes a room in
+`plugin_db("hermes-stage")`. Results are bounded and carry an explicit truncation
 marker.
 
 ## Summary chain

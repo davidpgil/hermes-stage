@@ -50,7 +50,10 @@ export const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PR
 // its header. The rest of the install is available on demand through the
 // list_members tool. Clamped to the coordinator/work-room range (2 to 8).
 export const MAX_ROOM_MEMBERS = Math.max(2, Math.min(8, Number(process.env.HERMES_STAGE_MAX_MEMBERS) || 8));
-export const STAGE_VERSION = '1.12.0';
+// The room id this launch serves; the registry (plugin_db) holds its explicit
+// membership. Unset keeps the single default room.
+export const ROOM_ID = String(process.env.HERMES_STAGE_ROOM || 'stage').trim() || 'stage';
+export const STAGE_VERSION = '1.13.0';
 
 export const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 export const PROMPT_LEDGER_LOG_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-prompt-ledger.jsonl` : '';

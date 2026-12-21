@@ -439,6 +439,94 @@ def _handle_stage_fold(raw_args: str, **kwargs) -> str:
     return json.dumps(parsed, ensure_ascii=False)
 
 
+# --- Room registry --------------------------------------------------------
+#
+# Rooms are small fixed-membership teams stored in plugin_db("hermes-stage").
+# The Node room driver reads the same store read-only (stage/room-registry.mjs).
+# A profile may propose a room; membership stays explicit.
+
+_ROOM_KIND_CAP = {"coordinator": 8, "work": 6, "bulletin": 8}
+
+
+def _room_db():
+    from plugins.plugin_storage import plugin_db
+    conn = plugin_db("hermes-stage")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS rooms ("
+        "id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, "
+        "coordinator TEXT NOT NULL DEFAULT 'default', board TEXT NOT NULL DEFAULT '')"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS room_members ("
+        "room_id TEXT NOT NULL, profile TEXT NOT NULL, PRIMARY KEY (room_id, profile))"
+    )
+    return conn
+
+
+def _handle_stage_rooms(args: dict, **kwargs) -> str:
+    action = str(args.get("action") or "list").strip().lower()
+    try:
+        conn = _room_db()
+    except Exception as exc:
+        return json.dumps({"error": f"room store unavailable: {exc}"})
+    try:
+        if action == "list":
+            rooms = []
+            for row in conn.execute("SELECT id, name, kind, coordinator, board FROM rooms ORDER BY id"):
+                members = [r[0] for r in conn.execute(
+                    "SELECT profile FROM room_members WHERE room_id = ? ORDER BY profile", (row[0],))]
+                rooms.append({
+                    "id": row[0], "name": row[1], "kind": row[2],
+                    "coordinator": row[3], "board": row[4], "members": members,
+                })
+            return json.dumps({"rooms": rooms}, ensure_ascii=False)
+        if action == "propose":
+            room_id = str(args.get("id") or "").strip()
+            kind = str(args.get("kind") or "work").strip().lower()
+            if not room_id or kind not in _ROOM_KIND_CAP:
+                return json.dumps({"error": "propose needs id and kind coordinator|work|bulletin"})
+            name = str(args.get("name") or room_id).strip()
+            coordinator = str(args.get("coordinator") or "default").strip() or "default"
+            members = [str(m).strip() for m in (args.get("members") or []) if str(m).strip()]
+            members = [m for m in dict.fromkeys(members) if not m.startswith(".") and ".deleted" not in m]
+            members = members[:_ROOM_KIND_CAP[kind]]
+            conn.execute(
+                "INSERT INTO rooms (id, name, kind, coordinator, board) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, "
+                "coordinator=excluded.coordinator, board=excluded.board",
+                (room_id, name, kind, coordinator, str(args.get("board") or "")),
+            )
+            conn.execute("DELETE FROM room_members WHERE room_id = ?", (room_id,))
+            for member in members:
+                conn.execute("INSERT OR IGNORE INTO room_members (room_id, profile) VALUES (?, ?)", (room_id, member))
+            conn.commit()
+            return json.dumps({
+                "room": {"id": room_id, "name": name, "kind": kind,
+                         "coordinator": coordinator, "members": members},
+            }, ensure_ascii=False)
+        return json.dumps({"error": f"unknown action: {action}"})
+    finally:
+        conn.close()
+
+
+_STAGE_ROOMS_SCHEMA = {
+    "name": "stage_rooms",
+    "description": "List or propose a Hermes Stage room (a small fixed-membership team). Membership stays explicit; tombstones never enter a room.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["list", "propose"], "description": "list rooms, or propose one."},
+            "id": {"type": "string", "description": "Room id (propose)."},
+            "name": {"type": "string", "description": "Room name (propose)."},
+            "kind": {"type": "string", "enum": ["coordinator", "work", "bulletin"], "description": "Room kind (propose)."},
+            "coordinator": {"type": "string", "description": "Coordinator profile (default: default)."},
+            "members": {"type": "array", "items": {"type": "string"}, "description": "Explicit member profiles (capped by kind)."},
+            "board": {"type": "string", "description": "Optional Kanban board slug bound to the room."},
+        },
+    },
+}
+
+
 def register(ctx) -> None:
     global _CTX
     _CTX = ctx
@@ -480,6 +568,14 @@ def register(ctx) -> None:
         handler=_handle_list_members,
         description=_LIST_MEMBERS_SCHEMA["description"],
         emoji="👥",
+    )
+    ctx.register_tool(
+        name="stage_rooms",
+        toolset="hermes-stage",
+        schema=_STAGE_ROOMS_SCHEMA,
+        handler=_handle_stage_rooms,
+        description=_STAGE_ROOMS_SCHEMA["description"],
+        emoji="🏠",
     )
     ctx.register_command(
         "stage-fold",

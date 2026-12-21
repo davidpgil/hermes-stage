@@ -20,7 +20,8 @@ import { connectRaw } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { loadRoomSnapshot, saveRoomState, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
-import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, MAX_ROOM_MEMBERS, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
+import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, MAX_ROOM_MEMBERS, ROOM_ID, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
+import { readRooms, roomById, roomDbPath } from './room-registry.mjs';
 import { needsAnimationTick } from './status.mjs';
 
 // A cron report keeps its profile visible briefly after the report lands; the
@@ -1091,6 +1092,14 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         // roster in its header. The rest of the install is available on demand
         // through the list_members tool.
         if (selected.length > MAX_ROOM_MEMBERS) selected = selected.slice(0, MAX_ROOM_MEMBERS);
+        // Explicit room membership from the registry (plugin_db) wins when the
+        // room exists: a room is a small fixed-membership team, not the install.
+        const registered = roomById(readRooms(roomDbPath(DEFAULT_HOME)), ROOM_ID);
+        if (registered.members.length) {
+          const wanted = new Set(registered.members);
+          const explicit = rows.filter((p) => wanted.has(p.name));
+          if (explicit.length) selected = explicit.slice(0, MAX_ROOM_MEMBERS);
+        }
 
         // Presentation config is not on the critical path. Defaults (stamps on,
         // reasoning shown) are safe until the fan-out finishes; blocking boot
