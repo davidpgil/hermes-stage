@@ -4,6 +4,21 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.0] - 2026-12-21
+
+### Added
+
+- Multi-room rail: when the room registry holds more than one room, the rail
+  lists every room top to bottom, each room tab followed by its member buttons.
+  The active room's tab is the primary fill; an inactive room's tab is the muted
+  fill and its members render asleep. Clicking a room tab switches rooms;
+  clicking a member button switches to that room and opens that member's lens.
+  Arrow keys move the rail cursor across rooms and members; Enter activates it.
+- Per-room state: the default room keeps `state/hermes-stage-room.json`; any
+  other room uses `state/hermes-stage-room-<id>.json`. The prompt ledger and
+  fold request follow the same per-room naming, and the room driver is rebuilt
+  for the new room's membership and state on switch.
+
 ## [1.13.0] - 2026-12-21
 
 ### Added

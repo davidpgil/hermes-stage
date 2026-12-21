@@ -54,10 +54,13 @@ export class PluginRoom {
     roomId = 'stage-room', name = ROOM_NAME,
     turnTimeoutMs = TURN_TIMEOUT_MS, pollMs = POLL_MS, tickMs = TICK_MS,
     history = [], memberCursors = {},
+    ledgerLogPath = PROMPT_LEDGER_LOG_PATH, foldRequestPath = FOLD_REQUEST_PATH,
   } = {}) {
     this.rpc = rpc;
     this.roomId = roomId;
     this.name = name;
+    this.ledgerLogPath = ledgerLogPath;
+    this.foldRequestPath = foldRequestPath;
     this.members = members;
     this.turnTimeoutMs = turnTimeoutMs;
     this.pollMs = pollMs;
@@ -96,7 +99,7 @@ export class PluginRoom {
     // optional JSONL debug log when --prompt-size is on. Not plugin_db(): the
     // Python plugin host is a separate process and Node cannot call it directly.
     this.promptLedger = new PromptLedger({
-      logPath: PROMPT_LEDGER_LOG_PATH,
+      logPath: this.ledgerLogPath,
       enabled: promptSizeEnabled(),
     });
     // Room summary chain: the head is folded by the Python plugin host's
@@ -228,7 +231,8 @@ export class PluginRoom {
    * failure leaves the previous head in place.
    */
   maybeFoldSummary(roundIndex) {
-    if (this.foldInflight || !addressFilterEnabled() || !FOLD_REQUEST_PATH) return null;
+    const foldPath = this.foldRequestPath;
+    if (this.foldInflight || !addressFilterEnabled() || !foldPath) return null;
     const head = this.summaryHead || emptyHead();
     const entries = this.dialogueLog.entries.filter((entry) => Number(entry.round || 0) > head.as_of_round);
     if (!shouldFold({ round: roundIndex, head, entriesSinceFold: entries.length })) return null;
@@ -239,9 +243,9 @@ export class PluginRoom {
     const request = foldRequest({ room: this.name, head, entries });
     return (async () => {
       try {
-        writeFileSync(FOLD_REQUEST_PATH, JSON.stringify(request), { mode: 0o600 });
+        writeFileSync(foldPath, JSON.stringify(request), { mode: 0o600 });
         const directive = await this.rpc('slash.exec', {
-          command: `stage-fold ${FOLD_REQUEST_PATH}`,
+          command: `stage-fold ${foldPath}`,
           session_id: sessionId,
           profile,
         });
@@ -255,7 +259,7 @@ export class PluginRoom {
         // A fold failure leaves the previous head in place.
       } finally {
         this.foldInflight = false;
-        try { unlinkSync(FOLD_REQUEST_PATH); } catch { /* best effort */ }
+        try { unlinkSync(foldPath); } catch { /* best effort */ }
       }
     })();
   }

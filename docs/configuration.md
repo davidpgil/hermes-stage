@@ -203,7 +203,11 @@ and these environment variables:
   A single room never carries the whole install roster in its header; the rest
   of the roster is available through the `list_members` tool.
 - `HERMES_STAGE_ROOM`: room id this launch serves (default `stage`). The room
-  registry in `plugin_db("hermes-stage")` holds its explicit membership.
+  registry in `plugin_db("hermes-stage")` holds its explicit membership. Each
+  room keeps its own state file: the default room uses
+  `state/hermes-stage-room.json`, and any other room uses
+  `state/hermes-stage-room-<id>.json` (the prompt ledger and fold request follow
+  the same per-room naming).
 - `HERMES_STAGE_FORK`: Git fork used by the catalog release helper.
 
 ## Prompt-size ledger

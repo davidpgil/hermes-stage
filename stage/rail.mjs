@@ -177,7 +177,12 @@ export function sidebarItemAt(area, row) {
   return index >= 0 && index < area.items.length ? (area.items[index] || null) : null;
 }
 
-export function ProfileSidebar({
+export function ProfileSidebar(props) {
+  if (Array.isArray(props.rooms) && props.rooms.length) return React.createElement(MultiRoomSidebar, props);
+  return React.createElement(SingleRoomSidebar, props);
+}
+
+function SingleRoomSidebar({
   tabs, view, cursor, unread, statuses, t, columns, tick,
   registerClickArea, approvalNames = new Set(), height = 20, onVisibleProfiles = null,
   skinMap = null,
@@ -341,4 +346,234 @@ export function ProfileSidebar({
     hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
     ...windowItems.map((item, i) => renderButton(item, i + 1)),
     hasBelow ? markerRow('▼', tabs.length - scroll - actualWindow, 'sidebar-below') : null);
+}
+
+/** Flat rail cursor keys in top-to-bottom order: each room tab, then its members. */
+export function railCursorKeys(rooms) {
+  const keys = [];
+  for (const room of Array.isArray(rooms) ? rooms : []) {
+    if (!room || !room.id) continue;
+    keys.push(`room:${room.id}`);
+    for (const member of Array.isArray(room.members) ? room.members : []) {
+      if (member && member.name) keys.push(`member:${room.id}:${member.name}`);
+    }
+  }
+  return keys;
+}
+
+/**
+ * Move the rail cursor. With one room the room tab is the anchor (up/down jumps
+ * to it, left/right walks the members); with several rooms the whole list moves
+ * one button per press and wraps.
+ */
+export function nextRailCursor(keys, current, dir, linear = false) {
+  if (!keys.length) return current;
+  if (linear) {
+    const idx = keys.indexOf(current);
+    if (idx < 0) return dir === 'up' || dir === 'left' ? keys[keys.length - 1] : keys[0];
+    if (dir === 'up' || dir === 'left') return keys[(idx - 1 + keys.length) % keys.length];
+    if (dir === 'down' || dir === 'right') return keys[(idx + 1) % keys.length];
+    return current;
+  }
+  const roomKey = keys[0];
+  const members = keys.slice(1);
+  if (current === roomKey) {
+    if (dir === 'left' || dir === 'up') return members[members.length - 1] || current;
+    return members[0] || current;
+  }
+  const idx = members.indexOf(current);
+  if (idx < 0) return current;
+  if (dir === 'up' || dir === 'down') return roomKey;
+  if (dir === 'left') return idx > 0 ? members[idx - 1] : current;
+  if (dir === 'right') return idx < members.length - 1 ? members[idx + 1] : current;
+  return current;
+}
+
+/**
+ * Multi-room rail: every room tab followed by its member buttons, top to
+ * bottom. One room keeps the fixed-tab layout; several rooms scroll the whole
+ * list in whole buttons. Inactive rooms render their members asleep because
+ * only the active room has a live driver.
+ */
+export function MultiRoomSidebar({
+  rooms, activeRoomId, view, cursor, unread, statuses, t, columns, tick,
+  registerClickArea, approvalNames = new Set(), height = 20, onVisibleProfiles = null,
+  skinMap = null,
+}) {
+  const metrics = railMetrics(columns);
+  const width = metrics.width;
+  const [scroll, setScroll] = React.useState(0);
+  const single = rooms.length <= 1;
+  const items = [];
+  for (const room of rooms) {
+    const isActiveRoom = room.id === activeRoomId;
+    const roomKey = `room:${room.id}`;
+    items.push({
+      key: roomKey,
+      kind: 'room',
+      roomId: room.id,
+      label: room.name || room.id,
+      active: isActiveRoom && view === 'stage',
+      pending: cursor === roomKey,
+      indicator: { glyph: isActiveRoom && view === 'stage' ? '▣' : '', color: t.muted, dim: true },
+    });
+    for (const member of room.members || []) {
+      const key = `member:${room.id}:${member.name}`;
+      const st = isActiveRoom ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
+      const count = isActiveRoom ? (unread[member.name] || 0) : 0;
+      items.push({
+        key,
+        kind: 'profile',
+        roomId: room.id,
+        name: member.name,
+        label: member.name.split(' · ')[0],
+        color: tabAvatarColor(member, skinMap),
+        active: isActiveRoom && view === member.name,
+        pending: cursor === key,
+        asleep: st === 'not-ready',
+        indicator: tabIndicator({
+          status: st, count, needsApproval: isActiveRoom && approvalNames.has(member.name), tick, t,
+        }),
+      });
+    }
+  }
+  const fixedTab = single ? items[0] : null;
+  const list = single ? items.slice(1) : items;
+  const available = Math.max(
+    SIDEBAR_ROW_STRIDE,
+    single ? height - RAIL_BUTTON_ROWS - RAIL_STAGE_GAP_ROWS - 2 : height - 2,
+  );
+  const windowHeight = Math.max(1, Math.floor(available / SIDEBAR_ROW_STRIDE));
+  const scrollMode = list.length > windowHeight;
+  const actualWindow = scrollMode ? windowHeight : list.length;
+  const maxScroll = Math.max(0, list.length - actualWindow);
+  const selectedIndex = list.findIndex((item) => item.key === cursor);
+  const manualScrollRef = React.useRef(false);
+
+  React.useEffect(() => {
+    manualScrollRef.current = false;
+  }, [cursor, view, activeRoomId]);
+
+  React.useEffect(() => {
+    if (!scrollMode) {
+      manualScrollRef.current = false;
+      if (scroll !== 0) setScroll(0);
+      return;
+    }
+    if (manualScrollRef.current) {
+      if (scroll > maxScroll) setScroll(maxScroll);
+      return;
+    }
+    const idx = selectedIndex < 0 ? 0 : selectedIndex;
+    if (idx < scroll) setScroll(idx);
+    else if (idx >= scroll + actualWindow) setScroll(Math.min(maxScroll, idx - actualWindow + 1));
+  }, [scrollMode, actualWindow, selectedIndex, scroll, maxScroll]);
+
+  const windowItems = list.slice(scroll, scroll + actualWindow);
+  const windowKeyList = windowItems.map((item) => item.key);
+  const windowKeySignature = windowKeyList.join('\u001f');
+  const hasAbove = scrollMode && scroll > 0;
+  const hasBelow = scrollMode && scroll + actualWindow < list.length;
+  const rowRef = React.useRef(null);
+  const clickRows = [];
+  let clickY = 0;
+  if (single) {
+    clickRows.push({ key: fixedTab.key, start: 0, rows: RAIL_BUTTON_ROWS });
+    clickY = RAIL_BUTTON_ROWS + RAIL_STAGE_GAP_ROWS;
+  }
+  if (hasAbove) clickY += 1;
+  for (const item of windowItems) {
+    clickRows.push({ key: item.key, start: clickY, rows: RAIL_BUTTON_ROWS });
+    clickY += RAIL_BUTTON_ROWS;
+  }
+
+  React.useEffect(() => {
+    if (!onVisibleProfiles) return;
+    const names = windowItems
+      .filter((item) => item.kind === 'profile' && item.roomId === activeRoomId)
+      .map((item) => item.name);
+    onVisibleProfiles(names);
+  }, [onVisibleProfiles, windowKeySignature, activeRoomId]);
+
+  useClickArea(rowRef, {
+    key: 'sidebar',
+    kind: 'sidebar',
+    registerClickArea,
+    build: () => ({
+      rows: clickRows,
+      onScroll: (delta) => {
+        manualScrollRef.current = true;
+        setScroll((current) => nextTabScroll(current, delta, maxScroll + 1));
+      },
+    }),
+    deps: [scroll, actualWindow, list.length, windowKeySignature, activeRoomId],
+  });
+
+  const markerRow = (glyph, count, key) => React.createElement(Text, {
+    key, width: metrics.roomWidth, color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, `${glyph} ${count} more`);
+
+  const renderRoomTab = (item) => {
+    const fill = item.active
+      ? (t.primary || '#FFD700')
+      : item.pending ? (t.accent || '#f22c3b') : (t.muted || '#6b7280');
+    const tabWidth = metrics.roomWidth + 1;
+    const labelWidth = Math.max(3, tabWidth - 4);
+    const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
+    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
+    const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
+    return React.createElement(Box, {
+      key: `sidebar-room-tab-${item.roomId}`,
+      width: tabWidth,
+      marginLeft: -1,
+      flexShrink: 0,
+      height: RAIL_BUTTON_ROWS,
+      flexDirection: 'row',
+      backgroundColor: fill,
+    },
+      React.createElement(Text, { color: '#000000', bold: true }, glyph),
+      React.createElement(Text, { color: '#000000', bold: true }, ` ${label}`));
+  };
+
+  const renderButton = (item) => {
+    const buttonWidth = metrics.memberWidth;
+    const labelWidth = Math.max(3, buttonWidth - 8);
+    const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
+    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
+    const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
+    const activeBg = item.active ? '#262626' : undefined;
+    const borderColor = item.active
+      ? (t.primary || '#FFD700')
+      : item.pending ? (t.accent || '#f22c3b') : item.asleep ? '#2f2f2f' : '#3f3f3f';
+    const fg = item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text;
+    return React.createElement(Box, {
+      key: `sidebar-${item.key}`,
+      width: buttonWidth,
+      marginLeft: metrics.inset,
+      flexShrink: 0,
+      height: RAIL_BUTTON_ROWS,
+      flexDirection: 'row',
+      borderStyle: 'round',
+      borderColor,
+      backgroundColor: activeBg,
+      borderBackgroundColor: activeBg,
+    },
+      React.createElement(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
+      React.createElement(Text, { color: item.color }, '██'),
+      React.createElement(Text, { color: fg, bold: item.active || item.pending, underline: item.pending, dimColor: item.asleep }, ` ${label}`));
+  };
+
+  return React.createElement(Box, {
+    ref: rowRef,
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    width,
+    flexShrink: 0,
+    paddingRight: metrics.gap,
+  },
+    single ? renderRoomTab(fixedTab) : null,
+    single && list.length ? React.createElement(Box, { key: 'sidebar-stage-gap', height: RAIL_STAGE_GAP_ROWS, flexShrink: 0 }) : null,
+    hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
+    ...windowItems.map((item) => (item.kind === 'room' ? renderRoomTab(item) : renderButton(item))),
+    hasBelow ? markerRow('▼', list.length - scroll - actualWindow, 'sidebar-below') : null);
 }

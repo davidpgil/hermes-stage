@@ -145,6 +145,15 @@ transcript.
 
 The status glyph sits at the far left of each button, before the colored avatar.
 
+With several rooms in the registry, `MultiRoomSidebar` (`stage/rail.mjs`) renders
+one tab per room followed by that room's member buttons, top to bottom. The
+active room's members come from the live roster (status and unread apply); an
+inactive room's members come from the registry and render asleep. Rail cursor keys
+are `room:<id>` and `member:<id>:<name>`; `railCursorKeys` and `nextRailCursor`
+walk them. Switching rooms re-runs the room driver with the new room's membership
+and state file (`roomStatePathFor`), and the prompt ledger and fold request paths
+are per room (`roomLedgerPathFor`, `roomFoldPathFor`).
+
 ## Discussion policy
 
 The plugin schedules responders: every member named by a resolved `@handle` in the

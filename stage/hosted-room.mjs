@@ -20,8 +20,8 @@ import { connectRaw } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { loadRoomSnapshot, saveRoomState, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
-import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, MAX_ROOM_MEMBERS, ROOM_ID, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
-import { readRooms, roomById, roomDbPath } from './room-registry.mjs';
+import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, MAX_ROOM_MEMBERS, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
+import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, railRoomsModel } from './room-registry.mjs';
 import { needsAnimationTick } from './status.mjs';
 
 // A cron report keeps its profile visible briefly after the report lands; the
@@ -81,9 +81,10 @@ export function useTransientNotice(setNotice, defaultMs = 3000) {
   }, [setNotice, defaultMs]);
 }
 
-export function useHostedRoom(viewRef, getActiveProfiles = null) {
+export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_ID) {
+  const statePath = roomStatePathFor(roomId, ROOM_STATE_PATH);
   const initialSnapshotRef = React.useRef(null);
-  if (initialSnapshotRef.current === null) initialSnapshotRef.current = loadRoomSnapshot();
+  if (initialSnapshotRef.current === null) initialSnapshotRef.current = loadRoomSnapshot(statePath);
   const [bubbles, setBubbles] = React.useState(() => initialSnapshotRef.current.bubbles);
   const bubblesRef = React.useRef(bubbles);
   const { stdout } = useStdout();
@@ -113,6 +114,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
   const [queues, setQueues] = React.useState({});
   const [skillsRevision, setSkillsRevision] = React.useState(0);
   const [roster, setRoster] = React.useState([]);
+  const [registryRooms, setRegistryRooms] = React.useState([]);
+  const launchSelectionRef = React.useRef([]);
   const [theme, setTheme] = React.useState(null);
   const [tools, setTools] = React.useState({});
   const [thinking, setThinking] = React.useState({});
@@ -239,10 +242,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     const t = setTimeout(() => {
       const client = clientRef.current;
       if (!client || typeof client.exportDialogueState !== 'function') return;
-      saveRoomState(bubblesRef.current, { ...client.exportDialogueState(), unread: unreadRef.current });
+      if (client.roomId !== roomId) return;
+      saveRoomState(bubblesRef.current, { ...client.exportDialogueState(), unread: unreadRef.current }, statePath);
     }, 1000);
     return () => clearTimeout(t);
-  }, [bubbles, unread]);
+  }, [bubbles, unread, roomId, statePath]);
 
   // Hold-expiry sweep: a cron-woken member goes back to sleep once its hold
   // elapses and it is not focused, busy, or holding an approval.
@@ -949,6 +953,33 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     let unsubscribe = null;
     let reconnectTimer = null;
     let reconnectAttempt = 0;
+    deadRef.current = false;
+    // Room switch: load this room's snapshot and drop the previous room's
+    // transcript, cursors, presence, and status before the new room boots.
+    const snapshot = loadRoomSnapshot(statePath);
+    initialSnapshotRef.current = snapshot;
+    seenRef.current = new Set();
+    finalizedTurnsRef.current = new Set();
+    cronSeenRef.current = new Set();
+    membersRef.current = new Map();
+    rosterRef.current = [];
+    botsRef.current = [];
+    presenceRef.current = { awake: {}, holdUntil: {} };
+    bootAtRef.current = Date.now();
+    setLog(snapshot.bubbles);
+    setUnread(snapshot.unread || {});
+    unreadRef.current = snapshot.unread || {};
+    setRoster([]);
+    setStatuses({});
+    setThinking({});
+    setTools({});
+    setQueues({});
+    setRuntimes({});
+    setLiveMetrics({});
+    setApprovals([]);
+    approvalsRef.current = [];
+    setFocusName('');
+    setOnline(false);
     const onEvent = (params) => {
       if (params && params.type === 'skin.changed' && params.payload && params.payload.profile) {
         profileSkinsRef.current.set(params.payload.profile, params.payload);
@@ -1092,10 +1123,14 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
         // roster in its header. The rest of the install is available on demand
         // through the list_members tool.
         if (selected.length > MAX_ROOM_MEMBERS) selected = selected.slice(0, MAX_ROOM_MEMBERS);
+        launchSelectionRef.current = selected;
         // Explicit room membership from the registry (plugin_db) wins when the
         // room exists: a room is a small fixed-membership team, not the install.
-        const registered = roomById(readRooms(roomDbPath(DEFAULT_HOME)), ROOM_ID);
-        if (registered.members.length) {
+        const registry = readRooms(roomDbPath(DEFAULT_HOME));
+        setRegistryRooms(registry);
+        const registered = registry.find((room) => room.id === roomId) || null;
+        const roomName = registered ? registered.name : (roomId === DEFAULT_ROOM_ID ? 'STAGE' : roomId);
+        if (registered && registered.members.length) {
           const wanted = new Set(registered.members);
           const explicit = rows.filter((p) => wanted.has(p.name));
           if (explicit.length) selected = explicit.slice(0, MAX_ROOM_MEMBERS);
@@ -1162,8 +1197,12 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           ? initial.dialogue
           : dialogueFromBubbles(bubblesRef.current, members);
         const client = new PluginRoom(raw.rpc, members, {
+          roomId,
+          name: roomName,
           history,
           memberCursors: initial.memberCursors || {},
+          ledgerLogPath: roomLedgerPathFor(roomId, PROMPT_LEDGER_LOG_PATH),
+          foldRequestPath: roomFoldPathFor(roomId, FOLD_REQUEST_PATH),
         });
         client.setProfileSettings(settings);
         clientRef.current = client;
@@ -1363,7 +1402,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
       try { unsubscribe?.(); } catch {}
       try { wsRef.current?.close(); } catch {}
     };
-  }, [applyEvents, applyState, recolorProfiles, preloadCatalog]);
+  }, [applyEvents, applyState, recolorProfiles, preloadCatalog, roomId, statePath]);
 
   // Keep the focused profile's data row live. The gateway also streams
   // session.info / session.usage frames, which update the same map.
@@ -1383,6 +1422,30 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     return () => { cancelled = true; clearInterval(timer); };
   }, [online, focusName]);
 
+  // Rail model: every registered room with its members, top to bottom. The
+  // active room's members come from the live roster so status and unread apply;
+  // an inactive room's members come from the registry and render asleep.
+  const railRooms = React.useMemo(() => railRoomsModel({
+    registry: registryRooms,
+    activeRoomId: roomId,
+    launchRoomId: ROOM_ID,
+    launchMembers: launchSelectionRef.current,
+    activeMembers: roster.map((r) => ({
+      profile: r.profile, name: r.name, icon: r.icon || '', connected: !!r.connected,
+    })),
+    memberRow: (profile) => {
+      const p = profilesRef.current.find((row) => row.name === profile);
+      if (!p) return null;
+      const skin = skinForProfile(profileSkinsRef.current, p.name, skinRef.current);
+      return {
+        profile: p.name,
+        name: displayName(p, skin, defaultAgentRef.current),
+        icon: p.is_default ? profileIcon(p, skin) : '',
+        connected: false,
+      };
+    },
+  }), [registryRooms, roomId, roster, skinRevision]);
+
   return {
     bubbles: bubblesRef.current, statuses, notice, setNotice, tick, online, submit, approvals, respond,
     loadSkillCatalog, peekSkillCatalog, submitSkill, attachClipboardImage, attachImage,
@@ -1392,7 +1455,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     profileSkins: profileSkinsRef.current, skinRevision,
     bots: botsRef.current, tools, thinking, unread, clearUnread,
-    queues, gates: gatesRef.current, capacity,
+    queues, gates: gatesRef.current, capacity, rooms: railRooms,
     promptSize: () => clientRef.current?.promptLedger?.last() || null,
     refreshFeed: (profile) => { feedRef.current?.poll?.(profile); },
   };

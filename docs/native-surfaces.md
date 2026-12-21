@@ -54,7 +54,10 @@ requests. The methods the plugin already calls:
   (`stage/profile-feed.mjs`).
 - Profile `cron/jobs.json` with a bounded `stat` + read (`stage/cron-watch.mjs`).
 - Room state and the optional prompt-ledger JSONL under the active profile home
-  (`stage/stage-config.mjs`).
+  (`stage/stage-config.mjs`). Each room has its own state file
+  (`hermes-stage-room-<id>.json`; the default room keeps
+  `hermes-stage-room.json`), and the prompt ledger and fold request are per room
+  (`stage/room-registry.mjs`).
 
 ### Shared Kanban board (read-only)
 

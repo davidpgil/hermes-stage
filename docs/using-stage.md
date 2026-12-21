@@ -46,6 +46,16 @@ Clicking a rail button activates that profile. The rail scrolls in whole buttons
 with `▲` and `▼` markers when the roster is taller than the frame. `STAGE` stays
 fixed at the top.
 
+When the room registry holds more than one room, the rail lists every room top to
+bottom: each room tab is followed by its member buttons, and the whole list
+scrolls in whole buttons. The active room's tab is the primary fill; an inactive
+room's tab is the muted fill, and its members render asleep because only the
+active room has a live driver. Clicking a room tab switches to that room; clicking
+a member button switches to that room and opens that member's lens. Each room
+keeps its own transcript, cursors, and summary head in its own state file
+(`hermes-stage-room-<id>.json`; the default room keeps
+`hermes-stage-room.json`).
+
 A mention and a due cron job both wake a sleeping profile. Cron wake scans every roster profile and wakes a profile two minutes before that profile's job is due. While a job
 is inside the lead window or still outstanding, a 10-second pending sweep extends
 the hold, so a long job or a late report does not lose its feed poll. Stage

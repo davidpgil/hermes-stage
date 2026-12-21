@@ -8,7 +8,7 @@ import { resolveStatusSource } from './status.mjs';
 import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand } from './commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
-import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
+import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { StagePanelBar, StatusDataRow, PromptSizePanel } from './status-board.mjs';
 import { wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, COMPOSER_MAX_LINES } from './composer.mjs';
 import { ComposerHost, createComposerStore, slashModel } from './composer-host.mjs';
@@ -21,7 +21,7 @@ import { TranscriptScrollbar, BlankColumn, TimelineRail } from './scroll-columns
 import { buildTheme, displayBubble, lensBubbles, resolveUserTargets, approvalsForProfile } from './stage-model.mjs';
 import { BootFrame, StageTitleScreen } from './stage-chrome.mjs';
 import { useHostedRoom } from './hosted-room.mjs';
-import { STAGE_VERSION, promptSizeEnabled } from './stage-config.mjs';
+import { STAGE_VERSION, promptSizeEnabled, ROOM_ID } from './stage-config.mjs';
 
 const h = React.createElement;
 
@@ -116,6 +116,7 @@ function Stage({ redraw } = {}) {
   const { stdin } = useStdin();
   const { columns, rows } = useWindowSize();
   const [view, setView] = React.useState('stage');
+  const [activeRoomId, setActiveRoomId] = React.useState(ROOM_ID);
   const [titleScreenOpen, setTitleScreenOpen] = React.useState(true);
   const pendingTitleEnterRef = React.useRef(false);
   const {
@@ -147,7 +148,7 @@ function Stage({ redraw } = {}) {
     }
     return active;
   }, []);
-  const room = useHostedRoom(viewRef, getActiveProfiles);
+  const room = useHostedRoom(viewRef, getActiveProfiles, activeRoomId);
   roomRef.current = room;
   React.useEffect(() => {
     if (!titleScreenOpen || !room.online || !pendingTitleEnterRef.current) return;
@@ -188,10 +189,21 @@ function Stage({ redraw } = {}) {
   // button renders the dim empty-circle state; selecting it shows history
   // without waking the profile.
   const tabRoster = orderedRoster;
-  const tabKeySignature = tabRoster.map((r) => r.name).join('|');
-  const [tabCursor, setTabCursor] = React.useState('stage');
-  const tabCursorRef = React.useRef('stage');
+  const railRooms = room.rooms || [];
+  const railKeys = railCursorKeys(railRooms);
+  const railKeySignature = railKeys.join('|');
+  const railTargets = React.useMemo(() => {
+    const map = new Map();
+    for (const r of railRooms) {
+      map.set(`room:${r.id}`, { roomId: r.id, lens: 'stage' });
+      for (const m of r.members || []) map.set(`member:${r.id}:${m.name}`, { roomId: r.id, lens: m.name });
+    }
+    return map;
+  }, [railRooms]);
+  const [tabCursor, setTabCursor] = React.useState(`room:${ROOM_ID}`);
+  const tabCursorRef = React.useRef(`room:${ROOM_ID}`);
   tabCursorRef.current = tabCursor;
+  const pendingLensRef = React.useRef(null);
   const copyBubble = React.useCallback((text) => {
     const ok = copyToClipboard(text);
     if (!ok) room.setNotice('copy failed');
@@ -736,9 +748,14 @@ function Stage({ redraw } = {}) {
     setSlashOpen(false);
   }, [pickerMode, room]);
 
+  const lensKey = React.useCallback((lens) => (
+    lens === 'stage' ? `room:${activeRoomId}` : `member:${activeRoomId}:${lens}`
+  ), [activeRoomId]);
+
   const switchView = React.useCallback((next) => {
-    setTabCursor(next);
-    tabCursorRef.current = next;
+    const key = lensKey(next);
+    setTabCursor(key);
+    tabCursorRef.current = key;
     const defaultBot = room.bots.find((b) => b.primary);
     const target = next;
     if (target === 'stage') {
@@ -761,14 +778,52 @@ function Stage({ redraw } = {}) {
     // terminal clear — no screen jump.
     setScrollUp(0);
     setView(target);
-  }, [view, room.bots, room.clearUnread, room.setFocus, tabRoster]);
+  }, [view, room.bots, room.clearUnread, room.setFocus, tabRoster, lensKey]);
+
+  const switchRoom = React.useCallback((nextRoomId, lens = 'stage') => {
+    const target = lens || 'stage';
+    if (nextRoomId === activeRoomId) {
+      switchView(target);
+      return;
+    }
+    const key = target === 'stage' ? `room:${nextRoomId}` : `member:${nextRoomId}:${target}`;
+    pendingLensRef.current = target === 'stage' ? null : target;
+    lastLensRef.current = target === 'stage' ? '' : target;
+    setActiveRoomId(nextRoomId);
+    setScrollUp(0);
+    setView(target);
+    setTabCursor(key);
+    tabCursorRef.current = key;
+  }, [activeRoomId, switchView]);
+
+  const activateRailKey = React.useCallback((key) => {
+    const target = railTargets.get(key);
+    if (!target) return;
+    if (target.roomId !== activeRoomId) {
+      switchRoom(target.roomId, target.lens);
+      return;
+    }
+    switchView(target.lens);
+  }, [railTargets, activeRoomId, switchRoom, switchView]);
 
   React.useEffect(() => {
+    if (pendingLensRef.current) return;
     if (view === 'stage') return;
     if (!room.focusName || room.focusName === view) return;
     if (!room.bots.some((b) => b.name === room.focusName)) return;
     switchView(room.focusName);
   }, [view, room.focusName, room.bots, switchView]);
+
+  // A room switch to a member lens focuses that member once the new room's
+  // roster arrives, so the focus-follow effect does not pull the view back to
+  // the primary bot.
+  React.useEffect(() => {
+    const pending = pendingLensRef.current;
+    if (!pending || !room.online) return;
+    pendingLensRef.current = null;
+    if (!room.roster.some((r) => r.name === pending)) return;
+    if (room.focusName !== pending) room.setFocus(pending);
+  }, [room.online, room.roster, room.focusName, room.setFocus]);
 
   const cycleView = React.useCallback((dir = 1) => {
     const profiles = tabRoster.map((r) => r.name);
@@ -785,24 +840,24 @@ function Stage({ redraw } = {}) {
   }, [view, tabRoster, switchView]);
 
   const moveView = React.useCallback((dir) => {
-    const profiles = tabRoster.map((r) => r.name);
-    if (!profiles.length) return false;
-    const next = nextTabCursor(profiles, tabCursorRef.current, dir);
+    if (!railKeys.length) return false;
+    const next = nextRailCursor(railKeys, tabCursorRef.current, dir, railRooms.length > 1);
     if (next === tabCursorRef.current) return false;
     // Arrow keys move only the rail cursor. The active lens and transcript stay
     // put until Enter (or a click) activates the cursor.
     tabCursorRef.current = next;
     setTabCursor(next);
     return true;
-  }, [tabRoster]);
+  }, [railKeys, railRooms.length]);
 
   React.useEffect(() => {
-    if (tabCursor === 'stage') return;
-    if (tabRoster.some((r) => r.name === tabCursor)) return;
-    const fallback = tabRoster.some((r) => r.name === view) ? view : 'stage';
-    tabCursorRef.current = fallback;
-    setTabCursor(fallback);
-  }, [tabKeySignature, tabCursor, view, tabRoster]);
+    if (!railKeys.length) return;
+    if (railKeys.includes(tabCursor)) return;
+    const fallback = lensKey(view);
+    const next = railKeys.includes(fallback) ? fallback : railKeys[0];
+    tabCursorRef.current = next;
+    setTabCursor(next);
+  }, [railKeySignature, tabCursor, view, railKeys, lensKey]);
 
   const acceptSlashItem = React.useCallback((item) => {
     if (!item || item.busy) return false;
@@ -843,7 +898,7 @@ function Stage({ redraw } = {}) {
       if (row < area.top || row >= area.top + area.height) continue;
       if (area.kind === 'sidebar') {
         const item = sidebarItemAt(area, row);
-        if (item) switchView(item);
+        if (item) activateRailKey(item);
         return;
       }
       if (area.kind === 'copy') {
@@ -1018,8 +1073,8 @@ function Stage({ redraw } = {}) {
       return;
     }
 
-    if (!draft.text.trim() && tabCursor !== view && isEnterKey(input, key)) {
-      switchView(tabCursor);
+    if (!draft.text.trim() && tabCursor !== lensKey(view) && isEnterKey(input, key)) {
+      activateRailKey(tabCursor);
       return;
     }
     if (key.pageUp) {
@@ -1533,6 +1588,8 @@ function Stage({ redraw } = {}) {
     h(Box, { flexDirection: 'row', width: '100%', height: Math.max(6, rows - 1), flexShrink: 0 },
       h(ProfileSidebar, {
         tabs,
+        rooms: railRooms,
+        activeRoomId,
         view,
         cursor: tabCursor,
         unread: room.unread,

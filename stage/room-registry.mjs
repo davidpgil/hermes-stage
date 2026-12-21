@@ -9,6 +9,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 export const ROOM_KINDS = ['coordinator', 'work', 'bulletin'];
 export const ROOM_CAP = { coordinator: 8, work: 6, bulletin: 8 };
@@ -19,6 +20,34 @@ export function roomDbPath(home = '') {
   const base = String(home || '').trim().replace(/\/+$/, '');
   if (!base) return '';
   return `${base}/plugin-data/hermes-stage/data.db`;
+}
+
+/** Room ids become file-name segments, so keep them to a safe alphabet. */
+export function safeRoomId(id) {
+  const raw = String(id || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return raw || DEFAULT_ROOM_ID;
+}
+
+/**
+ * Per-room state file. The default room keeps the historical path so an
+ * existing install keeps its transcript; every other room gets a sibling file.
+ */
+export function roomStatePathFor(roomId, basePath) {
+  if (!basePath) return '';
+  if (!roomId || roomId === DEFAULT_ROOM_ID) return basePath;
+  return join(dirname(basePath), `hermes-stage-room-${safeRoomId(roomId)}.json`);
+}
+
+export function roomLedgerPathFor(roomId, basePath) {
+  if (!basePath) return '';
+  if (!roomId || roomId === DEFAULT_ROOM_ID) return basePath;
+  return join(dirname(basePath), `hermes-stage-prompt-ledger-${safeRoomId(roomId)}.jsonl`);
+}
+
+export function roomFoldPathFor(roomId, basePath) {
+  if (!basePath) return '';
+  if (!roomId || roomId === DEFAULT_ROOM_ID) return basePath;
+  return join(dirname(basePath), `hermes-stage-fold-request-${safeRoomId(roomId)}.json`);
 }
 
 export function isTombstoneProfile(profile) {
@@ -69,6 +98,39 @@ export function defaultRoom() {
     board: '',
     members: [],
   };
+}
+
+/**
+ * Rail model: the launch room when it is not in the registry, then every
+ * registered room in registry order. The active room's members come from the
+ * live roster; an inactive room's members come from the registry.
+ */
+export function railRoomsModel({
+  registry = [], activeRoomId = DEFAULT_ROOM_ID, launchRoomId = DEFAULT_ROOM_ID,
+  launchMembers = [], activeMembers = [], memberRow = () => null,
+} = {}) {
+  const list = Array.isArray(registry) ? registry : [];
+  const rooms = [];
+  const activeInList = list.some((room) => room.id === activeRoomId);
+  if (!activeInList) {
+    rooms.push({
+      id: launchRoomId,
+      name: launchRoomId === DEFAULT_ROOM_ID ? 'STAGE' : launchRoomId,
+      kind: 'coordinator',
+      members: activeRoomId === launchRoomId
+        ? activeMembers
+        : launchMembers.map(memberRow).filter(Boolean),
+    });
+  }
+  for (const room of list) {
+    rooms.push({
+      id: room.id,
+      name: room.id === DEFAULT_ROOM_ID ? 'STAGE' : room.name,
+      kind: room.kind,
+      members: room.id === activeRoomId ? activeMembers : room.members.map(memberRow).filter(Boolean),
+    });
+  }
+  return rooms;
 }
 
 /** The room by id, else the first registered room, else the default room. */
