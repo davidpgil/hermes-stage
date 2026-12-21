@@ -8,6 +8,7 @@ own Ink host. The plugin uses the public `hermes_constants.get_hermes_home` and
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -158,6 +159,174 @@ def _handler(args) -> int:
     return 0  # unreachable
 
 
+# --- Stage protocol tools -------------------------------------------------
+#
+# The room driver is Node; the persisted room state (state/hermes-stage-room.json
+# under the active profile home) is the documented file the Python plugin host
+# reads. History is a tool call, never part of a member prompt. Results are
+# bounded and carry an explicit truncation marker.
+
+ROOM_STATE_REL = Path("state") / "hermes-stage-room.json"
+MAX_TOOL_ENTRIES = 50
+MAX_TOOL_TEXT_CHARS = 2000
+
+
+def _room_state_path() -> Path:
+    return Path(get_hermes_home()) / ROOM_STATE_REL
+
+
+def _active_profile() -> str:
+    parts = Path(get_hermes_home()).parts
+    if len(parts) >= 2 and parts[-2] == "profiles":
+        return parts[-1]
+    return "default"
+
+
+def _load_room_state() -> dict:
+    try:
+        data = json.loads(_room_state_path().read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _dialogue_entries(state: dict) -> list[dict]:
+    entries = state.get("dialogue")
+    return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
+
+
+def _truncate(text: str, limit: int = MAX_TOOL_TEXT_CHARS) -> str:
+    text = str(text or "")
+    if len(text) <= limit:
+        return text
+    return text[:limit] + " … [truncated]"
+
+
+def _entry_row(entry: dict) -> dict:
+    return {
+        "seq": int(entry.get("seq") or 0),
+        "round": int(entry.get("round") or 0),
+        "kind": entry.get("kind"),
+        "speaker": entry.get("speaker"),
+        "text": _truncate(entry.get("text")),
+    }
+
+
+def _handle_read_room(args: dict, **kwargs) -> str:
+    state = _load_room_state()
+    entries = _dialogue_entries(state)
+    profile = _active_profile()
+    since_seq = args.get("since_seq")
+    since_round = args.get("since_round")
+    limit = max(1, min(int(args.get("limit") or 20), MAX_TOOL_ENTRIES))
+    flt = str(args.get("filter") or "").strip().lower()
+    topic = str(args.get("topic") or "").strip().lower()
+    out = []
+    for entry in entries:
+        seq = int(entry.get("seq") or 0)
+        if since_seq is not None and seq <= int(since_seq):
+            continue
+        if since_round is not None and int(entry.get("round") or 0) < int(since_round):
+            continue
+        if flt == "mentions":
+            addrs = entry.get("addresses")
+            if isinstance(addrs, list) and profile not in addrs:
+                continue
+        elif flt == "mine":
+            if entry.get("profile") != profile:
+                continue
+        elif flt == "topic":
+            if topic and topic not in str(entry.get("text") or "").lower():
+                continue
+        out.append(_entry_row(entry))
+    truncated = len(out) > limit
+    out = out[-limit:]
+    return json.dumps({
+        "room": str(args.get("room") or "Hermes Stage Room"),
+        "entries": out,
+        "truncated": truncated,
+    }, ensure_ascii=False)
+
+
+def _handle_search_room(args: dict, **kwargs) -> str:
+    query = str(args.get("query") or "").strip().lower()
+    limit = max(1, min(int(args.get("limit") or 20), MAX_TOOL_ENTRIES))
+    if not query:
+        return json.dumps({"query": "", "entries": [], "truncated": False})
+    hits = []
+    for entry in _dialogue_entries(_load_room_state()):
+        if query in str(entry.get("text") or "").lower():
+            hits.append(_entry_row(entry))
+    truncated = len(hits) > limit
+    hits = hits[-limit:]
+    return json.dumps({"query": query, "entries": hits, "truncated": truncated}, ensure_ascii=False)
+
+
+def _handle_room_state(args: dict, **kwargs) -> str:
+    state = _load_room_state()
+    entries = _dialogue_entries(state)
+    cursors = state.get("memberCursors") if isinstance(state.get("memberCursors"), dict) else {}
+    unread = state.get("unread") if isinstance(state.get("unread"), dict) else {}
+    last_seq = max((int(e.get("seq") or 0) for e in entries), default=0)
+    profiles = sorted({str(e.get("profile")) for e in entries if e.get("profile")} | set(cursors))
+    return json.dumps({
+        "room": str(args.get("room") or "Hermes Stage Room"),
+        "dialogue_entries": len(entries),
+        "last_seq": last_seq,
+        "profiles": profiles,
+        "member_cursors": cursors,
+        "unread": unread,
+    }, ensure_ascii=False)
+
+
+_READ_ROOM_SCHEMA = {
+    "name": "read_room",
+    "description": (
+        "Read bounded dialogue from the Hermes Stage room since a sequence or round. "
+        "History is a tool call, not part of the member prompt."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "room": {"type": "string", "description": "Room name (default: Hermes Stage Room)."},
+            "since_seq": {"type": "integer", "description": "Return entries with seq greater than this."},
+            "since_round": {"type": "integer", "description": "Return entries from this round onward."},
+            "filter": {
+                "type": "string",
+                "enum": ["mentions", "mine", "topic"],
+                "description": "mentions: entries addressed to you; mine: your own entries; topic: entries matching the topic keyword.",
+            },
+            "topic": {"type": "string", "description": "Keyword for filter=topic."},
+            "limit": {"type": "integer", "description": "Maximum entries to return (default 20, max 50)."},
+        },
+    },
+}
+
+_SEARCH_ROOM_SCHEMA = {
+    "name": "search_room",
+    "description": "Keyword search over the Hermes Stage room dialogue. No embeddings; results are bounded and truncated.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "Case-insensitive keyword to match in dialogue text."},
+            "limit": {"type": "integer", "description": "Maximum entries to return (default 20, max 50)."},
+        },
+        "required": ["query"],
+    },
+}
+
+_ROOM_STATE_SCHEMA = {
+    "name": "room_state",
+    "description": "Summarize the Hermes Stage room state: dialogue size, last sequence, profiles, member cursors, and unread counts.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "room": {"type": "string", "description": "Room name (default: Hermes Stage Room)."},
+        },
+    },
+}
+
+
 def register(ctx) -> None:
     ctx.register_cli_command(
         "stage",
@@ -165,4 +334,28 @@ def register(ctx) -> None:
         _setup,
         _handler,
         description="Hermes Stage: multi-profile room over the canonical gateway.",
+    )
+    ctx.register_tool(
+        name="read_room",
+        toolset="hermes-stage",
+        schema=_READ_ROOM_SCHEMA,
+        handler=_handle_read_room,
+        description=_READ_ROOM_SCHEMA["description"],
+        emoji="📖",
+    )
+    ctx.register_tool(
+        name="search_room",
+        toolset="hermes-stage",
+        schema=_SEARCH_ROOM_SCHEMA,
+        handler=_handle_search_room,
+        description=_SEARCH_ROOM_SCHEMA["description"],
+        emoji="🔎",
+    )
+    ctx.register_tool(
+        name="room_state",
+        toolset="hermes-stage",
+        schema=_ROOM_STATE_SCHEMA,
+        handler=_handle_room_state,
+        description=_ROOM_STATE_SCHEMA["description"],
+        emoji="🗂",
     )

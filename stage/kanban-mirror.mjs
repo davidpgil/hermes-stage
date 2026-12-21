@@ -1,0 +1,151 @@
+/**
+ * Read-only Kanban board mirror for Hermes Stage.
+ *
+ * The board DB is the shared board at the default Hermes root (or
+ * HERMES_KANBAN_DB when pinned). The plugin never writes it: card creation and
+ * progress go through the documented kanban_* tools or the `hermes kanban` CLI.
+ * This module polls task_events and turns new rows into dim machine rows, the
+ * same way cron reports are mirrored into the room.
+ */
+import { DatabaseSync } from 'node:sqlite';
+import { existsSync } from 'node:fs';
+
+export const KANBAN_MIRROR_MS = 15000;
+export const KANBAN_EVENT_LIMIT = 200;
+
+/**
+ * Shared board DB: HERMES_KANBAN_DB when pinned, else `<root>/kanban.db` for
+ * the default board. The active profile home is `<root>/profiles/<name>` for a
+ * named profile and `<root>` for the default profile.
+ */
+export function kanbanDbPath(home = '') {
+  const pinned = String(process.env.HERMES_KANBAN_DB || '').trim();
+  if (pinned) return pinned;
+  const base = String(home || '').trim().replace(/\/+$/, '');
+  if (!base) return '';
+  const parts = base.split('/');
+  const idx = parts.lastIndexOf('profiles');
+  if (idx > 0 && idx === parts.length - 2) {
+    return `${parts.slice(0, idx).join('/')}/kanban.db`;
+  }
+  return `${base}/kanban.db`;
+}
+
+export function openKanbanDb(dbPath) {
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  db.exec('PRAGMA busy_timeout = 5000');
+  return db;
+}
+
+export function latestKanbanEventId(db) {
+  const row = db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM task_events').get();
+  return Number(row && row.m) || 0;
+}
+
+export function kanbanEventsOn(db, afterId = 0) {
+  return db.prepare(`
+    SELECT e.id, e.task_id, e.kind, e.payload, e.created_at,
+           t.title, t.assignee, t.status
+    FROM task_events AS e
+    LEFT JOIN tasks AS t ON t.id = e.task_id
+    WHERE e.id > ?
+    ORDER BY e.id ASC
+    LIMIT ?
+  `).all(afterId, KANBAN_EVENT_LIMIT);
+}
+
+export function kanbanCountsOn(db) {
+  const rows = db.prepare('SELECT status, COUNT(*) AS n FROM tasks GROUP BY status').all();
+  const counts = {};
+  for (const row of rows) counts[row.status] = Number(row.n) || 0;
+  return counts;
+}
+
+function payloadSummary(raw) {
+  let payload = null;
+  try {
+    payload = raw ? JSON.parse(raw) : null;
+  } catch {
+    payload = null;
+  }
+  if (!payload || typeof payload !== 'object') return '';
+  const bits = [];
+  if (payload.reason) bits.push(String(payload.reason));
+  if (payload.status) bits.push(`-> ${payload.status}`);
+  if (payload.assignee) bits.push(`@${payload.assignee}`);
+  return bits.join(' ');
+}
+
+/** One readable line for a board event: task id, kind, payload summary, title. */
+export function kanbanEventText(event) {
+  const id = String(event && event.task_id || '');
+  const kind = String(event && event.kind || 'event');
+  const title = String(event && event.title || '').trim();
+  const summary = payloadSummary(event && event.payload);
+  const parts = [`task ${id}`, kind];
+  if (summary) parts.push(summary);
+  if (title) parts.push(`— ${title}`);
+  return parts.join(' ');
+}
+
+/** A dim machine bubble for one board event, attributed to the task's assignee. */
+export function makeKanbanBubble(event, roster = []) {
+  const assignee = String(event && event.assignee || '').trim();
+  const row = (Array.isArray(roster) ? roster : []).find((r) => r && r.profile === assignee);
+  const speaker = row ? row.name : 'Kanban';
+  const text = kanbanEventText(event);
+  return {
+    id: `kanban:${event && event.id}`,
+    speaker,
+    color: 'gray',
+    borderColor: 'gray',
+    text,
+    done: true,
+    at: Number(event && event.created_at || 0) * 1000,
+    role: 'bot',
+    icon: '',
+    auto: true,
+    machine: true,
+    tag: '⚙ kanban',
+    parts: [{ kind: 'text', text }],
+    asksPeer: false,
+  };
+}
+
+/**
+ * Poll the board DB and emit one bubble per new task_events row. The cursor
+ * seeds at the latest event id on the first poll, so a restart does not replay
+ * the board history. The mirror never writes the DB.
+ */
+export function startKanbanMirror({ dbPath, roster = [], addBubble, intervalMs = KANBAN_MIRROR_MS, onError } = {}) {
+  let cursor = 0;
+  let timer = null;
+  let stopped = false;
+  const poll = () => {
+    if (stopped || !dbPath || !existsSync(dbPath)) return;
+    let db;
+    try {
+      db = openKanbanDb(dbPath);
+      if (!cursor) cursor = latestKanbanEventId(db);
+      const events = kanbanEventsOn(db, cursor);
+      for (const event of events) {
+        cursor = Math.max(cursor, Number(event.id) || 0);
+        if (typeof addBubble === 'function') addBubble(makeKanbanBubble(event, roster));
+      }
+    } catch (err) {
+      if (typeof onError === 'function') onError(err);
+    } finally {
+      try { db?.close(); } catch { /* the next poll retries */ }
+    }
+  };
+  poll();
+  timer = setInterval(poll, Math.max(1000, Number(intervalMs) || KANBAN_MIRROR_MS));
+  return {
+    poll,
+    stop() {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      timer = null;
+    },
+  };
+}

@@ -4,6 +4,21 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-21
+
+### Added
+
+- A read-only Kanban board mirror (`stage/kanban-mirror.mjs`) polls
+  `task_events` on the shared board DB and emits one dim machine row per new
+  event, attributed to the task's assignee. The cursor seeds at the latest event
+  id, so a restart does not replay board history. The plugin never writes the
+  board.
+- The Python plugin host registers `read_room`, `search_room`, and `room_state`
+  (toolset `hermes-stage`). They read the persisted room state under the active
+  profile home; results are bounded and carry an explicit truncation marker.
+- `docs/native-surfaces.md` records the shipped Kanban access path and the
+  Stage protocol tools.
+
 ## [1.8.0] - 2026-12-21
 
 ### Added

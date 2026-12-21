@@ -61,6 +61,22 @@ profile. A global `skills.changed` signal clears the per-profile catalog cache,
 bumps a catalog revision, and refreshes an open profile skill menu without
 adding a transcript line.
 
+## Kanban mirror and room tools
+
+The room driver mirrors the shared Kanban board read-only. `kanban-mirror.mjs`
+polls `task_events` on the default board DB (`<root>/kanban.db`, or
+`HERMES_KANBAN_DB` when pinned) and emits one dim machine row per new event,
+attributed to the task's assignee. The cursor seeds at the latest event id, so a
+restart does not replay board history. The plugin never writes the board; card
+creation and progress go through the `kanban_*` tools or the `hermes kanban`
+CLI. Stage owns no task table, claim, lease, or dispatcher.
+
+The Python plugin host registers `read_room`, `search_room`, and `room_state`
+(toolset `hermes-stage`). They read the persisted room state at
+`state/hermes-stage-room.json` under the active profile home. Results are bounded
+and carry an explicit truncation marker. History is a tool call, never part of a
+member prompt.
+
 ## Profile settings and loading
 
 The gateway's `gateway.ready` frame carries the launch profile's resolved skin

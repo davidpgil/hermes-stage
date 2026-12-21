@@ -64,7 +64,10 @@ The board DB lives at the shared Hermes root, not the active profile home:
 `<root>/kanban.db` for the default board. The file is owner-only (`0600`).
 Tables: `tasks`, `task_links`, `task_comments`, `task_events`, `task_runs`,
 `task_attachments`, `kanban_notify_subs`. A read-only `node:sqlite` connection
-is the verified read path. The plugin does not use Kanban yet.
+is the verified read path. `stage/kanban-mirror.mjs` uses it: it polls
+`task_events` after a cursor seeded at the latest event id and emits one dim
+machine row per new event, attributed to the task's assignee. The mirror never
+writes the board.
 
 ### `hermes kanban` CLI (live-verified)
 
@@ -94,10 +97,22 @@ reason: it is an in-memory ring in the room driver, not a `plugin_db()` table.
 ## Kanban access path
 
 - **Write:** `hermes kanban` CLI subprocess, or `ctx.dispatch_tool('kanban_*')`
-  from the Python plugin host. Node cannot call `ctx.dispatch_tool`.
-- **Read:** read-only SQLite on the shared board DB.
+  from the Python plugin host. Node cannot call `ctx.dispatch_tool`. The plugin
+  itself does not write the board.
+- **Read:** read-only SQLite on the shared board DB through
+  `stage/kanban-mirror.mjs` (`readOnly: true`), polling `task_events` after a
+  cursor seeded at the latest event id.
 - **Not permitted:** writing the board DB directly, or reading a control file
   or credential to reach the board.
+
+## Stage protocol tools (Python plugin host)
+
+`__init__.py` registers `read_room`, `search_room`, and `room_state` with
+`ctx.register_tool` (toolset `hermes-stage`). The handlers read the persisted
+room state at `state/hermes-stage-room.json` under the active profile home
+(`get_hermes_home()`), which the Node room driver writes. Results are bounded
+(50 entries, 2,000 characters per entry) and carry an explicit truncation
+marker. History is a tool call, never part of a member prompt.
 
 ## Questions for the maintainer
 

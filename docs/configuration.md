@@ -236,6 +236,20 @@ static header, with the explicit truncation marker.
 The flag is off by default. The default stays at the bounded peer delta until
 the Phase 3 summary head exists; Phase 3 flips the default.
 
+## Kanban mirror and room tools
+
+The room driver mirrors the shared Kanban board read-only: `stage/kanban-mirror.mjs`
+polls `task_events` on the default board DB (`<root>/kanban.db`, or
+`HERMES_KANBAN_DB` when pinned) and emits one dim machine row per new event,
+attributed to the task's assignee. The cursor seeds at the latest event id, so a
+restart does not replay board history. The plugin never writes the board; card
+creation and progress go through the `kanban_*` tools or the `hermes kanban` CLI.
+
+The Python plugin host registers `read_room`, `search_room`, and `room_state`
+(toolset `hermes-stage`). They read the persisted room state at
+`state/hermes-stage-room.json` under the active profile home. Results are bounded
+and carry an explicit truncation marker.
+
 The state file has these version 1 fields: `version`, `savedAt`, `bubbles`,
 `dialogue`, and `memberCursors`. The `dialogue` entries are bounded recap rows
 with `seq`, `kind`, `speaker`, `text`, `at`, and an optional `profile`;

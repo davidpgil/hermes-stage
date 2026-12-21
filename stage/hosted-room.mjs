@@ -12,6 +12,7 @@ import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PEND
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
+import { startKanbanMirror, kanbanDbPath } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
@@ -684,6 +685,23 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
     feedRef.current = feed;
     return () => { feed.stop(); feedRef.current = null; };
   }, [rosterKey, addFeedBubble, markFeedUnread, setNotice, markAwake, normCron, getActiveProfiles]);
+
+  // Read-only Kanban board mirror: new task_events land as dim machine rows,
+  // the same way cron reports are mirrored. The plugin never writes the board;
+  // card creation and progress go through the kanban_* tools or the CLI.
+  React.useEffect(() => {
+    if (!rosterKey) return;
+    const dbPath = kanbanDbPath(DEFAULT_HOME);
+    if (!dbPath) return;
+    const mirror = startKanbanMirror({
+      dbPath,
+      roster: rosterRef.current,
+      addBubble: addFeedBubble,
+      intervalMs: PROFILE_FEED_MS,
+      onError: (err) => setNotice(`kanban mirror: ${err.message}`),
+    });
+    return () => mirror.stop();
+  }, [rosterKey, addFeedBubble, setNotice]);
 
   // Due cron jobs wake their profile for the old hold window, then it sleeps again.
   React.useEffect(() => {
