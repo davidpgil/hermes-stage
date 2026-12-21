@@ -107,12 +107,14 @@ reason: it is an in-memory ring in the room driver, not a `plugin_db()` table.
 
 ## Stage protocol tools (Python plugin host)
 
-`__init__.py` registers `read_room`, `search_room`, and `room_state` with
-`ctx.register_tool` (toolset `hermes-stage`). The handlers read the persisted
-room state at `state/hermes-stage-room.json` under the active profile home
-(`get_hermes_home()`), which the Node room driver writes. Results are bounded
-(50 entries, 2,000 characters per entry) and carry an explicit truncation
-marker. History is a tool call, never part of a member prompt.
+`__init__.py` registers `read_room`, `search_room`, `room_state`, and
+`list_members` with `ctx.register_tool` (toolset `hermes-stage`). The room tools
+read the persisted room state at `state/hermes-stage-room.json` under the active
+profile home (`get_hermes_home()`), which the Node room driver writes;
+`list_members` lists the install roster on demand (paged by `query` and `limit`,
+tombstones excluded). Results are bounded (50 entries, 2,000 characters per
+entry) and carry an explicit truncation marker. History is a tool call, never
+part of a member prompt.
 
 It also registers the `stage-fold` command (`ctx.register_command`). The Node
 room driver triggers it through the existing `slash.exec` RPC at a round

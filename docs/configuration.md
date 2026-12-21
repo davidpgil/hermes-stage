@@ -199,6 +199,9 @@ and these environment variables:
   write the prompt-ledger JSONL log; unset keeps the panel hidden.
 - `HERMES_STAGE_ADDRESS_FILTER`: set `1` to deliver only the entries addressed
   to a member; unset keeps the bounded peer delta.
+- `HERMES_STAGE_MAX_MEMBERS`: room membership cap (default 8, clamped 2 to 8).
+  A single room never carries the whole install roster in its header; the rest
+  of the roster is available through the `list_members` tool.
 - `HERMES_STAGE_FORK`: Git fork used by the catalog release helper.
 
 ## Prompt-size ledger
@@ -265,6 +268,15 @@ The Python plugin host registers `read_room`, `search_room`, and `room_state`
 (toolset `hermes-stage`). They read the persisted room state at
 `state/hermes-stage-room.json` under the active profile home. Results are bounded
 and carry an explicit truncation marker.
+
+## Room membership and the roster tax
+
+A room seats at most `HERMES_STAGE_MAX_MEMBERS` members (default 8, clamped 2 to
+8): the default profile first, then the rest in rank or name order. The header
+lists only the room's members' handles, so the header token count stays constant
+as the install roster grows. The rest of the install roster is discovered on
+demand through the `list_members` tool (paged by `query` and `limit`), never in
+the prompt. Tombstones (`.deleted`, dot-prefixed parked dirs) never resolve.
 
 The state file has these version 1 fields: `version`, `savedAt`, `bubbles`,
 `dialogue`, and `memberCursors`. The `dialogue` entries are bounded recap rows

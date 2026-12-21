@@ -4,6 +4,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.0] - 2026-12-21
+
+### Added
+
+- A room membership cap (`HERMES_STAGE_MAX_MEMBERS`, default 8, clamped 2 to 8):
+  the default profile first, then the rest in rank or name order. The header
+  lists only the room's members' handles, so the header token count stays
+  constant as the install roster grows.
+- The `list_members` tool (toolset `hermes-stage`) lists the install roster on
+  demand, paged by `query` and `limit`, with tombstones excluded.
+
 ## [1.10.0] - 2026-12-21
 
 ### Added

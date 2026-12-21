@@ -46,7 +46,11 @@ export const ROOM_STATE_PATH = process.env.HERMES_STAGE_ROOM_STATE
 export const PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
   || (ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json` : '');
 export const PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
-export const STAGE_VERSION = '1.10.0';
+// Room membership cap: a single room never carries the whole install roster in
+// its header. The rest of the install is available on demand through the
+// list_members tool. Clamped to the coordinator/work-room range (2 to 8).
+export const MAX_ROOM_MEMBERS = Math.max(2, Math.min(8, Number(process.env.HERMES_STAGE_MAX_MEMBERS) || 8));
+export const STAGE_VERSION = '1.11.0';
 
 export const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 export const PROMPT_LEDGER_LOG_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-prompt-ledger.jsonl` : '';

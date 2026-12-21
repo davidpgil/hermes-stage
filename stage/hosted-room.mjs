@@ -20,7 +20,7 @@ import { connectRaw } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { loadRoomSnapshot, saveRoomState, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
-import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
+import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, MAX_ROOM_MEMBERS, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
 import { needsAnimationTick } from './status.mjs';
 
 // A cron report keeps its profile visible briefly after the report lands; the
@@ -1087,6 +1087,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null) {
           }
           return 0;
         });
+        // Room membership cap: a single room never carries the whole install
+        // roster in its header. The rest of the install is available on demand
+        // through the list_members tool.
+        if (selected.length > MAX_ROOM_MEMBERS) selected = selected.slice(0, MAX_ROOM_MEMBERS);
 
         // Presentation config is not on the critical path. Defaults (stamps on,
         // reasoning shown) are safe until the fan-out finishes; blocking boot

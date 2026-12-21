@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hermes_constants import get_hermes_home
+from hermes_constants import get_hermes_home, get_default_hermes_root
 
 PLUGIN_ROOT = Path(__file__).resolve().parent
 STAGE_ENTRY = PLUGIN_ROOT / "stage" / "entry.mjs"
@@ -279,6 +279,31 @@ def _handle_room_state(args: dict, **kwargs) -> str:
     }, ensure_ascii=False)
 
 
+def _handle_list_members(args: dict, **kwargs) -> str:
+    """List the install roster on demand (paged); tombstones never resolve."""
+    query = str(args.get("query") or "").strip().lower()
+    limit = max(1, min(int(args.get("limit") or 20), MAX_TOOL_ENTRIES))
+    root = Path(get_default_hermes_root())
+    names = []
+    if (root / "config.yaml").exists():
+        names.append("default")
+    profiles_dir = root / "profiles"
+    try:
+        for entry in sorted(profiles_dir.iterdir()):
+            if not entry.is_dir():
+                continue
+            name = entry.name
+            if name.startswith(".") or ".deleted" in name:
+                continue
+            names.append(name)
+    except Exception:
+        pass
+    if query:
+        names = [name for name in names if query in name.lower()]
+    truncated = len(names) > limit
+    return json.dumps({"members": names[:limit], "truncated": truncated}, ensure_ascii=False)
+
+
 _READ_ROOM_SCHEMA = {
     "name": "read_room",
     "description": (
@@ -322,6 +347,18 @@ _ROOM_STATE_SCHEMA = {
         "type": "object",
         "properties": {
             "room": {"type": "string", "description": "Room name (default: Hermes Stage Room)."},
+        },
+    },
+}
+
+_LIST_MEMBERS_SCHEMA = {
+    "name": "list_members",
+    "description": "List the install roster on demand (paged). The room header carries only the room's members; tombstones never resolve.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "Case-insensitive substring filter on the profile name."},
+            "limit": {"type": "integer", "description": "Maximum members to return (default 20, max 50)."},
         },
     },
 }
@@ -435,6 +472,14 @@ def register(ctx) -> None:
         handler=_handle_room_state,
         description=_ROOM_STATE_SCHEMA["description"],
         emoji="🗂",
+    )
+    ctx.register_tool(
+        name="list_members",
+        toolset="hermes-stage",
+        schema=_LIST_MEMBERS_SCHEMA,
+        handler=_handle_list_members,
+        description=_LIST_MEMBERS_SCHEMA["description"],
+        emoji="👥",
     )
     ctx.register_command(
         "stage-fold",

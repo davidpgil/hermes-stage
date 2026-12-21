@@ -1,7 +1,7 @@
 name: hermes-stage
 label: Hermes Stage
 kind: standalone
-version: "1.10.0"
+version: "1.11.0"
 description: >-
   Hermes Stage launches a plugin-owned multi-profile terminal room over Hermes' local
   gateway with profile lens tabs, one host-scoped ticket, bounded public room dialogue,
@@ -16,6 +16,6 @@ platforms:
 external_dependencies:
   - name: node
     check: "node -e \"const [a,b]=process.versions.node.split('.').map(Number); if (!(a > 22 || (a === 22 && b >= 5))) process.exit(1); const sqlite = require('node:sqlite'); const db = new sqlite.DatabaseSync(':memory:'); db.close();\""
-provides_tools: [read_room, search_room, room_state]
+provides_tools: [read_room, search_room, room_state, list_members]
 provides_hooks: []
 requires_env: []
