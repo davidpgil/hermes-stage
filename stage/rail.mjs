@@ -114,7 +114,7 @@ export function tabIndicator({ status = 'ready', count = 0, needsApproval = fals
   const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
   if (needsApproval) return { glyph: '!', color: '#2ecc71', dim: false };
   if (count > 0) return { glyph: '●', color: '#5aa9ff', dim: false };
-  if (work === 'swarm') return { glyph: '🐝', color: t.primary || '#FFD700', dim: false };
+  if (work === 'swarm') return { glyph: '🐝', color: t.primary || '#FFD700', dim: tick % 2 === 1 };
   if (work === 'delegate') return { glyph: '📋', color: t.accent || '#f22c3b', dim: false };
   if (status === 'not-ready') return { glyph: '○', color: 'gray', dim: false };
   if (status === 'error' || status === 'offline') {

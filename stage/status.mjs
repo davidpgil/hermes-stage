@@ -13,7 +13,7 @@
  * re-render once per second.
  */
 export function needsAnimationTick({
-  online = true, bubbles = [], statuses = {}, thinking = {},
+  online = true, bubbles = [], statuses = {}, thinking = {}, workerMarks = {},
 } = {}) {
   if (!online) return true;
   if (Array.isArray(bubbles) && bubbles.some((b) => b && b.done === false)) return true;
@@ -25,6 +25,7 @@ export function needsAnimationTick({
     // label draws a spinner.
     return true;
   }
+  if (Object.values(workerMarks || {}).some((kind) => kind === 'swarm' || kind === 'delegate')) return true;
   return Object.values(thinking || {}).some(Boolean);
 }
 

@@ -174,8 +174,13 @@ export function readWorkerMarks(dbPath) {
 /**
  * Threads that should receive this board event. The assignee's own thread
  * always gets the row. The active thread also gets it so a profile lens in
- * the current room can show that worker's feed. STAGE then hides heartbeats.
+ * the current room can show that worker's feed. Heartbeats never become
+ * transcript rows.
  */
+export function isKanbanTranscriptKind(kind) {
+  return String(kind || '') !== 'heartbeat';
+}
+
 export function kanbanRoute(event, { activeThread = '' } = {}) {
   const assignee = String(event && event.assignee || '').trim();
   const workerThread = assignee && assignee.toLowerCase() !== 'default'
@@ -229,6 +234,7 @@ export function kanbanHistoryFor(dbPath, assignee, roster = [], limit = 80) {
       FROM task_events AS e
       JOIN tasks AS t ON t.id = e.task_id
       WHERE lower(t.assignee) = lower(?)
+        AND e.kind != 'heartbeat'
       ORDER BY e.id DESC
       LIMIT ?
     `).all(who, Math.max(1, Number(limit) || 80));
@@ -259,6 +265,7 @@ export function startKanbanMirror({ dbPath, roster = [], addBubble, intervalMs =
       const events = kanbanEventsOn(db, cursor, room);
       for (const event of events) {
         cursor = Math.max(cursor, Number(event.id) || 0);
+        if (!isKanbanTranscriptKind(event.kind)) continue;
         if (typeof addBubble === 'function') addBubble(makeKanbanBubble(event, roster), event);
       }
     } catch (err) {
