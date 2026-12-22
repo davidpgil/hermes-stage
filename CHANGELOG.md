@@ -4,6 +4,13 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.6] - 2026-12-22
+
+### Changed
+
+- Unpinned stand-in selection is least-loaded: the named profile with the
+  fewest running+ready Kanban cards. `HERMES_STAGE_WORKER_STANDIN` still pins.
+
 ## [1.20.5] - 2026-12-22
 
 ### Changed

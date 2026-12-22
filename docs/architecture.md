@@ -172,8 +172,9 @@ member prompt header lists at most `MAX_ROOM_MEMBERS` handles, so an install
 roster of 256 does not tax the injected prefix; the rest of the install is
 `list_members` on demand. Dispatched Kanban workers must be named profiles,
 never `default` (the gateway owner refuses nested execution). A `pre_tool_call`
-hook rewrites `kanban_create` and matching CLI to `HERMES_STAGE_WORKER_STANDIN`
-(or the first named profile) when the assignee is `default`.
+hook rewrites `kanban_create` and matching CLI to a named stand-in when the
+assignee is `default`: `HERMES_STAGE_WORKER_STANDIN` if set, else the named
+profile with the fewest running+ready cards.
 The coordinator synthesizes in the Stage session; it is not dispatched as a worker. Idle
 sessions are evicted past `HERMES_STAGE_SESSION_IDLE_MS` and the least-recently
 used idle sessions are dropped over `HERMES_STAGE_SESSION_CAP`; a session with an

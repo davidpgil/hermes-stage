@@ -24,11 +24,7 @@ def _is_default_profile(value: Any) -> bool:
     return str(value or "").strip().lower() == "default"
 
 
-def resolve_standin_profile(home: str | None = None) -> str:
-    """Named profile that can take dispatched work when the assignee is default."""
-    pinned = (os.environ.get("HERMES_STAGE_WORKER_STANDIN") or "").strip()
-    if pinned and pinned.lower() != "default":
-        return pinned
+def _named_profiles(home: str | None = None) -> list[str]:
     root = Path(home or os.environ.get("HERMES_HOME") or (Path.home() / ".hermes"))
     profiles = root / "profiles"
     if not profiles.is_dir() and root.name != "profiles":
@@ -36,15 +32,68 @@ def resolve_standin_profile(home: str | None = None) -> str:
         if alt.is_dir():
             profiles = alt
     if not profiles.is_dir():
-        return ""
-    names = sorted(
+        return []
+    return sorted(
         p.name for p in profiles.iterdir()
         if p.is_dir()
         and not p.name.startswith(".")
         and ".deleted" not in p.name
         and p.name.lower() != "default"
     )
-    return names[0] if names else ""
+
+
+def _kanban_db_path(home: str | None = None) -> Path | None:
+    pinned = (os.environ.get("HERMES_KANBAN_DB") or "").strip()
+    if pinned:
+        path = Path(pinned)
+        return path if path.is_file() else None
+    root = Path(home or os.environ.get("HERMES_HOME") or (Path.home() / ".hermes"))
+    if root.name == "profiles" or (root.parent / "kanban.db").is_file():
+        candidate = root.parent / "kanban.db" if root.name != ".hermes" else root / "kanban.db"
+    else:
+        candidate = root / "kanban.db"
+    if not candidate.is_file() and (root.parent / "kanban.db").is_file():
+        candidate = root.parent / "kanban.db"
+    return candidate if candidate.is_file() else None
+
+
+def _load_counts(db_path: Path) -> dict[str, int]:
+    import sqlite3
+    counts: dict[str, int] = {}
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1)
+        try:
+            rows = conn.execute(
+                "SELECT assignee, COUNT(*) FROM tasks "
+                "WHERE status IN ('running', 'ready') AND assignee IS NOT NULL "
+                "AND assignee != '' GROUP BY assignee",
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return counts
+    for assignee, n in rows:
+        counts[str(assignee)] = int(n or 0)
+    return counts
+
+
+def resolve_standin_profile(home: str | None = None) -> str:
+    """Named profile that can take dispatched work when the assignee is default.
+
+    HERMES_STAGE_WORKER_STANDIN pins a profile. Otherwise pick the named
+    profile with the fewest running+ready cards; ties keep disk order.
+    """
+    pinned = (os.environ.get("HERMES_STAGE_WORKER_STANDIN") or "").strip()
+    if pinned and pinned.lower() not in {"default", "auto", "*"}:
+        return pinned
+    names = _named_profiles(home)
+    if not names:
+        return ""
+    db_path = _kanban_db_path(home)
+    if db_path is None:
+        return names[0]
+    load = _load_counts(db_path)
+    return min(names, key=lambda name: (load.get(name, 0), names.index(name)))
 
 
 def _rewrite_cli(cmd: str, standin: str) -> str:

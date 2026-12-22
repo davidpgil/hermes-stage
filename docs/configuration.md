@@ -87,10 +87,10 @@ FIFO and the Kanban board bounds work processes.
   (default 4). A clean settle adds one slot up to `HERMES_STAGE_SPEAK_CAP_MAX`
   (default 4); a failed turn halves the cap, down to 1. Extra responders wait
   for the next batch instead of all firing at once.
-- `HERMES_STAGE_WORKER_STANDIN`: named profile that takes dispatched Kanban
-  work when a tool would assign `default` (the gateway owner). Unset uses the
-  first named profile under `profiles/`. The coordinator still synthesizes in
-  Stage; this stand-in is only for spawned worker cards.
+- `HERMES_STAGE_WORKER_STANDIN`: pin a named stand-in. Unset (or `auto`) picks
+  the named profile with the fewest `running`+`ready` Kanban cards. The
+  coordinator still synthesizes in Stage; this stand-in is only for spawned
+  worker cards.
 - `HERMES_STAGE_ACTIVITY`: set `1` to show the all-profile activity panel;
   `hermes-stage --activity` sets it.
 
