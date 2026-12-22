@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.4] - 2026-12-22
+
+### Added
+
+- `pre_tool_call` hook refuses `kanban_create` (and CLI `hermes kanban`
+  `--assignee`/`--verifier`/`--synthesizer`/`--worker`) when the assignee is
+  `default`, so a dispatched owner worker cannot be created from a Stage-loaded
+  session.
+
 ## [1.20.3] - 2026-12-22
 
 ### Changed

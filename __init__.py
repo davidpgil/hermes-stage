@@ -14,11 +14,20 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+import importlib.util
 
 from hermes_constants import get_hermes_home, get_default_hermes_root
 
 PLUGIN_ROOT = Path(__file__).resolve().parent
 STAGE_ENTRY = PLUGIN_ROOT / "stage" / "entry.mjs"
+
+_refuse_spec = importlib.util.spec_from_file_location(
+    "refuse_default_worker", PLUGIN_ROOT / "refuse_default_worker.py",
+)
+_refuse_mod = importlib.util.module_from_spec(_refuse_spec)
+assert _refuse_spec.loader is not None
+_refuse_spec.loader.exec_module(_refuse_mod)
+block_dispatched_default = _refuse_mod.block_dispatched_default
 
 # Stage needs paths and process basics, not the launch profile's credentials.
 STAGE_ENV_KEEP = {
@@ -737,3 +746,4 @@ def register(ctx) -> None:
         description="Fold a Hermes Stage room summary request through ctx.llm.complete_structured.",
         args_hint="<request-path>",
     )
+    ctx.register_hook("pre_tool_call", block_dispatched_default)
