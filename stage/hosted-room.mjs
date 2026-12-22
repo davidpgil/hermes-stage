@@ -24,6 +24,7 @@ import { DEFAULT_HOME, MAX_STATE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDG
 import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, threadsModel } from './room-registry.mjs';
 import { resolveMentions } from './room-protocol.mjs';
 import { writeGroup } from './group-write.mjs';
+import { orderThreadsByRecency } from './rail.mjs';
 import { needsAnimationTick } from './status.mjs';
 
 // A cron report keeps its profile visible briefly after the report lands; the
@@ -165,6 +166,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const threadIdRef = React.useRef('');
   const lastActivityRef = React.useRef(Date.now());
   const extendThreadRef = React.useRef(null);
+  const connRef = React.useRef(null);
+  const builtThreadRef = React.useRef('');
+  const [connEpoch, setConnEpoch] = React.useState(0);
   const [launchThreadId, setLaunchThreadId] = React.useState('');
 
   const normCron = React.useCallback((text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 400), []);
@@ -1099,14 +1103,137 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     return rosterRef.current.find((r) => r.name === next) || null;
   }, []);
 
+  // One host-scoped gateway connection serves every thread. A thread switch
+  // reuses the open socket and only rebuilds the room driver, so switching
+  // threads never mints a new ticket or waits on the gateway ticket broker.
   React.useEffect(() => {
     let cancelled = false;
-    let unsubscribe = null;
     let reconnectTimer = null;
     let reconnectAttempt = 0;
+    const onEvent = (params) => {
+      if (params && params.type === 'skin.changed' && params.payload && params.payload.profile) {
+        profileSkinsRef.current.set(params.payload.profile, params.payload);
+        recolorProfiles();
+        return;
+      }
+      try { clientRef.current?.handleEvent(params); } catch { /* a frame must not break the room */ }
+    };
+    const handleClose = (err) => {
+      if (cancelled) return;
+      setOnline(false);
+      if (connRef.current) connRef.current.online = false;
+      if (!connRef.current) {
+        setNotice(`gateway closed: ${err.message}`);
+        return;
+      }
+      setNotice(`gateway closed: ${err.message}; reconnecting…`);
+      scheduleReconnect();
+    };
+    const connect = async () => {
+      const raw = await connectRaw(DEFAULT_HOME, onEvent, undefined, handleClose, (phase) => {
+        if (!cancelled) setBootPhase(phase);
+      });
+      if (cancelled) { try { raw.ws.close(); } catch {} return; }
+      setBootPhase('roster');
+      wsRef.current = raw.ws;
+      skinRef.current = raw.skin || {};
+      profileSkinsRef.current = skinMapFromReady(raw);
+      const palette = buildTheme(skinRef.current);
+      themeRef.current = palette;
+      setTheme(palette);
+      defaultAgentRef.current = skinAgentName(skinRef.current);
+      const profs = await raw.rpc('profiles.list', { include_sessions: false });
+      const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
+      profilesRef.current = rows;
+      connRef.current = { rpc: raw.rpc, online: true };
+      reconnectAttempt = 0;
+      setOnline(true);
+      setConnEpoch((n) => n + 1);
+    };
+    const scheduleReconnect = () => {
+      if (cancelled || reconnectTimer) return;
+      if (!attemptAllowed(reconnectAttempt, RECONNECT_MAX)) {
+        setNotice('gateway offline; restart Stage after the gateway is back');
+        return;
+      }
+      const delay = backoffDelay(reconnectAttempt);
+      reconnectAttempt += 1;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connect().catch((err) => {
+          if (cancelled) return;
+          if (isTerminalError(err)) {
+            setNotice(`gateway bootstrap failed: ${err.message}`);
+            return;
+          }
+          setNotice(`reconnect: ${err.message}`);
+          scheduleReconnect();
+        });
+      }, delay);
+    };
+    connect().catch((err) => {
+      if (cancelled) return;
+      setOnline(false);
+      setNotice(isTerminalError(err)
+        ? `gateway bootstrap failed: ${err.message}`
+        : `hosted room: ${err.message}`);
+    });
+    return () => {
+      cancelled = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      try { wsRef.current?.close(); } catch {}
+    };
+  }, [recolorProfiles]);
+
+  // Room driver for the active thread. It reuses the open connection: a thread
+  // switch resets the room state and builds a new PluginRoom; a reconnect on
+  // the same thread rebinds the RPC and restarts the poll.
+  React.useEffect(() => {
+    if (!online || !connRef.current) return undefined;
+    let cancelled = false;
+    let unsubscribe = null;
+    let pollTimer = null;
+    const startPolling = (client) => {
+      const poll = async () => {
+        if (cancelled || deadRef.current) return;
+        try {
+          const { events, state } = await client.poll();
+          if (cancelled) return;
+          applyState(state);
+          applyEvents(events);
+        } catch (e) {
+          if (!cancelled) setNotice(`room: ${e.message}`);
+        }
+      };
+      void poll();
+      // Event-driven: batch bursts of gateway frames into one poll per frame.
+      // The slow poll is only a backstop.
+      unsubscribe = client.subscribe(() => {
+        if (pollTimer) return;
+        pollTimer = setTimeout(() => {
+          pollTimer = null;
+          void poll();
+        }, 16);
+      });
+      timerRef.current = setInterval(poll, 15000);
+    };
+    const stopPolling = () => {
+      cancelled = true;
+      deadRef.current = true;
+      if (pollTimer) clearTimeout(pollTimer);
+      if (timerRef.current) clearInterval(timerRef.current);
+      try { unsubscribe?.(); } catch {}
+    };
+    if (builtThreadRef.current === roomId && clientRef.current) {
+      deadRef.current = false;
+      clientRef.current.resetForReconnect(connRef.current.rpc);
+      startPolling(clientRef.current);
+      return stopPolling;
+    }
+    builtThreadRef.current = roomId;
     deadRef.current = false;
-    // Room switch: load this room's snapshot and drop the previous room's
-    // transcript, cursors, presence, and status before the new room boots.
+    // Thread switch: load this thread's snapshot and drop the previous
+    // thread's transcript, cursors, presence, and status before it boots.
     const snapshot = loadRoomSnapshot(statePath);
     initialSnapshotRef.current = snapshot;
     seenRef.current = new Set();
@@ -1130,133 +1257,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     setApprovals([]);
     approvalsRef.current = [];
     setFocusName('');
-    setOnline(false);
-    const onEvent = (params) => {
-      if (params && params.type === 'skin.changed' && params.payload && params.payload.profile) {
-        profileSkinsRef.current.set(params.payload.profile, params.payload);
-        recolorProfiles();
-        return;
-      }
-      try { clientRef.current?.handleEvent(params); } catch { /* a frame must not break the room */ }
-    };
-    const reconnect = async () => {
-      if (cancelled) return;
-      const raw = await connectRaw(DEFAULT_HOME, onEvent, undefined, handleClose, (phase) => {
-        if (!cancelled) setBootPhase(phase);
-      });
-      if (cancelled) { try { raw.ws.close(); } catch {} return; }
-      wsRef.current = raw.ws;
-      skinRef.current = raw.skin || skinRef.current || {};
-      profileSkinsRef.current = skinMapFromReady(raw);
-      recolorProfiles();
-      const palette = buildTheme(skinRef.current);
-      themeRef.current = palette;
-      setTheme(palette);
-      if (clientRef.current) clientRef.current.resetForReconnect(raw.rpc);
-      let reconnectNotice = 'gateway reconnected';
-      try {
-        const profs = await raw.rpc('profiles.list', { include_sessions: false });
-        const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
-        if (rows.length) {
-          const currentNames = new Set(rosterRef.current.map((r) => r.profile));
-          const gatewayNames = new Set(rows.map((p) => p.name));
-          if ([...gatewayNames].some((name) => !currentNames.has(name))
-              || [...currentNames].some((name) => !gatewayNames.has(name))) {
-            reconnectNotice = 'profiles changed; restart Stage to apply the new roster';
-          }
-          profilesRef.current = rows;
-          const settings = await fetchProfileSettings(raw.rpc, rows);
-          profileSettingsRef.current = settings;
-          clientRef.current?.setProfileSettings(settings);
-          const byProfile = new Map(rows.map((p) => [p.name, p]));
-          const nextRoster = rosterRef.current.map((row) => {
-            const profile = byProfile.get(row.profile);
-            if (!profile) return row;
-            const skin = skinForProfile(profileSkinsRef.current, profile.name, skinRef.current);
-            return {
-              ...row,
-              name: displayName(profile, skin, defaultAgentRef.current),
-              model: profile.model || row.model,
-              home: profile.path || row.home,
-              icon: profile.is_default ? profileIcon(profile, skin) : row.icon,
-              isDefault: !!profile.is_default,
-              timestamps: profileTimestamps(settings.get(profile.name)),
-            };
-          });
-          rosterRef.current = nextRoster;
-          setRoster(nextRoster);
-          const byRoster = new Map(nextRoster.map((row) => [row.profile, row]));
-          botsRef.current = botsRef.current.map((bot) => {
-            const row = byRoster.get(bot.profile);
-            if (!row) return bot;
-            return {
-              ...bot,
-              name: row.name,
-              icon: row.icon,
-              modelHint: row.model,
-              home: row.home,
-              primary: row.isDefault,
-              timestamps: row.timestamps,
-            };
-          });
-        }
-      } catch (err) {
-        reconnectNotice = `profiles: ${err.message}`;
-      }
-      reconnectAttempt = 0;
-      setOnline(true);
-      setNotice(reconnectNotice);
-    };
-    const scheduleReconnect = () => {
-      if (cancelled || reconnectTimer) return;
-      if (!attemptAllowed(reconnectAttempt, RECONNECT_MAX)) {
-        setNotice('gateway offline; restart Stage after the gateway is back');
-        return;
-      }
-      const delay = backoffDelay(reconnectAttempt);
-      reconnectAttempt += 1;
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        reconnect().catch((err) => {
-          if (cancelled) return;
-          if (isTerminalError(err)) {
-            setNotice(`gateway bootstrap failed: ${err.message}`);
-            return;
-          }
-          setNotice(`reconnect: ${err.message}`);
-          scheduleReconnect();
-        });
-      }, delay);
-    };
-    const handleClose = (err) => {
-      if (cancelled) return;
-      setOnline(false);
-      if (!clientRef.current) {
-        setNotice(`gateway closed: ${err.message}`);
-        return;
-      }
-      setNotice(`gateway closed: ${err.message}; reconnecting…`);
-      scheduleReconnect();
-    };
+    const rpc = connRef.current.rpc;
     (async () => {
       try {
-        const raw = await connectRaw(DEFAULT_HOME, onEvent, undefined, handleClose, (phase) => {
-          if (!cancelled) setBootPhase(phase);
-        });
-        if (cancelled) { try { raw.ws.close(); } catch {} return; }
-        setBootPhase('roster');
-        wsRef.current = raw.ws;
-        skinRef.current = raw.skin || {};
-        profileSkinsRef.current = skinMapFromReady(raw);
-        const palette = buildTheme(skinRef.current);
-        themeRef.current = palette;
-        setTheme(palette);
-        defaultAgentRef.current = skinAgentName(skinRef.current);
-
-        const profs = await raw.rpc('profiles.list', { include_sessions: false });
-        const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
-        profilesRef.current = rows;
-
+        const rows = profilesRef.current;
         const defaultRow = rows.find((p) => p.is_default);
         const nameFor = (p) => displayName(p, skinForProfile(profileSkinsRef.current, p.name, skinRef.current), defaultAgentRef.current);
         const launchThread = threadIdFor(defaultRow ? defaultRow.name : (rows[0] ? rows[0].name : 'default'));
@@ -1343,7 +1347,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         const history = Array.isArray(initial.dialogue) && initial.dialogue.length
           ? initial.dialogue
           : dialogueFromBubbles(bubblesRef.current, members);
-        const client = new PluginRoom(raw.rpc, members, {
+        const client = new PluginRoom(rpc, members, {
           roomId: threadId,
           name: roomName,
           coordinator: threadCoordinator,
@@ -1420,12 +1424,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         setRuntimes(runtimeNext);
         const primaryProfile = roomBots.find((b) => b.primary)?.profile || roomBots[0]?.profile || '';
         setFocusName(roomBots.find((b) => b.primary)?.name || roomBots[0]?.name || '');
-        setOnline(true);
         setNotice((n) => (String(n).startsWith('hosted room:') ? '' : n));
         const primaryMember = roomMembers.find((m) => m.profile === primaryProfile) || roomMembers[0];
         void client.prewarmSessions(primaryMember ? [primaryMember] : [], { priority: [primaryProfile] });
         preloadCatalog(primaryProfile, 0);
-        void fetchProfileSettings(raw.rpc, selected).then((next) => {
+        void fetchProfileSettings(rpc, selected).then((next) => {
           if (cancelled) return;
           profileSettingsRef.current = next;
           client.setProfileSettings(next);
@@ -1510,47 +1513,19 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           }
         })();
 
-        const poll = async () => {
-          if (cancelled || deadRef.current) return;
-          try {
-            const { events, state } = await client.poll();
-            if (cancelled) return;
-            applyState(state);
-            applyEvents(events);
-          } catch (e) {
-            if (!cancelled) setNotice(`room: ${e.message}`);
-          }
-        };
-        await poll();
-        // Event-driven: batch bursts of gateway frames into one poll per frame.
-        // The slow poll is only a backstop.
-        let pollTimer = null;
-        unsubscribe = client.subscribe(() => {
-          if (pollTimer) return;
-          pollTimer = setTimeout(() => {
-            pollTimer = null;
-            void poll();
-          }, 16);
-        });
-        timerRef.current = setInterval(poll, 15000);
+        startPolling(client);
+
       } catch (e) {
         if (!cancelled) {
-          setOnline(false);
           setNotice(isTerminalError(e)
             ? `gateway bootstrap failed: ${e.message}`
             : `hosted room: ${e.message}`);
         }
       }
     })();
-    return () => {
-      cancelled = true;
-      deadRef.current = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (timerRef.current) clearInterval(timerRef.current);
-      try { unsubscribe?.(); } catch {}
-      try { wsRef.current?.close(); } catch {}
-    };
-  }, [applyEvents, applyState, recolorProfiles, preloadCatalog, roomId, statePath]);
+    return stopPolling;
+  }, [online, roomId, statePath, connEpoch, applyEvents, applyState, preloadCatalog]);
+
 
   // Keep the focused profile's data row live. The gateway also streams
   // session.info / session.usage frames, which update the same map.
@@ -1574,10 +1549,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   // thread into a group thread (2 to GROUP_CAP members) that shares one
   // transcript. The active thread's members come from the live roster so status
   // and unread apply; an inactive thread's members come from the registry.
-  const threadList = React.useMemo(() => threadsModel({
+  const threadList = React.useMemo(() => orderThreadsByRecency(threadsModel({
     registry: registryRooms,
     profiles: profilesRef.current,
-    activeThreadId: roomId,
+    activeThreadId: threadIdRef.current || roomId,
     activeMembers: roster.map((r) => ({
       profile: r.profile, name: r.name, icon: r.icon || '', connected: !!r.connected,
     })),
@@ -1592,7 +1567,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         connected: false,
       };
     },
-  }), [registryRooms, roomId, roster, skinRevision]);
+  }), bubbles, unread), [registryRooms, roomId, roster, skinRevision, bubbles, unread]);
 
   // Activity model for the all-profile panel: one row per install profile with
   // its status, current tool, and group thread (empty when solo).

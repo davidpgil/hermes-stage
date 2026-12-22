@@ -8,12 +8,16 @@ Every profile is its own thread. A mention edge (a message naming a profile
 outside the thread, or a member reply citing a peer) pulls profiles into the
 owner's thread as a group of up to 8 that shares one transcript; a quiet group
 archives and its members return to their own threads. The rail lists the
-threads; a group thread renders a `group · N` header followed by its member
-buttons. A profile lens shows the user messages addressed to that profile and
-that profile's own replies, not another profile's exchange. Mention one or more
-profiles with `@name` anywhere in the message; every resolved mention receives
-it, and the last speaker is not added. A user bubble appears in each lens it
-addresses and in the thread view, never in unrelated lenses.
+threads by recency: the thread with the most recent ping or notification sorts
+to the top, and inside a group the newest member sorts to the top of the group.
+A group renders a one-row `group · N` header with its member buttons joined in
+one box; solo profile buttons touch vertically. A profile lens shows the user
+messages addressed to that profile and that profile's own replies, not another
+profile's exchange. Mention one or more profiles with `@name` anywhere in the
+message; every resolved mention receives it, and the last speaker is not added.
+A user bubble appears in each lens it addresses and in the thread view, never in
+unrelated lenses. Switching threads reuses the open gateway connection, so a
+switch does not mint a new ticket.
 
 Published screenshots pixelate private room content and profile labels. The
 Stage chrome, STAGE button, and date rail remain visible.
@@ -346,7 +350,7 @@ registry rooms and `/stage compact` folds the room state head now.
 
 ## Version
 
-Current release: **1.18.1**
+Current release: **1.19.0**
 
 ## License
 

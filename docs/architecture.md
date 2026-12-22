@@ -220,10 +220,14 @@ helper pattern). `PluginRoom.addMember` / `removeMember` change the running
 thread's membership; a joining member starts at the current sequence, so the
 summary head carries the folded state. A group quiet for
 `HERMES_STAGE_GROUP_QUIET_MS` (default 10 min) is archived and its joined
-members return to their own threads. `ThreadSidebar` renders the rail: solo
-profile buttons, and for a group thread a `group · N` header followed by its
-member buttons. The `--activity` panel lists every install profile with its
-status, current tool, and group.
+members return to their own threads. `ThreadSidebar` renders the rail: solo profile buttons touching vertically, and
+for a group thread a one-row `group · N` header followed by its member buttons
+joined in one box. `orderThreadsByRecency` sorts the rail by the most recent
+ping or notification (unread first, then last speech) and sorts a group's
+members the same way. The hook keeps one gateway connection across thread
+switches: a switch rebuilds only the room driver, so it never mints a new
+ticket. The `--activity` panel lists every install profile with its status,
+current tool, and group.
 
 ## Room awareness
 

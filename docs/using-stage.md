@@ -46,17 +46,20 @@ Clicking a rail button activates that profile. The rail scrolls in whole buttons
 with `▲` and `▼` markers when the roster is taller than the frame. `STAGE` stays
 fixed at the top.
 
-Every profile is its own thread. The rail lists the threads top to bottom and
-scrolls in whole buttons. A mention edge (a message naming a profile outside the
-thread, or a member reply citing a peer) pulls profiles into the owner's thread
-as a group of up to 8 that shares one transcript; the rail renders a group
-thread as a `group · N` header followed by its member buttons. Clicking a solo
-profile or a group header opens that thread's transcript; clicking a member
-button opens that member's lens within the thread. A group quiet for
-`HERMES_STAGE_GROUP_QUIET_MS` archives and its members return to their own
-threads. Each thread keeps its own transcript, cursors, and summary head in its
-own state file (`hermes-stage-room-<thread id>.json`). `hermes-stage --activity`
-shows the all-profile activity panel.
+Every profile is its own thread. The rail lists the threads top to bottom by
+recency: the thread with the most recent ping or notification sorts to the top,
+and inside a group the newest member sorts to the top of the group. A mention
+edge (a message naming a profile outside the thread, or a member reply citing a
+peer) pulls profiles into the owner's thread as a group of up to 8 that shares
+one transcript; the rail renders a group thread as a one-row `group · N` header
+followed by its member buttons joined in one box. Solo profile buttons touch
+vertically. Clicking a solo profile or a group header opens that thread's
+transcript; clicking a member button opens that member's lens within the thread.
+A group quiet for `HERMES_STAGE_GROUP_QUIET_MS` archives and its members return
+to their own threads. Each thread keeps its own transcript, cursors, and summary
+head in its own state file (`hermes-stage-room-<thread id>.json`). Switching
+threads reuses the open gateway connection. `hermes-stage --activity` shows the
+all-profile activity panel.
 
 A mention and a due cron job both wake a sleeping profile. Cron wake scans every roster profile and wakes a profile two minutes before that profile's job is due. While a job
 is inside the lead window or still outstanding, a 10-second pending sweep extends

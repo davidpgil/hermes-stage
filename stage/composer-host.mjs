@@ -444,6 +444,10 @@ export function ComposerHost({
   const onSlashRowsRef = React.useRef(onSlashRows);
   onVisibleLinesRef.current = onVisibleLines;
   onSlashRowsRef.current = onSlashRows;
+  // Measure on every render: a wrap changes the composer's height and the
+  // parent re-renders with a smaller transcript viewport, which moves the
+  // composer's top row. The direct paint path must use the new y, or the next
+  // keystroke paints the wrapped rows one row too low and the line duplicates.
   React.useLayoutEffect(() => {
     onVisibleLinesRef.current?.(visibleLines);
     onSlashRowsRef.current?.(menuRows);
@@ -457,7 +461,7 @@ export function ComposerHost({
         contentRows: Math.max(1, Math.round(measured.height) - 2),
       }
       : null;
-  }, [visibleLines, menuRows, text, cursor, bodyWidth]);
+  });
 
   const slashNameWidth = Math.max(8, ...slashWindow.map((item) => item.display.length)) + 2;
   const slashMetaMax = Math.max(8, ...slashWindow.map((item) => item.meta.length));

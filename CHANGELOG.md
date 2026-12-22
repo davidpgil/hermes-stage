@@ -4,6 +4,26 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.0] - 2026-12-21
+
+### Added
+
+- Rail ordering by recency: the thread with the most recent ping or
+  notification (unread first, then last speech) sorts to the top, and inside a
+  group thread the member with the most recent ping sorts to the top of the
+  group.
+- Grouped member buttons render joined in one box under a one-row `group · N`
+  header; solo profile buttons stay vertically adjacent.
+
+### Fixed
+
+- A thread switch reuses the open gateway connection and only rebuilds the room
+  driver, so switching profiles no longer mints a new ticket or waits on the
+  gateway ticket broker.
+- The composer re-measures its box on every render, so a wrapped draft paints
+  at the composer's new top row instead of one row too low (the duplicated
+  line).
+
 ## [1.18.1] - 2026-12-21
 
 ### Changed

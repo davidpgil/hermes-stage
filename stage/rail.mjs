@@ -609,6 +609,51 @@ export function nextThreadCursor(keys, current, dir) {
  * live roster (status and unread apply); an inactive thread's members render
  * asleep. The whole list scrolls in whole buttons.
  */
+/**
+ * Order the thread rail by the most recent ping or notification: a thread with
+ * unread members or recent speech sorts to the top, and inside a group thread
+ * the member with the most recent ping sorts to the top of the group.
+ */
+export function orderThreadsByRecency(threads, bubbles = [], unread = {}) {
+  const last = new Map();
+  for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
+    if (!bubble || !bubble.speaker || bubble.speaker === 'You') continue;
+    const raw = bubble.at;
+    let at = null;
+    if (typeof raw === 'number') at = raw;
+    else if (typeof raw === 'string' && raw) {
+      const numeric = Number(raw);
+      at = Number.isFinite(numeric) ? numeric : Date.parse(raw);
+    }
+    if (!Number.isFinite(at)) continue;
+    if (!last.has(bubble.speaker) || at > last.get(bubble.speaker)) last.set(bubble.speaker, at);
+  }
+  const unreadCount = (name) => (unread && typeof unread === 'object' ? Number(unread[name] || 0) || 0 : 0);
+  const ordered = (Array.isArray(threads) ? threads : []).map((thread, index) => {
+    const members = thread.group ? orderTabsByLastSpeech(thread.members, bubbles, unread) : thread.members;
+    let best = -1;
+    let unreadHit = 0;
+    for (const member of members || []) {
+      const at = last.get(member.name);
+      if (at != null && at > best) best = at;
+      if (unreadCount(member.name) > 0) unreadHit = 1;
+    }
+    return { thread: { ...thread, members }, index, unreadHit, at: best };
+  });
+  ordered.sort((a, b) => (b.unreadHit - a.unreadHit) || (b.at - a.at) || (a.index - b.index));
+  return ordered.map((entry) => entry.thread);
+}
+
+const THREAD_BUTTON_ROWS = 3;
+const GROUP_HEADER_ROWS = 1;
+
+/**
+ * Thread rail: every profile is a thread; a group thread renders a one-row
+ * group header followed by its member buttons joined into one box. Solo
+ * profile buttons touch vertically. The active thread's members come from the
+ * live roster (status and unread apply); an inactive thread's members render
+ * asleep. The list scrolls in whole blocks.
+ */
 export function ThreadSidebar({
   threads, activeThreadId, view, cursor, unread, statuses, t, columns, tick,
   registerClickArea, approvalNames = new Set(), height = 20, onVisibleProfiles = null,
@@ -617,25 +662,16 @@ export function ThreadSidebar({
   const metrics = railMetrics(columns);
   const width = metrics.width;
   const [scroll, setScroll] = React.useState(0);
-  const items = [];
+  const blocks = [];
   for (const thread of threads) {
     const isActive = thread.active;
     const threadKey = `thread:${thread.id}`;
     if (thread.group) {
-      items.push({
-        key: threadKey,
-        kind: 'group',
-        threadId: thread.id,
-        label: `group · ${thread.members.length}`,
-        active: isActive && view === 'stage',
-        pending: cursor === threadKey,
-        indicator: { glyph: isActive && view === 'stage' ? '▣' : '', color: t.muted, dim: true },
-      });
-      for (const member of thread.members) {
+      const members = thread.members.map((member) => {
         const key = `member:${thread.id}:${member.name}`;
         const st = isActive ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
         const count = isActive ? (unread[member.name] || 0) : 0;
-        items.push({
+        return {
           key,
           kind: 'profile',
           threadId: thread.id,
@@ -648,16 +684,26 @@ export function ThreadSidebar({
           indicator: tabIndicator({
             status: st, count, needsApproval: isActive && approvalNames.has(member.name), tick, t,
           }),
-        });
-      }
+        };
+      });
+      blocks.push({
+        kind: 'group',
+        key: threadKey,
+        threadId: thread.id,
+        label: `group · ${members.length}`,
+        active: isActive && view === 'stage',
+        pending: cursor === threadKey,
+        members,
+        rows: GROUP_HEADER_ROWS + members.length + 2,
+      });
     } else {
       const member = thread.members[0];
       if (!member) continue;
       const st = isActive ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
       const count = isActive ? (unread[member.name] || 0) : 0;
-      items.push({
+      blocks.push({
+        kind: 'solo',
         key: threadKey,
-        kind: 'profile',
         threadId: thread.id,
         name: member.name,
         label: member.name.split(' · ')[0],
@@ -668,23 +714,30 @@ export function ThreadSidebar({
         indicator: tabIndicator({
           status: st, count, needsApproval: isActive && approvalNames.has(member.name), tick, t,
         }),
+        rows: THREAD_BUTTON_ROWS,
       });
     }
   }
-  const available = Math.max(SIDEBAR_ROW_STRIDE, height - 2);
-  const windowHeight = Math.max(1, Math.floor(available / SIDEBAR_ROW_STRIDE));
-  const scrollMode = items.length > windowHeight;
-  const actualWindow = scrollMode ? windowHeight : items.length;
-  const maxScroll = Math.max(0, items.length - actualWindow);
-  const selectedIndex = items.findIndex((item) => item.key === cursor);
+  const available = Math.max(THREAD_BUTTON_ROWS, height - 2);
+  const windowBlocks = (start) => {
+    const out = [];
+    let used = 0;
+    for (let i = start; i < blocks.length; i += 1) {
+      const block = blocks[i];
+      if (out.length && used + block.rows > available) break;
+      out.push(block);
+      used += block.rows;
+    }
+    return out;
+  };
+  const maxScroll = Math.max(0, blocks.length - 1);
+  const selectedBlock = blocks.findIndex((block) => (
+    block.key === cursor || (block.members || []).some((m) => m.key === cursor)
+  ));
   const manualScrollRef = React.useRef(false);
-
+  React.useEffect(() => { manualScrollRef.current = false; }, [cursor, view, activeThreadId]);
   React.useEffect(() => {
-    manualScrollRef.current = false;
-  }, [cursor, view, activeThreadId]);
-
-  React.useEffect(() => {
-    if (!scrollMode) {
+    if (blocks.length <= 1) {
       manualScrollRef.current = false;
       if (scroll !== 0) setScroll(0);
       return;
@@ -693,32 +746,59 @@ export function ThreadSidebar({
       if (scroll > maxScroll) setScroll(maxScroll);
       return;
     }
-    const idx = selectedIndex < 0 ? 0 : selectedIndex;
-    if (idx < scroll) setScroll(idx);
-    else if (idx >= scroll + actualWindow) setScroll(Math.min(maxScroll, idx - actualWindow + 1));
-  }, [scrollMode, actualWindow, selectedIndex, scroll, maxScroll]);
-
-  const windowItems = items.slice(scroll, scroll + actualWindow);
-  const windowKeyList = windowItems.map((item) => item.key);
-  const windowKeySignature = windowKeyList.join('\u001f');
-  const hasAbove = scrollMode && scroll > 0;
-  const hasBelow = scrollMode && scroll + actualWindow < items.length;
+    const idx = selectedBlock < 0 ? 0 : selectedBlock;
+    const visibleNow = windowBlocks(scroll);
+    const firstIdx = visibleNow.length ? blocks.indexOf(visibleNow[0]) : 0;
+    const lastIdx = visibleNow.length ? blocks.indexOf(visibleNow[visibleNow.length - 1]) : 0;
+    if (idx < firstIdx) {
+      setScroll(idx);
+    } else if (idx > lastIdx) {
+      let start = idx;
+      let used = blocks[idx].rows;
+      while (start > 0 && used + blocks[start - 1].rows <= available) {
+        start -= 1;
+        used += blocks[start].rows;
+      }
+      setScroll(start);
+    }
+  }, [selectedBlock, scroll, blocks.length, available]);
+  const visible = windowBlocks(scroll);
+  const visibleSignature = visible.map((block) => block.key).join('\u001f');
+  const hasAbove = scroll > 0;
+  const lastVisibleIdx = visible.length ? blocks.indexOf(visible[visible.length - 1]) : 0;
+  const hasBelow = visible.length > 0 && lastVisibleIdx < blocks.length - 1;
   const rowRef = React.useRef(null);
   const clickRows = [];
   let clickY = hasAbove ? 1 : 0;
-  for (const item of windowItems) {
-    clickRows.push({ key: item.key, start: clickY, rows: RAIL_BUTTON_ROWS });
-    clickY += RAIL_BUTTON_ROWS;
+  for (const block of visible) {
+    if (block.kind === 'solo') {
+      clickRows.push({ key: block.key, start: clickY, rows: THREAD_BUTTON_ROWS });
+      clickY += THREAD_BUTTON_ROWS;
+    } else {
+      clickRows.push({ key: block.key, start: clickY, rows: GROUP_HEADER_ROWS });
+      clickY += GROUP_HEADER_ROWS;
+      const members = block.members;
+      clickRows.push({ key: members[0].key, start: clickY, rows: 1 });
+      clickY += 1;
+      for (const member of members) {
+        clickRows.push({ key: member.key, start: clickY, rows: 1 });
+        clickY += 1;
+      }
+      clickRows.push({ key: members[members.length - 1].key, start: clickY, rows: 1 });
+      clickY += 1;
+    }
   }
-
   React.useEffect(() => {
     if (!onVisibleProfiles) return;
-    const names = windowItems
-      .filter((item) => item.kind === 'profile' && item.threadId === activeThreadId)
-      .map((item) => item.name);
+    const names = [];
+    for (const block of visible) {
+      if (block.kind === 'solo' && block.threadId === activeThreadId) names.push(block.name);
+      if (block.kind === 'group' && block.threadId === activeThreadId) {
+        for (const member of block.members) names.push(member.name);
+      }
+    }
     onVisibleProfiles(names);
-  }, [onVisibleProfiles, windowKeySignature, activeThreadId]);
-
+  }, [onVisibleProfiles, visibleSignature, activeThreadId]);
   useClickArea(rowRef, {
     key: 'sidebar',
     kind: 'sidebar',
@@ -727,49 +807,46 @@ export function ThreadSidebar({
       rows: clickRows,
       onScroll: (delta) => {
         manualScrollRef.current = true;
-        setScroll((current) => nextTabScroll(current, delta, maxScroll + 1));
+        setScroll((current) => Math.max(0, Math.min(maxScroll, current + delta)));
       },
     }),
-    deps: [scroll, actualWindow, items.length, windowKeySignature, activeThreadId],
+    deps: [scroll, visibleSignature, activeThreadId],
   });
-
   const markerRow = (glyph, count, key) => React.createElement(Text, {
     key, width: metrics.roomWidth, color: t.muted, dimColor: true, wrap: 'truncate-end',
   }, `${glyph} ${count} more`);
-
-  const renderGroupHeader = (item) => {
+  const renderGroupHeader = (block) => {
     const labelWidth = Math.max(3, metrics.roomWidth - 2);
-    const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
-    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
-    const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
+    const label = fitText(block.label, labelWidth).padEnd(labelWidth, ' ');
+    const glyph = fitText(block.active ? '▾' : '▸', 3).padEnd(3, ' ');
+    const color = block.active ? (t.primary || '#FFD700') : t.muted;
     return React.createElement(Box, {
-      key: `sidebar-${item.key}`,
+      key: `sidebar-${block.key}`,
       width: metrics.roomWidth,
       flexShrink: 0,
-      height: RAIL_BUTTON_ROWS,
+      height: GROUP_HEADER_ROWS,
       flexDirection: 'row',
     },
-      React.createElement(Text, { color: item.active ? (t.primary || '#FFD700') : t.muted, bold: item.active || item.pending }, glyph),
-      React.createElement(Text, { color: item.active ? (t.primary || '#FFD700') : t.muted, bold: item.active || item.pending, underline: item.pending, wrap: 'truncate-end' }, ` ${label}`));
+      React.createElement(Text, { color, bold: block.active || block.pending }, glyph),
+      React.createElement(Text, { color, bold: block.active || block.pending, underline: block.pending, wrap: 'truncate-end' }, ` ${label}`));
   };
-
-  const renderButton = (item) => {
+  const renderSolo = (block) => {
     const buttonWidth = metrics.memberWidth;
     const labelWidth = Math.max(3, buttonWidth - 8);
-    const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
-    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
+    const label = fitText(block.label, labelWidth).padEnd(labelWidth, ' ');
+    const indicator = block.indicator || { glyph: '', color: t.muted, dim: false };
     const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
-    const activeBg = item.active ? '#262626' : undefined;
-    const borderColor = item.active
+    const activeBg = block.active ? '#262626' : undefined;
+    const borderColor = block.active
       ? (t.primary || '#FFD700')
-      : item.pending ? (t.accent || '#f22c3b') : item.asleep ? '#2f2f2f' : '#3f3f3f';
-    const fg = item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text;
+      : block.pending ? (t.accent || '#f22c3b') : block.asleep ? '#2f2f2f' : '#3f3f3f';
+    const fg = block.active ? t.text : block.pending ? (t.primary || '#FFD700') : block.asleep ? 'gray' : t.text;
     return React.createElement(Box, {
-      key: `sidebar-${item.key}`,
+      key: `sidebar-${block.key}`,
       width: buttonWidth,
       marginLeft: metrics.inset,
       flexShrink: 0,
-      height: RAIL_BUTTON_ROWS,
+      height: THREAD_BUTTON_ROWS,
       flexDirection: 'row',
       borderStyle: 'round',
       borderColor,
@@ -777,10 +854,40 @@ export function ThreadSidebar({
       borderBackgroundColor: activeBg,
     },
       React.createElement(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
-      React.createElement(Text, { color: item.color }, '██'),
-      React.createElement(Text, { color: fg, bold: item.active || item.pending, underline: item.pending, dimColor: item.asleep }, ` ${label}`));
+      React.createElement(Text, { color: block.color }, '██'),
+      React.createElement(Text, { color: fg, bold: block.active || block.pending, underline: block.pending, dimColor: block.asleep }, ` ${label}`));
   };
-
+  const renderGroupBox = (block) => {
+    const buttonWidth = metrics.memberWidth;
+    const labelWidth = Math.max(3, buttonWidth - 8);
+    const borderColor = block.active ? (t.primary || '#FFD700') : '#3f3f3f';
+    const rows = block.members.map((member) => {
+      const label = fitText(member.label, labelWidth).padEnd(labelWidth, ' ');
+      const indicator = member.indicator || { glyph: '', color: t.muted, dim: false };
+      const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
+      const fg = member.active ? t.text : member.pending ? (t.primary || '#FFD700') : member.asleep ? 'gray' : t.text;
+      return React.createElement(Box, {
+        key: `sidebar-${member.key}`,
+        width: buttonWidth - 2,
+        flexShrink: 0,
+        height: 1,
+        flexDirection: 'row',
+        backgroundColor: member.active ? '#262626' : undefined,
+      },
+        React.createElement(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
+        React.createElement(Text, { color: member.color }, '██'),
+        React.createElement(Text, { color: fg, bold: member.active || member.pending, underline: member.pending, dimColor: member.asleep }, ` ${label}`));
+    });
+    return React.createElement(Box, {
+      key: `sidebar-box-${block.key}`,
+      width: buttonWidth,
+      marginLeft: metrics.inset,
+      flexShrink: 0,
+      flexDirection: 'column',
+      borderStyle: 'round',
+      borderColor,
+    }, ...rows);
+  };
   return React.createElement(Box, {
     ref: rowRef,
     flexDirection: 'column',
@@ -790,6 +897,6 @@ export function ThreadSidebar({
     paddingRight: metrics.gap,
   },
     hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
-    ...windowItems.map((item) => (item.kind === 'group' ? renderGroupHeader(item) : renderButton(item))),
-    hasBelow ? markerRow('▼', items.length - scroll - actualWindow, 'sidebar-below') : null);
+    ...visible.flatMap((block) => (block.kind === 'group' ? [renderGroupHeader(block), renderGroupBox(block)] : [renderSolo(block)])),
+    hasBelow ? markerRow('▼', blocks.length - 1 - lastVisibleIdx, 'sidebar-below') : null);
 }
