@@ -5,7 +5,7 @@
 import React from 'react';
 import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize, useStdin } from 'ink';
 import { resolveStatusSource } from './status.mjs';
-import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand, looksLikeSwarmOffer } from './commands.mjs';
+import { slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand, looksLikeSwarmOffer, composerToken, isAtWord, isPathWord, mergeAtItems, replaceComposerToken } from './commands.mjs';
 import { parseStockComposerCommand } from './stock-commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
@@ -250,6 +250,8 @@ function Stage({ redraw } = {}) {
   const [skillCatalog, setSkillCatalog] = React.useState([]);
   const [skillCatalogState, setSkillCatalogState] = React.useState('idle');
   const [skillCatalogError, setSkillCatalogError] = React.useState('');
+  const [atItems, setAtItems] = React.useState([]);
+  const [composerRev, setComposerRev] = React.useState(0);
   const [scrollUp, setScrollUp] = React.useState(0);
   const slashIndexRef = React.useRef(0);
   slashIndexRef.current = slashIndex;
@@ -414,8 +416,10 @@ function Stage({ redraw } = {}) {
   ));
   const pickerItems = pickerRows.slice(pickerOffset, pickerOffset + pickerVisible);
 
+  const token = composerToken(draft.text, draft.cursor);
+  const leadingSlash = token.startsWith('/') && String(draft.text || '').trimStart().startsWith('/');
   const menuKind = slashOpen
-    ? (draft.text.startsWith('@') ? 'at' : draft.text.startsWith('/') ? 'slash' : '')
+    ? (isAtWord(token) ? 'at' : leadingSlash ? 'slash' : (isPathWord(token) ? 'path' : ''))
     : '';
   const slashChoices = () => slashModel(draft.text, {
     slashOpen: true,
@@ -423,7 +427,40 @@ function Stage({ redraw } = {}) {
     skillCatalog,
     skillCatalogState,
     skillCatalogError,
+    atItems,
   }).items;
+
+  React.useEffect(() => {
+    if (!slashOpen) return undefined;
+    return draft.subscribe(() => setComposerRev((n) => n + 1));
+  }, [slashOpen, draft]);
+
+  React.useEffect(() => {
+    if (!slashOpen) return undefined;
+    const token = composerToken(draft.text, draft.cursor);
+    if (!isAtWord(token) && !isPathWord(token)) {
+      setAtItems([]);
+      return undefined;
+    }
+    if (isAtWord(token)) setAtItems(mergeAtItems(token, []));
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const complete = typeof room.completePath === 'function' ? room.completePath : null;
+      if (!complete) return;
+      complete(skillsProfile, token).then((items) => {
+        if (cancelled) return;
+        setAtItems(isAtWord(token) ? mergeAtItems(token, items) : (items || []).map((item) => ({
+          display: String(item.display || item.text || ''),
+          text: String(item.text || item.display || ''),
+          meta: String(item.meta || ''),
+          kind: 'at',
+        })));
+      }).catch(() => {
+        if (!cancelled && isAtWord(token)) setAtItems(mergeAtItems(token, []));
+      });
+    }, 50);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [slashOpen, composerRev, skillsProfile, room.completePath]);
 
   React.useEffect(() => {
     if (menuKind !== 'slash') return;
@@ -928,16 +965,16 @@ function Stage({ redraw } = {}) {
       setSlashIndex(0);
       return true;
     }
-    if (menuKind === 'at') {
+    if (menuKind === 'at' || menuKind === 'path') {
       if (item.text === '@mention') { openPicker('mention'); return true; }
       if (item.text === '@focus') { openPicker('focus'); return true; }
-      if (item.text.startsWith('@')) {
-        draft.setText(item.text, item.text.length);
-        setSlashOpen(false);
-        setSlashIndex(0);
-        return true;
-      }
-      return false;
+      if (!item.text) return false;
+      const next = replaceComposerToken(draft.text, draft.cursor, item.text);
+      draft.setText(next.text, next.cursor);
+      const keep = item.text.endsWith(':') || item.text.endsWith('/');
+      setSlashOpen(keep);
+      setSlashIndex(0);
+      return true;
     }
     if (menuKind === 'slash') {
       const next = `${item.text} `;
@@ -1108,8 +1145,9 @@ function Stage({ redraw } = {}) {
         else draft.deleteForward();
         const next = draft.text;
         if (slashIndexRef.current !== 0) setSlashIndex(0);
-        const kind = next.startsWith('@') ? 'at' : next.startsWith('/') ? 'slash' : '';
-        if (kind !== 'at' && kind !== 'slash') setSlashOpen(false);
+        const nextToken = composerToken(next, draft.cursor);
+        const kind = isAtWord(nextToken) ? 'at' : nextToken.startsWith('/') ? 'slash' : (isPathWord(nextToken) ? 'path' : '');
+        if (kind !== 'at' && kind !== 'slash' && kind !== 'path') setSlashOpen(false);
         return;
       }
       if (input === ' ') {
@@ -1125,10 +1163,10 @@ function Stage({ redraw } = {}) {
       const nextText = base.slice(0, cursor) + inserted + base.slice(cursor);
       draft.insertText(inserted);
       if (slashIndexRef.current !== 0) setSlashIndex(0);
-      if (menuKind === 'at') {
-        const nextQuery = nextText.split(/\s+/)[0] || '@';
-        if (!AT_COMMANDS.some((item) => item.display.startsWith(nextQuery))) setSlashOpen(false);
-      } else if (!nextText.startsWith('/')) {
+      if (menuKind === 'at' || menuKind === 'path') {
+        const nextQuery = composerToken(nextText, cursor + inserted.length);
+        if (!isAtWord(nextQuery) && !isPathWord(nextQuery)) setSlashOpen(false);
+      } else if (!composerToken(nextText, cursor + inserted.length).startsWith('/')) {
         setSlashOpen(false);
       }
       return;
@@ -1208,7 +1246,15 @@ function Stage({ redraw } = {}) {
 
     if (value.startsWith('@') && tokenStart) {
       draft.setText(base.slice(0, cursor) + value + base.slice(cursor), cursor + value.length, true);
-      setSlashOpen(!hasSpace && AT_COMMANDS.some((item) => item.display.startsWith(q)));
+      setSlashOpen(!hasSpace);
+      setSlashIndex(0);
+      return;
+    }
+
+    const nextToken = composerToken(base.slice(0, cursor) + value, cursor + value.length);
+    if (isPathWord(nextToken) && tokenStart) {
+      draft.setText(base.slice(0, cursor) + value + base.slice(cursor), cursor + value.length, true);
+      setSlashOpen(!hasSpace);
       setSlashIndex(0);
       return;
     }
@@ -1642,6 +1688,7 @@ function Stage({ redraw } = {}) {
       skillCatalog,
       skillCatalogState,
       skillCatalogError,
+      atItems,
       onVisibleLines: onComposerLines,
       onSlashRows,
     }),

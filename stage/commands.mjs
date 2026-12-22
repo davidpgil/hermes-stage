@@ -14,6 +14,70 @@ export const AT_COMMANDS = [
 
 export const AT_BACK = { display: '‹ Back', text: 'back', meta: 'Close menu', isBack: true };
 
+/** Current whitespace-delimited token ending at the cursor. */
+export function composerToken(text, cursor) {
+  const raw = String(text || '');
+  const cut = cursor == null ? raw.length : Math.max(0, Math.min(raw.length, Number(cursor) || 0));
+  const head = raw.slice(0, cut);
+  const match = head.match(/(\S+)$/);
+  return match ? match[1] : '';
+}
+
+export function isAtWord(word) {
+  return String(word || '').startsWith('@');
+}
+
+/** Path-like tokens the stock composer completes (not a leading `/` slash command). */
+export function isPathWord(word) {
+  const value = String(word || '');
+  if (!value || value.startsWith('@')) return false;
+  if (value === '/') return false;
+  return /^(?:\.\.?\/|~\/|\/|[A-Za-z]:[\\/]|[^"'`\s]+\/)/.test(value);
+}
+
+export function staticAtItems(query) {
+  const q = String(query || '@');
+  return AT_COMMANDS.filter((item) => item.display.startsWith(q));
+}
+
+export function mergeAtItems(query, gatewayItems) {
+  const local = staticAtItems(query).map((item) => ({
+    display: item.display,
+    text: item.text,
+    meta: item.meta,
+    kind: 'at',
+    isBack: false,
+  }));
+  const seen = new Set(local.map((item) => item.text));
+  const extra = [];
+  for (const item of Array.isArray(gatewayItems) ? gatewayItems : []) {
+    const text = String(item && (item.text || item.display) || '');
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    extra.push({
+      display: String(item.display || text),
+      text,
+      meta: String(item.meta || ''),
+      kind: 'at',
+      isBack: false,
+    });
+  }
+  return [...local, ...extra, AT_BACK];
+}
+
+export function replaceComposerToken(text, cursor, replacement) {
+  const raw = String(text || '');
+  const cut = cursor == null ? raw.length : Math.max(0, Math.min(raw.length, Number(cursor) || 0));
+  const head = raw.slice(0, cut);
+  const tail = raw.slice(cut);
+  const match = head.match(/^(.*?)(\S+)$/s);
+  if (!match) {
+    return { text: `${replacement}${tail}`, cursor: String(replacement).length };
+  }
+  const next = `${match[1]}${replacement}${tail}`;
+  return { text: next, cursor: match[1].length + String(replacement).length };
+}
+
 /** Stage-only slash commands the gateway registry does not own. */
 export const STAGE_SLASH_COMMANDS = [
   { text: '/queue', meta: 'Queue a prompt for the next turn', kind: 'local' },

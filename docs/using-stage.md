@@ -197,7 +197,12 @@ reply or round budget.
 - **`/stop`** asks the gateway to stop the room's live work. In a profile lens it
   interrupts only that profile. **`/continue`** grants one more budget after a
   bounded discussion.
-- **`@diff`, `@staged`, `@file:`, `@folder:`, `@git:`, `@url:`, and `@session:`**
+- **`@`** opens context completions for the current token, including in the
+  middle of a line. Stage-only `@mention` and `@focus` stay at the top. Stock
+  refs (`@diff`, `@staged`, `@file:`, `@folder:`, `@git:`, `@url:`, `@session:`)
+  complete through the gateway; `@file:` and `@folder:` list paths, and
+  `@session:` also lists stored sessions. Path-like words (`./`, `~/`) complete
+  the same way. Accepting a directory keeps the menu open. The refs themselves
   are passed to the profile turn unchanged.
 
 ## Copy, timeline, and scrollbar

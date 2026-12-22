@@ -1044,6 +1044,12 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     }
   }, [applyEvents]);
 
+  const completePath = React.useCallback(async (profile, word) => {
+    const client = clientRef.current;
+    if (!client || typeof client.completePath !== 'function') return [];
+    return client.completePath(profile, word);
+  }, []);
+
   const attachClipboardImage = React.useCallback(async (profile) => {
     const client = clientRef.current;
     if (!client) throw new Error('hosted room: not connected');
@@ -1629,7 +1635,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
 
   return {
     bubbles: bubblesRef.current, statuses, notice, setNotice, tick, online, submit, approvals, respond,
-    loadSkillCatalog, peekSkillCatalog, submitSkill, runStockCommand, attachClipboardImage, attachImage,
+    loadSkillCatalog, peekSkillCatalog, submitSkill, runStockCommand, completePath, attachClipboardImage, attachImage,
     redirectProfile, interruptProfile, skillsRevision,
     bootPhase, bootAt: bootAtRef.current,
     bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),

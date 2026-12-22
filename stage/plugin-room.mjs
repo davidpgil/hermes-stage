@@ -1102,6 +1102,44 @@ export class PluginRoom {
     return pending;
   }
 
+  async completePath(profile, word) {
+    const token = String(word || '');
+    if (!token) return [];
+    const params = { word: token };
+    if (profile) params.profile = profile;
+    const sessionId = profile ? this.sessions.get(profile) : null;
+    if (sessionId) params.session_id = sessionId;
+    let items = [];
+    try {
+      const result = await this.rpc('complete.path', params);
+      items = Array.isArray(result && result.items) ? result.items.slice() : [];
+    } catch {
+      items = [];
+    }
+    if (token.toLowerCase().startsWith('@session:')) {
+      const query = token.slice('@session:'.length).toLowerCase();
+      try {
+        const listed = await this.rpc('session.list', {
+          ...(profile ? { profile } : {}),
+          limit: 30,
+        });
+        const sessions = Array.isArray(listed && listed.sessions) ? listed.sessions : [];
+        const seen = new Set(items.map((item) => String(item.text || '')));
+        for (const row of sessions) {
+          const id = String(row.id || row.session_id || '');
+          const title = String(row.title || id);
+          if (!id) continue;
+          if (query && !id.toLowerCase().includes(query) && !title.toLowerCase().includes(query)) continue;
+          const text = `@session:${id}`;
+          if (seen.has(text)) continue;
+          seen.add(text);
+          items.push({ text, display: text, meta: title });
+        }
+      } catch { /* session listing is optional */ }
+    }
+    return items;
+  }
+
   async sessionIdForProfile(profile) {
     const member = this.members.find((m) => m.profile === profile);
     if (!member) throw new Error(`unknown profile: ${profile}`);

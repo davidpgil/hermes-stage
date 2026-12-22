@@ -8,7 +8,7 @@
 import React from 'react';
 import { Box, Text, useStdout } from 'ink';
 import stringWidth from 'string-width';
-import { AT_COMMANDS, AT_BACK, slashCatalogItems } from './commands.mjs';
+import { slashCatalogItems, composerToken, isAtWord, isPathWord, mergeAtItems } from './commands.mjs';
 import { ComposerView, layoutComposer, sanitizeComposerInput, wordLeft, wordRight } from './composer.mjs';
 import { scrollbarLines } from './transcript-model.mjs';
 import { measureBox } from './box-metrics.mjs';
@@ -357,13 +357,15 @@ export function createComposerStore(depsRef) {
 }
 
 export function slashModel(text, {
-  slashOpen, skillsProfile, skillCatalog, skillCatalogState, skillCatalogError,
+  slashOpen, skillsProfile, skillCatalog, skillCatalogState, skillCatalogError, atItems,
 }) {
+  const token = composerToken(text);
+  const leadingSlash = token.startsWith('/') && String(text || '').trimStart().startsWith('/');
   const menuKind = slashOpen
-    ? (text.startsWith('@') ? 'at' : text.startsWith('/') ? 'slash' : '')
+    ? (isAtWord(token) ? 'at' : leadingSlash ? 'slash' : (isPathWord(token) ? 'path' : ''))
     : '';
-  const slashQuery = text.startsWith('@') ? (text.split(/\s+/)[0] || '@') : '';
-  const commandQuery = (text.split(/\s+/)[0] || '/').toLowerCase();
+  const slashQuery = isAtWord(token) ? token : '';
+  const commandQuery = (token.split(/\s+/)[0] || '/').toLowerCase();
   const localCatalog = slashCatalogItems(null);
   const loadedCatalog = Array.isArray(skillCatalog) && skillCatalog.length ? skillCatalog : localCatalog;
   const matchedSlash = menuKind === 'slash'
@@ -381,10 +383,15 @@ export function slashModel(text, {
         }))
         : [{ display: '› no matching commands', text: '', meta: 'Esc closes', busy: true }])
     : [];
-  const items = menuKind === 'at'
-    ? [...AT_COMMANDS.filter((item) => item.display.startsWith(slashQuery)), AT_BACK]
+  const atMenuItems = (menuKind === 'at' || menuKind === 'path')
+    ? (Array.isArray(atItems) && atItems.length
+      ? atItems
+      : (menuKind === 'at' ? mergeAtItems(slashQuery, []) : [{ display: '› no matching paths', text: '', meta: 'Esc closes', busy: true }]))
+    : [];
+  const items = (menuKind === 'at' || menuKind === 'path')
+    ? atMenuItems
     : menuKind === 'slash' ? slashMenuItems : [];
-  return { menuKind, items };
+  return { menuKind, items, token };
 }
 
 export function ComposerHost({
@@ -403,6 +410,7 @@ export function ComposerHost({
   skillCatalog,
   skillCatalogState,
   skillCatalogError,
+  atItems,
   slashItemsRef,
   onVisibleLines,
   onSlashRows,
@@ -426,7 +434,7 @@ export function ComposerHost({
     ? layoutComposer(text, cursor, bodyWidth, promptSymbol, maxLines)
     : null;
   const { items } = slashModel(text, {
-    slashOpen, skillsProfile, skillCatalog, skillCatalogState, skillCatalogError,
+    slashOpen, skillsProfile, skillCatalog, skillCatalogState, skillCatalogError, atItems,
   });
   if (slashItemsRef) slashItemsRef.current = items;
 
