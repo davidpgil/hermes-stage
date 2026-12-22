@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.5] - 2026-12-22
+
+### Changed
+
+- When a tool would assign dispatched Kanban work to `default`, the
+  `pre_tool_call` hook rewrites the assignee to `HERMES_STAGE_WORKER_STANDIN`
+  (or the first named profile on disk) instead of blocking.
+
 ## [1.20.4] - 2026-12-22
 
 ### Added
