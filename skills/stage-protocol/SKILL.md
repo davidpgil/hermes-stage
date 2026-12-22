@@ -47,9 +47,15 @@ A coordinator reads the state head in its prompt and the board with
   every worker card as its parent.
 - Card creation is an explicit coordinator act. A bare `@mention` never spawns
   work; a mention that outgrows a message may propose a card, not create one.
-- Assign dispatched workers (and verifier/synthesizer cards) to named profiles
-  only, never `default`. The gateway that owns Kanban is the default profile and
-  refuses nested execution (`Kanban execution unknown; retained by owner`).
+- Assign dispatched workers to named profiles only, never `default`. The
+  gateway that owns Kanban is the default profile and refuses nested execution
+  (`Kanban execution unknown; retained by owner`).
+- The synthesizer is `default` (the coordinator). It synthesizes in this Stage
+  session from `board_state` and worker summaries. Do not dispatch a synthesizer
+  or verifier worker as `default`, and do not use `hermes kanban swarm
+  --verifier` / `requesting-code-review` on this install (that lane dies even on
+  named profiles; upstream #157877 / #151001).
+- Swarm shape: named workers, then the coordinator synthesizes.
 - Use `delegate_task` only for short reasoning you need before you can decide.
 
 ## Workers

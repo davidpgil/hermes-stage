@@ -4,6 +4,13 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.3] - 2026-12-22
+
+### Changed
+
+- Coordinator is the synthesizer in the Stage session. Dispatched workers stay
+  named profiles. Do not spawn `default` as a Kanban worker.
+
 ## [1.20.2] - 2026-12-22
 
 ### Changed

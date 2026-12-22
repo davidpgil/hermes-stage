@@ -248,7 +248,7 @@ function memberPromptBody({
   const handles = seated.map((m) => `@${m.handle || m.profile}`).join(', ');
   const room = roomId || 'stage';
   const roleHint = coordinator && member.profile === coordinator
-    ? ` You coordinate room ${room}: read the board with board_state, then create and link cards with the kanban tools; tag each card tenant=${room}. Assign dispatched workers to named profiles only, never default: the gateway owner refuses nested execution.`
+    ? ` You coordinate room ${room}: read the board with board_state, then create and link cards with the kanban tools; tag each card tenant=${room}. Assign dispatched workers to named profiles only, never default. You are the synthesizer: do that work in this session, do not dispatch yourself. Do not create a review-lane verifier card.`
     : '';
   const roleLine = `[Discussion: "${roomName}"] You are @${member.handle || member.profile}, one participant with ${handles} and the user.${roleHint}`;
   const roundLine = addressedOnly
