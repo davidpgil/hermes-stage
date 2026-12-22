@@ -65,6 +65,24 @@ command and reply body.
   `/continue`.
 - Keyboard and mouse control in the same terminal frame.
 
+## Budgets and where work lives
+
+A member turn injects a static header (room handles, capped at eight), a folded
+state head, and the addressed delta since that member's cursor. Older history is
+a tool call (`read_room`, `search_room`, `room_state`). The board is Kanban
+(`tenant = thread id`); the room transcript is conversation, not task state.
+
+| Need | Where it lives |
+| --- | --- |
+| Durable work, leases, workers | Hermes Kanban |
+| Short in-turn reasoning | `delegate_task` |
+| Standing identity | Hermes profile |
+| Human-facing talk | Stage room |
+
+Two failure modes to watch: a member that never calls `read_room` will only see
+its addressed delta, and a room that never folds will grow the state head until
+the cap trims it.
+
 ## Requirements
 
 - Hermes Agent **v1.0.4 or later** with a gateway that serves the roster profiles.
