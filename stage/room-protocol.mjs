@@ -4,6 +4,7 @@
  * at v0.94.0.
  */
 import { graphemes } from './text-utils.mjs';
+import { MAX_ROOM_MEMBERS } from './stage-config.mjs';
 
 export const ROOM_NAME = 'Hermes Stage Room';
 export const MAX_ROUNDS = 3;
@@ -243,7 +244,8 @@ function memberPromptBody({
   roomName, member, members, recent, roundIndex, omitted = false,
   addressedOnly = false, excludedRounds = [], summaryHead = '', coordinator = '', roomId = '',
 }) {
-  const handles = members.map((m) => `@${m.handle || m.profile}`).join(', ');
+  const seated = (Array.isArray(members) ? members : []).slice(0, MAX_ROOM_MEMBERS);
+  const handles = seated.map((m) => `@${m.handle || m.profile}`).join(', ');
   const room = roomId || 'stage';
   const roleHint = coordinator && member.profile === coordinator
     ? ` You coordinate room ${room}: read the board with board_state, then create and link cards with the kanban tools; tag each card tenant=${room}.`

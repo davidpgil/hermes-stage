@@ -4,6 +4,21 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.1] - 2026-12-22
+
+### Fixed
+
+- Member prompt headers list at most `MAX_ROOM_MEMBERS` handles, even if the
+  caller passed the full install roster. Synthetic 8 / 32 / 256 install sizes
+  share one header size (82 tokens in the prompt-size bench).
+
+### Notes
+
+- Runtime-scaling bench (fake gateway): 256-member burst, 256 addressed, boot
+  spawns 1, peak concurrent turns 4, 256 submits, 0 deferred, 348 ms. Idle
+  eviction of 64 sessions recreates 1 session on the next turn and keeps the
+  cursor.
+
 ## [1.20.0] - 2026-12-22
 
 ### Changed
