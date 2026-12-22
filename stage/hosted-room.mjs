@@ -12,13 +12,13 @@ import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PEND
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
-import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, kanbanRoute } from './kanban-mirror.mjs';
+import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, kanbanRoute, kanbanHistoryFor } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
 import { connectRaw, abortSocket } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
-import { loadRoomSnapshot, saveRoomState, appendRoomBubble, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
+import { loadRoomSnapshot, saveRoomState, persistRoomState, appendRoomBubble, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, MAX_STATE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
 import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, threadsModel } from './room-registry.mjs';
@@ -254,7 +254,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       const client = clientRef.current;
       if (!client || typeof client.exportDialogueState !== 'function') return;
       if (client.roomId !== roomId) return;
-      saveRoomState(bubblesRef.current, { ...client.exportDialogueState(), unread: unreadRef.current }, statePath);
+      persistRoomState(bubblesRef.current, { ...client.exportDialogueState(), unread: unreadRef.current }, statePath);
     }, 1000);
     return () => clearTimeout(t);
   }, [bubbles, unread, roomId, statePath]);
@@ -269,7 +269,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       const dialogue = client && typeof client.exportDialogueState === 'function'
         ? client.exportDialogueState()
         : {};
-      saveRoomState(list, { ...dialogue, unread: unreadRef.current }, statePath);
+      persistRoomState(list, { ...dialogue, unread: unreadRef.current }, statePath);
     };
   }, [roomId, statePath]);
 
@@ -1349,7 +1349,27 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     botsRef.current = [];
     presenceRef.current = { awake: {}, holdUntil: {} };
     bootAtRef.current = Date.now();
-    setLog(snapshot.bubbles);
+    const owner = threadOwner(String(roomId || ''));
+    let loaded = snapshot.bubbles || [];
+    if (owner && owner !== 'default') {
+      const history = kanbanHistoryFor(
+        kanbanDbPath(DEFAULT_HOME),
+        owner,
+        (profilesRef.current || []).map((p) => ({
+          profile: p.name,
+          name: displayName(p, skinForProfile(profileSkinsRef.current, p.name, skinRef.current), defaultAgentRef.current),
+        })),
+      );
+      const have = new Set(loaded.map((b) => b && b.id));
+      for (const row of history) {
+        if (row && row.id && !have.has(row.id)) {
+          loaded.push(row);
+          have.add(row.id);
+        }
+      }
+      loaded.sort((a, b) => (Number(a && a.at) || 0) - (Number(b && b.at) || 0));
+    }
+    setLog(loaded);
     setUnread(snapshot.unread || {});
     unreadRef.current = snapshot.unread || {};
     setRoster([]);

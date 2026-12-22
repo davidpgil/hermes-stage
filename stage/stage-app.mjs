@@ -1312,7 +1312,7 @@ function Stage({ redraw } = {}) {
   }, [redraw, stdin]);
 
   const all = room.bubbles;
-  const lens = memoFrom(lensRef, [all, view], () => lensBubbles(all, view));
+  const lens = memoFrom(lensRef, [all, view, activeThread], () => lensBubbles(all, view, { threadId: activeThread }));
   const lastResponse = memoFrom(lastResponseRef, [lens, view], () => (view === 'stage'
     ? null
     : lens.filter((b) => b.speaker === view && b.text && b.text.trim()).slice(-1)[0]));

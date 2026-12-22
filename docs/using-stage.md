@@ -276,8 +276,9 @@ The data row and active rail button use a solid yellow orb while a member is
 busy. A dispatched Kanban worker uses a bee on its rail button and stays awake
 while the card is running, ready, or queued. That worker's board events land in
 its own thread as dim `⚙ kanban` rows. The same rows appear in that profile's
-lens in the current room. STAGE hides heartbeat rows so the coordinator
-transcript is not a pulse log. A queued profile uses a green spinner; a connecting profile uses a blinking
+lens in the current room. STAGE on the coordinator thread hides heartbeat rows
+so that transcript is not a pulse log. STAGE on a worker's own thread keeps
+that worker's heartbeats. A queued profile uses a green spinner; a connecting profile uses a blinking
 yellow orb. Awake profiles use a grey filled orb, and sleeping profiles use an
 empty `○`. Streaming bubbles keep their animated dots.
 

@@ -217,6 +217,29 @@ export function makeKanbanBubble(event, roster = []) {
   };
 }
 
+/** Recent board events for one assignee, oldest first. Used to hydrate a worker thread. */
+export function kanbanHistoryFor(dbPath, assignee, roster = [], limit = 80) {
+  const who = String(assignee || '').trim();
+  if (!dbPath || !who || !existsSync(dbPath)) return [];
+  let db;
+  try {
+    db = openKanbanDb(dbPath);
+    const rows = db.prepare(`
+      SELECT e.id, e.task_id, e.kind, e.payload, e.created_at, t.title, t.assignee
+      FROM task_events AS e
+      JOIN tasks AS t ON t.id = e.task_id
+      WHERE lower(t.assignee) = lower(?)
+      ORDER BY e.id DESC
+      LIMIT ?
+    `).all(who, Math.max(1, Number(limit) || 80));
+    return rows.reverse().map((event) => makeKanbanBubble(event, roster));
+  } catch {
+    return [];
+  } finally {
+    try { db?.close(); } catch { /* next poll retries */ }
+  }
+}
+
 /**
  * Poll the board DB and emit one bubble per new task_events row. The cursor
  * seeds at the latest event id on the first poll, so a restart does not replay

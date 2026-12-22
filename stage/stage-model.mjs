@@ -13,6 +13,7 @@ import { cleanInlineDiff } from './text-utils.mjs';
 import { normalizeDialogueEntries, normalizeMemberCursors } from './room-dialogue.mjs';
 import { MAX_STATE_MESSAGES, ROOM_STATE_PATH, showReasoning } from './stage-config.mjs';
 import { isPass, passFlavor } from './room-protocol.mjs';
+import { threadOwner } from './room-registry.mjs';
 
 
 export const newId = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -50,6 +51,16 @@ export function loadRoomSnapshot(path = ROOM_STATE_PATH) {
 
 export function loadRoomState() {
   return loadRoomSnapshot().bubbles;
+}
+
+export function persistRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PATH) {
+  const list = Array.isArray(bubbles) ? bubbles : [];
+  if (!list.length) {
+    const snap = loadRoomSnapshot(path);
+    if (snap.bubbles.length) return false;
+  }
+  saveRoomState(list, dialogueState, path);
+  return true;
 }
 
 export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PATH) {
@@ -205,9 +216,14 @@ function lastSpeakerBefore(all, index) {
   return best ? best.speaker : null;
 }
 
-export function lensBubbles(all, view) {
+export function lensBubbles(all, view, { threadId } = {}) {
   if (view === 'stage') {
-    return all.filter((b) => b && b.kanbanKind !== 'heartbeat');
+    const owner = threadOwner(threadId);
+    return all.filter((b) => {
+      if (!b) return false;
+      if (b.kanbanKind !== 'heartbeat') return true;
+      return owner && owner !== 'default' && String(b.profile || '').toLowerCase() === owner;
+    });
   }
   return all.filter((b, index) => {
     if (b.role === 'user') {

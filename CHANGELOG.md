@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.10] - 2026-12-22
+
+### Fixed
+
+- Opening a worker thread hydrates that assignee's board history. STAGE on
+  that thread keeps heartbeat rows; the coordinator STAGE view still hides
+  them. An empty save no longer overwrites a thread that already has bubbles.
+
 ## [1.21.9] - 2026-12-22
 
 ### Fixed
