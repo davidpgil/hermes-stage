@@ -53,7 +53,7 @@ export const MAX_ROOM_MEMBERS = Math.max(2, Math.min(8, Number(process.env.HERME
 // The room id this launch serves; the registry (plugin_db) holds its explicit
 // membership. Unset keeps the single default room.
 export const ROOM_ID = String(process.env.HERMES_STAGE_ROOM || 'stage').trim() || 'stage';
-export const STAGE_VERSION = '1.19.1';
+export const STAGE_VERSION = '1.20.0';
 
 function envNumber(name, fallback) {
   const raw = process.env[name];
@@ -74,8 +74,14 @@ export const ROOM_TOKENS_PER_HOUR = Math.max(0, Math.floor(envNumber('HERMES_STA
 // Dynamic group threads: a mention edge forms a shared thread of up to
 // GROUP_CAP profiles; the thread dissolves after GROUP_QUIET_MS with no
 // mention or turn, and the members return to their own threads.
-export const GROUP_CAP = Math.max(2, Math.min(8, Math.floor(envNumber('HERMES_STAGE_GROUP_CAP', 8))));
+export const GROUP_CAP = Math.max(2, Math.min(4, Math.floor(envNumber('HERMES_STAGE_GROUP_CAP', 4))));
 export const GROUP_QUIET_MS = Math.max(60000, envNumber('HERMES_STAGE_GROUP_QUIET_MS', 10 * 60 * 1000));
+// Concurrent member turns in one room: start at the booth size, grow by one
+// after a clean settle, and halve after a fail. The scheduler starts only as
+// many responders as free slots.
+export const SPEAK_CAP_MIN = 1;
+export const SPEAK_CAP_MAX = Math.max(SPEAK_CAP_MIN, Math.min(GROUP_CAP, Math.floor(envNumber('HERMES_STAGE_SPEAK_CAP_MAX', GROUP_CAP))));
+export const SPEAK_CAP_START = Math.max(SPEAK_CAP_MIN, Math.min(SPEAK_CAP_MAX, Math.floor(envNumber('HERMES_STAGE_SPEAK_CAP', GROUP_CAP))));
 
 export const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 export const PROMPT_LEDGER_LOG_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-prompt-ledger.jsonl` : '';

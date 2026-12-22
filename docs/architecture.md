@@ -208,7 +208,7 @@ brief is in the card. Persistent specialists are for standing roles only.
 ## Threads and groups
 
 Every profile is a thread (`solo-<profile>`). A mention edge pulls profiles into
-the owner's thread as a group of up to `GROUP_CAP` (8) that shares one
+the owner's thread as a group of up to `GROUP_CAP` (4) that shares one
 transcript: a user message naming a profile outside the thread extends the
 thread before the message lands, and a member reply citing a peer extends it
 when the reply lands. The thread id stays the owner's solo id, so the shared

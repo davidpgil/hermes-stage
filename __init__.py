@@ -576,7 +576,7 @@ def _handle_stage_fold(raw_args: str, **kwargs) -> str:
 # The Node room driver reads the same store read-only (stage/room-registry.mjs).
 # A profile may propose a room; membership stays explicit.
 
-_ROOM_KIND_CAP = {"coordinator": 8, "work": 6, "bulletin": 8, "group": 8}
+_ROOM_KIND_CAP = {"coordinator": 8, "work": 6, "bulletin": 8, "group": 4}
 
 
 def _room_db():

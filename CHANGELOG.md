@@ -4,6 +4,27 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.0] - 2026-12-22
+
+### Changed
+
+- Group threads cap at 4 members (Phantasy Star party size; context quality).
+  `HERMES_STAGE_GROUP_CAP` is clamped 2 to 4.
+
+### Added
+
+- Adaptive speaking cap: a room starts with 4 concurrent member turns, adds a
+  slot after a clean settle, and halves after a fail. Extra responders wait for
+  the next batch.
+- User sends queue: a new message waits until the previous discussion settles,
+  then drains. A gateway reconnect keeps the queue and starts it again.
+
+### Fixed
+
+- Transient `prompt.submit`, `session.create`, and `session.resume` failures
+  retry with the same delivery id so a timeout does not drop the turn or
+  double-fire it.
+
 ## [1.19.1] - 2026-12-22
 
 ### Fixed

@@ -12,7 +12,8 @@ import {
   generationOf, planMemberPrompt, citedPeers, now, sleep, norm, isPass, passFlavor,
   pickRuntimeFields, pickUsageFields,
 } from './room-protocol.mjs';
-import { addressFilterEnabled } from './stage-config.mjs';
+import { addressFilterEnabled, BUSY_RETRY_MS, BUSY_MAX_WAIT_MS } from './stage-config.mjs';
+import { retryRpc } from './rpc-retry.mjs';
 import { headText } from './summary-chain.mjs';
 
 export function appendStream(room, row, type, payload) {
@@ -211,7 +212,14 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     // entry) reuses the same submission_id, so the gateway's idempotency key
     // dedupes a retry instead of re-injecting or double-advancing.
     const deliveryId = `delivery:${member.profile}:${disc.eventId}:${roundIndex}:${lastIncluded ?? 0}`;
-    const admission = room.admitTurn(member, prompt);
+    let admission = room.admitTurn(member, prompt);
+    if (!admission.ok && admission.reason === 'speak_cap') {
+      const deadline = Date.now() + BUSY_MAX_WAIT_MS;
+      while (!admission.ok && admission.reason === 'speak_cap' && Date.now() < deadline) {
+        await sleep(BUSY_RETRY_MS);
+        admission = room.admitTurn(member, prompt);
+      }
+    }
     if (!admission.ok) {
       room._append('turn.deferred', {
         turn_id: turnId,
@@ -224,6 +232,9 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       });
       return false;
     }
+    if (room.speakCap) room.speakCap.begin();
+    let speakOk = false;
+    try {
     const row = {
       turnId, member, sessionId: null, status: 'running', startedAt: now(), cancelled: false,
       roundIndex, discussion: disc, parts: [], admissionId: null, generation: null,
@@ -244,7 +255,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
 
     let sessionId;
     try {
-      sessionId = await room.ensureSession(member);
+      sessionId = await retryRpc(() => room.ensureSession(member), { attempts: 4, delayMs: 1000 });
     } catch (err) {
       room.refundTurn(admission.tokens);
       room.active.delete(turnId);
@@ -277,7 +288,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
 
     let opening;
     try {
-      opening = await room.resume(member, sessionId);
+      opening = await retryRpc(() => room.resume(member, sessionId), { attempts: 4, delayMs: 1000 });
     } catch (err) {
       room.refundTurn(admission.tokens);
       room.active.delete(turnId);
@@ -311,12 +322,12 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
 
     let receipt = null;
     try {
-      receipt = await room.rpc('prompt.submit', {
+      receipt = await retryRpc(() => room.rpc('prompt.submit', {
         session_id: sessionId,
         submission_id: deliveryId,
         text: prompt,
         profile: member.profile,
-      });
+      }), { attempts: 4, delayMs: 1000 });
     } catch (err) {
       room.refundTurn(admission.tokens);
       room.active.delete(turnId);
@@ -522,5 +533,9 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       thread_id: disc.threadId,
       seen_through_seq: room.seq,
     });
+    speakOk = true;
     return !passed;
+    } finally {
+      if (room.speakCap) room.speakCap.end(speakOk);
+    }
   }

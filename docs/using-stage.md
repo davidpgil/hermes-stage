@@ -50,7 +50,7 @@ Every profile is its own thread. The rail lists the threads top to bottom by
 recency: the thread with the most recent ping or notification sorts to the top,
 and inside a group the newest member sorts to the top of the group. A mention
 edge (a message naming a profile outside the thread, or a member reply citing a
-peer) pulls profiles into the owner's thread as a group of up to 8 that shares
+peer) pulls profiles into the owner's thread as a group of up to 4 that shares
 one transcript; the rail renders a group thread as a one-row `group · N` header
 followed by its member buttons joined in one box. Solo profile buttons touch
 vertically. Clicking a solo profile or a group header opens that thread's

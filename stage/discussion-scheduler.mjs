@@ -81,8 +81,11 @@ export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0
         // A cold session or a slow turn on one profile must not serialize the
         // other responders behind it; per-profile turns remain serialized in
         // turn-runner.mjs.
+        const slots = room.speakCap && typeof room.speakCap.free === 'function'
+          ? Math.max(1, room.speakCap.free() || 1)
+          : available;
         const batch = [];
-        while (offset < responders.length && batch.length < available) {
+        while (offset < responders.length && batch.length < available && batch.length < slots) {
           const profile = responders[offset++];
           const member = room.members.find((m) => m.profile === profile);
           if (member) batch.push(member);

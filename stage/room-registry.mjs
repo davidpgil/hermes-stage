@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const ROOM_KINDS = ['coordinator', 'work', 'bulletin', 'group'];
-export const ROOM_CAP = { coordinator: 8, work: 6, bulletin: 8, group: 8 };
+export const ROOM_CAP = { coordinator: 8, work: 6, bulletin: 8, group: 4 };
 export const DEFAULT_ROOM_ID = 'stage';
 export const DEFAULT_ROOM_NAME = 'Hermes Stage Room';
 export const THREAD_KIND = 'group';

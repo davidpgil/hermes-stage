@@ -6,7 +6,7 @@ limited to six members and no sharding is needed.
 
 Every profile is its own thread. A mention edge (a message naming a profile
 outside the thread, or a member reply citing a peer) pulls profiles into the
-owner's thread as a group of up to 8 that shares one transcript; a quiet group
+owner's thread as a group of up to 4 that shares one transcript; a quiet group
 archives and its members return to their own threads. The rail lists the
 threads by recency: the thread with the most recent ping or notification sorts
 to the top, and inside a group the newest member sorts to the top of the group.
@@ -352,7 +352,7 @@ registry rooms and `/stage compact` folds the room state head now.
 
 ## Version
 
-Current release: **1.19.1**
+Current release: **1.20.0**
 
 ## License
 

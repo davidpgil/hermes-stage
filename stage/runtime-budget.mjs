@@ -93,3 +93,36 @@ export class HourlyTokenBudget {
     return n;
   }
 }
+
+/**
+ * Adaptive cap on concurrent member turns in one room. Start at the booth
+ * size. A clean settle adds one slot; a failed turn halves the cap. Cancelled
+ * turns free a slot without changing the cap.
+ */
+export class SpeakCap {
+  constructor({ min = 1, max = 4, start = 4 } = {}) {
+    this.min = Math.max(1, Math.floor(Number(min) || 1));
+    this.max = Math.max(this.min, Math.floor(Number(max) || this.min));
+    const n = Math.floor(Number(start) || this.max);
+    this.cap = Math.min(this.max, Math.max(this.min, n));
+    this.inFlight = 0;
+  }
+
+  free() {
+    return Math.max(0, this.cap - this.inFlight);
+  }
+
+  allow() {
+    return this.inFlight < this.cap;
+  }
+
+  begin() {
+    this.inFlight += 1;
+  }
+
+  end(ok) {
+    this.inFlight = Math.max(0, this.inFlight - 1);
+    if (ok === true) this.cap = Math.min(this.max, this.cap + 1);
+    else if (ok === false) this.cap = Math.max(this.min, Math.floor(this.cap / 2) || this.min);
+  }
+}

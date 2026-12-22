@@ -1,10 +1,10 @@
 /**
- * Retry helper for idempotent gateway reads.
+ * Retry helper for gateway RPCs.
  *
- * The room used to swallow every session.info / capabilities / approval.pending
- * failure, so a 60 s RPC timeout looked like missing model data. Idempotent reads may
- * be retried; writes (prompt.submit, session.create) must never be, because a retry
- * would duplicate a turn or a session.
+ * Idempotent reads may be retried. A write with a stable submission_id
+ * (prompt.submit) may be retried too: the gateway dedupes on that id, so a
+ * timeout does not double-fire. session.create is only retried when the room
+ * still has no session id for that profile.
  */
 
 export const DEFAULT_RETRY_ATTEMPTS = 2;

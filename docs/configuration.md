@@ -79,10 +79,14 @@ FIFO and the Kanban board bounds work processes.
 
 ## Threads and groups
 
-- `HERMES_STAGE_GROUP_CAP`: group thread membership cap (default 8, clamped 2
-  to 8). A mention that would exceed the cap does not pull the extra profile in.
+- `HERMES_STAGE_GROUP_CAP`: group thread membership cap (default 4, clamped 2
+  to 4). A mention that would exceed the cap does not pull the extra profile in.
 - `HERMES_STAGE_GROUP_QUIET_MS`: quiet time before a group thread archives and
   its members return to their own threads (default 10 min, minimum 60 s).
+- `HERMES_STAGE_SPEAK_CAP`: starting concurrent member-turn slots in a room
+  (default 4). A clean settle adds one slot up to `HERMES_STAGE_SPEAK_CAP_MAX`
+  (default 4); a failed turn halves the cap, down to 1. Extra responders wait
+  for the next batch instead of all firing at once.
 - `HERMES_STAGE_ACTIVITY`: set `1` to show the all-profile activity panel;
   `hermes-stage --activity` sets it.
 

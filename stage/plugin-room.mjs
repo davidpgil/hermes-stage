@@ -26,8 +26,8 @@ import { RoomDialogueLog } from './room-dialogue.mjs';
 import { runDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
 import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens, sliceGraphemes } from './paste.mjs';
-import { showReasoning, CATALOG_TTL_MS, promptSizeEnabled, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, addressFilterEnabled, SESSION_IDLE_MS, SESSION_CAP, WAKE_RATE_MAX, WAKE_RATE_WINDOW_MS, ROOM_TOKENS_PER_HOUR } from './stage-config.mjs';
-import { WakeLimiter, HourlyTokenBudget } from './runtime-budget.mjs';
+import { showReasoning, CATALOG_TTL_MS, promptSizeEnabled, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, addressFilterEnabled, SESSION_IDLE_MS, SESSION_CAP, WAKE_RATE_MAX, WAKE_RATE_WINDOW_MS, ROOM_TOKENS_PER_HOUR, SPEAK_CAP_MIN, SPEAK_CAP_MAX, SPEAK_CAP_START } from './stage-config.mjs';
+import { WakeLimiter, HourlyTokenBudget, SpeakCap } from './runtime-budget.mjs';
 import { estimateTokens } from './prompt-ledger.mjs';
 import { profileShowsReasoning } from './profile-settings.mjs';
 import { PromptLedger, makeLedgerEntry } from './prompt-ledger.mjs';
@@ -122,6 +122,9 @@ export class PluginRoom {
     this.sessionCap = SESSION_CAP;
     this.wakeLimiter = new WakeLimiter({ max: WAKE_RATE_MAX, windowMs: WAKE_RATE_WINDOW_MS });
     this.tokenBudget = new HourlyTokenBudget({ limit: ROOM_TOKENS_PER_HOUR });
+    this.speakCap = new SpeakCap({ min: SPEAK_CAP_MIN, max: SPEAK_CAP_MAX, start: SPEAK_CAP_START });
+    this.outbound = [];
+    this.outboundBusy = false;
   }
 
   _mintSessionTitle() {
@@ -172,7 +175,30 @@ export class PluginRoom {
     // A reconnect after a config change also needs fresh sessions, not the
     // same launch-frozen credentials.
     this.sessionTitle = this._mintSessionTitle();
+    this.outboundBusy = false;
     this._notify();
+    this.drainOutbound();
+  }
+
+  enqueueDiscussion(disc) {
+    this.outbound.push(disc);
+    this.drainOutbound();
+  }
+
+  drainOutbound() {
+    if (this.outboundBusy) return;
+    const disc = this.outbound.shift();
+    if (!disc) return;
+    this.outboundBusy = true;
+    this.runDiscussion(disc).catch((err) => {
+      this._append('member.unavailable', {
+        error: `Discussion failed: ${err.message}`,
+        reason_code: 'discussion_failed',
+      });
+    }).finally(() => {
+      this.outboundBusy = false;
+      this.drainOutbound();
+    });
   }
 
   /** Wake subscribers without appending a log row (an out-of-band state change). */
@@ -455,6 +481,9 @@ export class PluginRoom {
     if (!this.wakeLimiter.allow(member.profile, now)) {
       return { ok: false, reason: 'wake_rate_limited', tokens };
     }
+    if (this.speakCap && !this.speakCap.allow()) {
+      return { ok: false, reason: 'speak_cap', tokens };
+    }
     this.tokenBudget.spend(tokens, now);
     this.wakeLimiter.record(member.profile, now);
     return { ok: true, reason: '', tokens };
@@ -722,12 +751,7 @@ export class PluginRoom {
     };
     this.discussions.set(threadId ?? disc.eventId, disc);
     this.discussionByEvent.set(disc.eventId, disc);
-    this.runDiscussion(disc).catch((err) => {
-      this._append('member.unavailable', {
-        error: `Discussion failed: ${err.message}`,
-        reason_code: 'discussion_failed',
-      });
-    });
+    this.enqueueDiscussion(disc);
     return { event: userEvent };
   }
 

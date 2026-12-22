@@ -18,7 +18,7 @@ import os
 import sqlite3
 import sys
 
-GROUP_CAP = 8
+GROUP_CAP = 4
 
 
 def db_path(home: str) -> str:
