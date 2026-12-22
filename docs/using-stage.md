@@ -180,7 +180,8 @@ reply or round budget.
   message. Both run from a profile lens. **`/copy [N]`** copies the profile's
   most recent reply (or the Nth most recent) to the clipboard.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the focused data row.
-  **`/quit`** exits.
+  **`/quit`** exits. Typing `/` in STAGE lists these local commands without
+  switching to a profile lens; a lens still loads that profile's catalog.
 - **`/stage rooms`** lists the registry rooms with their member counts.
   **`/stage compact`** folds the room state head now. **`/stage swarm`**
   reminds that named workers go on the board and the coordinator synthesizes in Stage.
