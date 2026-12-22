@@ -54,9 +54,8 @@ peer) pulls profiles into the owner's thread as a group of up to 4 that shares
 one transcript; the rail renders a group thread as a one-row `group · N` header
 followed by its member buttons joined in one box. Solo profile buttons touch
 vertically. Clicking a member button opens that member's lens in the current
-thread. Clicking a seated profile's solo button does the same: it does not
-leave the current transcript. Clicking a group header, or a profile that is
-not in this roster, opens that thread. A group quiet for `HERMES_STAGE_GROUP_QUIET_MS` archives and its members return
+thread. Clicking a solo profile button opens that profile's thread. A group
+header opens the group thread. A group quiet for `HERMES_STAGE_GROUP_QUIET_MS` archives and its members return
 to their own threads. Each thread keeps its own transcript, cursors, and summary
 head in its own state file (`hermes-stage-room-<thread id>.json`). Switching
 threads reuses the open gateway connection. `hermes-stage --activity` shows the

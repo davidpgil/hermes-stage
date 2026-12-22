@@ -30,20 +30,13 @@ export function threadOwner(threadId) {
 }
 
 /**
- * A rail click on a seated profile's solo thread stays in the current room
- * and opens that profile's lens. Switching threads is only for a different
- * group or a profile that is not in this roster.
+ * A rail click on the current thread only changes the lens. Any other
+ * profile button opens that profile's thread. The previous thread is
+ * persisted on unmount, including an in-flight turn.
  */
-export function resolveRailActivation(target, { activeThread, roster } = {}) {
+export function resolveRailActivation(target, { activeThread } = {}) {
   if (!target) return null;
   if (target.roomId === activeThread) return { action: 'lens', lens: target.lens };
-  const owner = threadOwner(target.roomId);
-  if (target.lens === 'stage' && owner) {
-    const seated = (Array.isArray(roster) ? roster : []).find((row) => (
-      String(row && row.profile || '').toLowerCase() === owner
-    ));
-    if (seated) return { action: 'lens', lens: seated.name };
-  }
   return { action: 'thread', roomId: target.roomId, lens: target.lens };
 }
 
