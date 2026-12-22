@@ -5,7 +5,7 @@
 import React from 'react';
 import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize, useStdin } from 'ink';
 import { resolveStatusSource } from './status.mjs';
-import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand } from './commands.mjs';
+import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand, looksLikeSwarmOffer } from './commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
@@ -540,7 +540,12 @@ function Stage({ redraw } = {}) {
         if (started) resetComposerAfterSend();
         return;
       }
-      room.setNotice('usage: /stage rooms | /stage compact');
+      if (stageCommand.arg === 'swarm') {
+        room.setNotice('Swarm: tell the coordinator to put named workers on the board; it synthesizes here. Mentions only open a booth.');
+        resetComposerAfterSend();
+        return;
+      }
+      room.setNotice('usage: /stage rooms | /stage compact | /stage swarm');
       return;
     }
     if (commandText === '/stop') {
@@ -751,6 +756,9 @@ function Stage({ redraw } = {}) {
         if (hit) setQueuedImage(null);
       }
       resetComposerAfterSend();
+      if (view === 'stage' && !commandText.startsWith('/') && looksLikeSwarmOffer(expandedText)) {
+        room.setNotice('Offer: /stage swarm — named workers on the board; the coordinator synthesizes. Mentions only open a booth.');
+      }
     }
   }, [room, openPicker, view, skillsProfile, activeProfileRow, resetComposerAfterSend, statusBarMode, queuedImage, queueImage]);
 
@@ -1638,6 +1646,7 @@ function Stage({ redraw } = {}) {
         approvalNames,
         onVisibleProfiles,
         skinMap: room.profileSkins,
+        workerMarks: room.workerMarks || {},
         height: Math.max(6, rows - 1),
       }),
       content));

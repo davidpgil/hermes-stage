@@ -126,6 +126,45 @@ export function kanbanEventText(event) {
   return parts.join(' ');
 }
 
+/**
+ * Running/ready assignees: 'swarm' when the card has sibling workers or a
+ * swarm tenant/title, else 'delegate' when it has a parent card.
+ */
+export function readWorkerMarks(dbPath) {
+  const marks = {};
+  if (!dbPath || !existsSync(dbPath)) return marks;
+  let db;
+  try {
+    db = openKanbanDb(dbPath);
+    const rows = db.prepare(`
+      SELECT t.assignee AS assignee, t.tenant AS tenant, t.title AS title,
+        (SELECT COUNT(*) FROM task_links WHERE child_id = t.id) AS parents,
+        (SELECT COUNT(*) FROM task_links WHERE parent_id IN
+          (SELECT parent_id FROM task_links WHERE child_id = t.id)) AS siblings
+      FROM tasks t
+      WHERE t.status IN ('running', 'ready')
+        AND t.assignee IS NOT NULL AND t.assignee != ''
+    `).all();
+    for (const row of rows) {
+      const assignee = String(row.assignee || '').trim();
+      if (!assignee) continue;
+      const tenant = String(row.tenant || '');
+      const title = String(row.title || '');
+      const swarm = Number(row.siblings || 0) >= 2
+        || /swarm/i.test(tenant)
+        || /swarm/i.test(title);
+      const kind = swarm ? 'swarm' : (Number(row.parents || 0) > 0 ? 'delegate' : '');
+      if (!kind) continue;
+      if (marks[assignee] !== 'swarm') marks[assignee] = kind;
+    }
+  } catch {
+    return marks;
+  } finally {
+    try { db?.close(); } catch { /* next poll retries */ }
+  }
+  return marks;
+}
+
 /** A dim machine bubble for one board event, attributed to the task's assignee. */
 export function makeKanbanBubble(event, roster = []) {
   const assignee = String(event && event.assignee || '').trim();

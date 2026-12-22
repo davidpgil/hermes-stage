@@ -459,7 +459,8 @@ export function ActivityPanel({ activity, t, columns, maxRows = 8 }) {
   const shown = rows.slice(0, maxRows);
   const more = rows.length - shown.length;
   const lines = shown.map((row) => {
-    const glyph = row.status === 'streaming…' || row.status === 'running' ? '●' : row.status === 'ready' ? '○' : '·';
+    const glyph = row.work === 'swarm' ? '🐝' : row.work === 'delegate' ? '📋'
+      : row.status === 'streaming…' || row.status === 'running' ? '●' : row.status === 'ready' ? '○' : '·';
     const tool = row.tool ? ` · ${row.tool}` : '';
     const group = row.group ? ` · ${row.group}` : '';
     return `${glyph} ${row.name} · ${row.status}${tool}${group}`;

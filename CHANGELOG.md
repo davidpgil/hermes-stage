@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.0] - 2026-12-22
+
+### Added
+
+- `/stage swarm` and a post-send offer when the message looks like multi-step
+  work. Named workers go on the board; the coordinator synthesizes in Stage.
+- Rail and activity marks: bee for a swarm worker, clipboard for a delegated
+  child card. Live Kanban running/ready assignees poll every 3s.
+
 ## [1.20.6] - 2026-12-22
 
 ### Changed

@@ -110,10 +110,12 @@ export function connectingOrbGlyph(tick) {
   return tick % 2 === 0 ? '●' : '';
 }
 
-export function tabIndicator({ status = 'ready', count = 0, needsApproval = false, tick = 0, t = {} } = {}) {
+export function tabIndicator({ status = 'ready', count = 0, needsApproval = false, tick = 0, t = {}, work = '' } = {}) {
   const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
   if (needsApproval) return { glyph: '!', color: '#2ecc71', dim: false };
   if (count > 0) return { glyph: '●', color: '#5aa9ff', dim: false };
+  if (work === 'swarm') return { glyph: '🐝', color: t.primary || '#FFD700', dim: false };
+  if (work === 'delegate') return { glyph: '📋', color: t.accent || '#f22c3b', dim: false };
   if (status === 'not-ready') return { glyph: '○', color: 'gray', dim: false };
   if (status === 'error' || status === 'offline') {
     return { glyph: '●', color: t.error, dim: status === 'offline' };
@@ -657,7 +659,7 @@ const GROUP_HEADER_ROWS = 1;
 export function ThreadSidebar({
   threads, activeThreadId, view, cursor, unread, statuses, t, columns, tick,
   registerClickArea, approvalNames = new Set(), height = 20, onVisibleProfiles = null,
-  skinMap = null,
+  skinMap = null, workerMarks = {},
 }) {
   const metrics = railMetrics(columns);
   const width = metrics.width;
@@ -683,6 +685,7 @@ export function ThreadSidebar({
           asleep: st === 'not-ready',
           indicator: tabIndicator({
             status: st, count, needsApproval: isActive && approvalNames.has(member.name), tick, t,
+            work: workerMarks[member.profile] || workerMarks[member.name] || '',
           }),
         };
       });
@@ -713,6 +716,7 @@ export function ThreadSidebar({
         asleep: st === 'not-ready',
         indicator: tabIndicator({
           status: st, count, needsApproval: isActive && approvalNames.has(member.name), tick, t,
+          work: workerMarks[member.profile] || workerMarks[member.name] || '',
         }),
         rows: THREAD_BUTTON_ROWS,
       });

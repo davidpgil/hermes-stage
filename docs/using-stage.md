@@ -182,7 +182,9 @@ reply or round budget.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the focused data row.
   **`/quit`** exits.
 - **`/stage rooms`** lists the registry rooms with their member counts.
-  **`/stage compact`** folds the room state head now. The launcher flags
+  **`/stage compact`** folds the room state head now. **`/stage swarm`**
+  reminds that named workers go on the board and the coordinator synthesizes in Stage.
+  A long or stepped STAGE message also offers that. The launcher flags
   `hermes-stage --prompt-size` and `hermes-stage --board` show the prompt-size
   and room-tagged board panels.
 - **`/stop`** asks the gateway to stop the room's live work. In a profile lens it

@@ -12,7 +12,7 @@ import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PEND
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
-import { startKanbanMirror, kanbanDbPath, boardSummary } from './kanban-mirror.mjs';
+import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
@@ -107,6 +107,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
 
   const [statuses, setStatuses] = React.useState({});
   const [notice, setNotice] = React.useState('');
+  const [workerMarks, setWorkerMarks] = React.useState({});
   const flashNotice = useTransientNotice(setNotice);
   const [tick, setTick] = React.useState(0);
   const [online, setOnline] = React.useState(false);
@@ -724,6 +725,17 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     });
     return () => mirror.stop();
   }, [rosterKey, addFeedBubble, setNotice, roomId]);
+
+  React.useEffect(() => {
+    const dbPath = kanbanDbPath(DEFAULT_HOME);
+    if (!dbPath) return undefined;
+    const poll = () => {
+      try { setWorkerMarks(readWorkerMarks(dbPath)); } catch { /* board absent */ }
+    };
+    poll();
+    const timer = setInterval(poll, 3000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Due cron jobs wake their profile for the old hold window, then it sleeps again.
   React.useEffect(() => {
@@ -1585,9 +1597,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       const activeTool = member && tools[name] && tools[name].active
         ? Object.keys(tools[name].active)[0] || ''
         : '';
-      return { profile: p.name, name, status, tool: activeTool, group: grouped.get(p.name) || '' };
+      return { profile: p.name, name, status, tool: activeTool, group: grouped.get(p.name) || '', work: workerMarks[p.name] || '' };
     });
-  }, [threadList, statuses, tools, skinRevision]);
+  }, [threadList, statuses, tools, skinRevision, workerMarks]);
 
   return {
     bubbles: bubblesRef.current, statuses, notice, setNotice, tick, online, submit, approvals, respond,
@@ -1598,7 +1610,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     profileSkins: profileSkinsRef.current, skinRevision,
     bots: botsRef.current, tools, thinking, unread, clearUnread,
-    queues, gates: gatesRef.current, capacity, threads: threadList, activity,
+    queues, gates: gatesRef.current, capacity, threads: threadList, activity, workerMarks,
     threadId: threadIdRef.current, launchThreadId,
     promptSize: () => clientRef.current?.promptLedger?.last() || null,
     boardState: () => boardSummary(kanbanDbPath(DEFAULT_HOME), roomId),

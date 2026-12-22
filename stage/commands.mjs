@@ -20,6 +20,7 @@ export const STAGE_SLASH_COMMANDS = [
   { text: '/statusbar', meta: 'Toggle the data row [on|off|top|bottom]', kind: 'local' },
   { text: '/quit', meta: 'Exit Stage', kind: 'local' },
   { text: '/stop', meta: 'Interrupt the focused profile', kind: 'local' },
+  { text: '/stage swarm', meta: 'Offer: named workers on the board, coordinator synthesizes', kind: 'local' },
 ];
 
 /** Registry commands the Stage client runs itself; the gateway's slash.exec refuses them. */
@@ -71,6 +72,14 @@ export function parseStageCommand(text) {
   const match = trimmed.match(/^\/stage(?:\s+(\S+))?$/i);
   if (!match) return null;
   return { arg: (match[1] || '').toLowerCase() };
+}
+
+/** Long or stepped user text is a swarm/kanban offer, not an auto-create. */
+export function looksLikeSwarmOffer(text) {
+  const raw = String(text || '').trim();
+  if (raw.length >= 160) return true;
+  if (/^\s*\d+[\.)]/m.test(raw)) return true;
+  return /\b(swarm|kanban|delegate|and then|step \d)\b/i.test(raw);
 }
 
 /** Skill rows from a profile's commands.catalog reply. */
