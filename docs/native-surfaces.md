@@ -146,6 +146,13 @@ worker cards plus a fan-in card, one summary each, and a coordinator synthesis
 with no room transcript in the briefs. Live Kanban worker processes are still
 the gateway dispatcher, not the plugin.
 
+Live retest 2026-12-22 (tenant `stage-swarm-retest`, no `default` workers, no
+review-lane verifier): three named-profile slices completed; the synthesizer
+card completed in 157s with `synthesis.txt` and no Stage room read. The earlier
+ten-worker `hermes kanban swarm` graph (`stage-swarm-brief`) finished ten named
+slices and then blocked on Verify: `Kanban execution unknown; retained by owner`
+(open upstream PRs #157877 / #151001).
+
 It also registers the `stage-fold` command (`ctx.register_command`). The Node
 room driver triggers it through the existing `slash.exec` RPC at a round
 boundary; the handler calls `ctx.llm.complete_structured` with a JSON schema and
