@@ -111,6 +111,8 @@ function payloadSummary(raw) {
   if (payload.reason) bits.push(String(payload.reason));
   if (payload.status) bits.push(`-> ${payload.status}`);
   if (payload.assignee) bits.push(`@${payload.assignee}`);
+  const note = payload.comment || payload.text || payload.body || payload.message || payload.output;
+  if (note) bits.push(String(note).replace(/\s+/g, ' ').trim().slice(0, 120));
   return bits.join(' ');
 }
 
@@ -142,20 +144,23 @@ export function readWorkerMarks(dbPath) {
         (SELECT COUNT(*) FROM task_links WHERE parent_id IN
           (SELECT parent_id FROM task_links WHERE child_id = t.id)) AS siblings
       FROM tasks t
-      WHERE t.status IN ('running', 'ready')
-        AND t.assignee IS NOT NULL AND t.assignee != ''
+      WHERE t.status IN ('running', 'ready', 'todo')
+        AND t.assignee IS NOT NULL AND t.assignee != '' AND lower(t.assignee) != 'default'
     `).all();
     for (const row of rows) {
       const assignee = String(row.assignee || '').trim();
       if (!assignee) continue;
       const tenant = String(row.tenant || '');
       const title = String(row.title || '');
-      const swarm = Number(row.siblings || 0) >= 2
+      const status = String(row.status || '');
+      const swarm = status === 'running'
+        || Number(row.siblings || 0) >= 2
         || /swarm/i.test(tenant)
         || /swarm/i.test(title);
-      const kind = swarm ? 'swarm' : (Number(row.parents || 0) > 0 ? 'delegate' : '');
-      if (!kind) continue;
+      const kind = swarm ? 'swarm' : (Number(row.parents || 0) > 0 ? 'delegate' : 'swarm');
       if (marks[assignee] !== 'swarm') marks[assignee] = kind;
+      const lower = assignee.toLowerCase();
+      if (marks[lower] !== 'swarm') marks[lower] = kind;
     }
   } catch {
     return marks;

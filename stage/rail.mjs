@@ -673,6 +673,7 @@ export function ThreadSidebar({
         const key = `member:${thread.id}:${member.name}`;
         const st = isActive ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
         const count = isActive ? (unread[member.name] || 0) : 0;
+        const work = workerMarks[member.profile] || workerMarks[member.name] || '';
         return {
           key,
           kind: 'profile',
@@ -682,10 +683,10 @@ export function ThreadSidebar({
           color: tabAvatarColor(member, skinMap),
           active: isActive && view === member.name,
           pending: cursor === key,
-          asleep: st === 'not-ready',
+          asleep: !work && st === 'not-ready',
           indicator: tabIndicator({
             status: st, count, needsApproval: isActive && approvalNames.has(member.name), tick, t,
-            work: workerMarks[member.profile] || workerMarks[member.name] || '',
+            work,
           }),
         };
       });
@@ -704,6 +705,7 @@ export function ThreadSidebar({
       if (!member) continue;
       const st = isActive ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
       const count = isActive ? (unread[member.name] || 0) : 0;
+      const work = workerMarks[member.profile] || workerMarks[member.name] || '';
       blocks.push({
         kind: 'solo',
         key: threadKey,
@@ -713,10 +715,10 @@ export function ThreadSidebar({
         color: tabAvatarColor(member, skinMap),
         active: isActive,
         pending: cursor === threadKey,
-        asleep: st === 'not-ready',
+        asleep: !work && st === 'not-ready',
         indicator: tabIndicator({
           status: st, count, needsApproval: isActive && approvalNames.has(member.name), tick, t,
-          work: workerMarks[member.profile] || workerMarks[member.name] || '',
+          work,
         }),
         rows: THREAD_BUTTON_ROWS,
       });

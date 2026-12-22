@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.7] - 2026-12-22
+
+### Fixed
+
+- Clicking a seated profile on the rail stays in the current thread and opens
+  that profile's lens, so the coordinator transcript does not go blank.
+- Dispatched Kanban workers show a bee on the rail, stay awake, and their board
+  events appear as kanban machine rows in the room.
+
 ## [1.21.6] - 2026-12-22
 
 ### Fixed

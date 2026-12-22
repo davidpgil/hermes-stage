@@ -53,9 +53,10 @@ edge (a message naming a profile outside the thread, or a member reply citing a
 peer) pulls profiles into the owner's thread as a group of up to 4 that shares
 one transcript; the rail renders a group thread as a one-row `group · N` header
 followed by its member buttons joined in one box. Solo profile buttons touch
-vertically. Clicking a solo profile or a group header opens that thread's
-transcript; clicking a member button opens that member's lens within the thread.
-A group quiet for `HERMES_STAGE_GROUP_QUIET_MS` archives and its members return
+vertically. Clicking a member button opens that member's lens in the current
+thread. Clicking a seated profile's solo button does the same: it does not
+leave the current transcript. Clicking a group header, or a profile that is
+not in this roster, opens that thread. A group quiet for `HERMES_STAGE_GROUP_QUIET_MS` archives and its members return
 to their own threads. Each thread keeps its own transcript, cursors, and summary
 head in its own state file (`hermes-stage-room-<thread id>.json`). Switching
 threads reuses the open gateway connection. `hermes-stage --activity` shows the
@@ -273,7 +274,9 @@ and drops optional tails and the right-hand title or cwd when the width cannot
 fit them.
 
 The data row and active rail button use a solid yellow orb while a member is
-busy. A queued profile uses a green spinner; a connecting profile uses a blinking
+busy. A dispatched Kanban worker uses a bee on its rail button and stays awake
+while the card is running, ready, or queued. Board events land as dim `⚙ kanban`
+machine rows in the current transcript. A queued profile uses a green spinner; a connecting profile uses a blinking
 yellow orb. Awake profiles use a grey filled orb, and sleeping profiles use an
 empty `○`. Streaming bubbles keep their animated dots.
 

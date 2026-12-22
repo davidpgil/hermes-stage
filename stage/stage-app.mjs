@@ -23,6 +23,7 @@ import { buildTheme, displayBubble, lensBubbles, resolveUserTargets, approvalsFo
 import { BootFrame, StageTitleScreen } from './stage-chrome.mjs';
 import { useHostedRoom } from './hosted-room.mjs';
 import { STAGE_VERSION, promptSizeEnabled, boardEnabled, activityEnabled, ROOM_ID } from './stage-config.mjs';
+import { resolveRailActivation } from './room-registry.mjs';
 
 const h = React.createElement;
 
@@ -908,12 +909,14 @@ function Stage({ redraw } = {}) {
   const activateRailKey = React.useCallback((key) => {
     const target = railTargets.get(key);
     if (!target) return;
-    if (target.roomId !== activeThread) {
-      switchRoom(target.roomId, target.lens);
+    const next = resolveRailActivation(target, { activeThread, roster: room.roster });
+    if (!next) return;
+    if (next.action === 'lens') {
+      switchView(next.lens);
       return;
     }
-    switchView(target.lens);
-  }, [railTargets, activeThread, switchRoom, switchView]);
+    switchRoom(next.roomId, next.lens);
+  }, [railTargets, activeThread, room.roster, switchRoom, switchView]);
 
   React.useEffect(() => {
     if (pendingLensRef.current) return;

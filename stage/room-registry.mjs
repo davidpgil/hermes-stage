@@ -29,6 +29,24 @@ export function threadOwner(threadId) {
   return id.startsWith(SOLO_PREFIX) ? id.slice(SOLO_PREFIX.length) : '';
 }
 
+/**
+ * A rail click on a seated profile's solo thread stays in the current room
+ * and opens that profile's lens. Switching threads is only for a different
+ * group or a profile that is not in this roster.
+ */
+export function resolveRailActivation(target, { activeThread, roster } = {}) {
+  if (!target) return null;
+  if (target.roomId === activeThread) return { action: 'lens', lens: target.lens };
+  const owner = threadOwner(target.roomId);
+  if (target.lens === 'stage' && owner) {
+    const seated = (Array.isArray(roster) ? roster : []).find((row) => (
+      String(row && row.profile || '').toLowerCase() === owner
+    ));
+    if (seated) return { action: 'lens', lens: seated.name };
+  }
+  return { action: 'thread', roomId: target.roomId, lens: target.lens };
+}
+
 export function isThreadId(threadId) {
   return String(threadId || '').startsWith(SOLO_PREFIX);
 }

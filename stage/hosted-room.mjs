@@ -726,23 +726,39 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       dbPath,
       roster: rosterRef.current,
       addBubble: addFeedBubble,
-      intervalMs: PROFILE_FEED_MS,
-      tenant: roomId,
+      intervalMs: 3000,
+      tenant: '',
       onError: (err) => setNotice(`kanban mirror: ${err.message}`),
     });
     return () => mirror.stop();
-  }, [rosterKey, addFeedBubble, setNotice, roomId]);
+  }, [rosterKey, addFeedBubble, setNotice]);
 
   React.useEffect(() => {
     const dbPath = kanbanDbPath(DEFAULT_HOME);
     if (!dbPath) return undefined;
     const poll = () => {
-      try { setWorkerMarks(readWorkerMarks(dbPath)); } catch { /* board absent */ }
+      try {
+        const raw = readWorkerMarks(dbPath);
+        const roster = rosterRef.current || [];
+        const next = {};
+        for (const [key, kind] of Object.entries(raw || {})) {
+          next[key] = kind;
+          const row = roster.find((r) => (
+            r.profile === key || String(r.profile || '').toLowerCase() === String(key).toLowerCase()
+          ));
+          if (row) {
+            next[row.profile] = kind;
+            next[row.name] = kind;
+            markAwake(row.profile, { holdMs: 120000 });
+          }
+        }
+        setWorkerMarks(next);
+      } catch { /* board absent */ }
     };
     poll();
     const timer = setInterval(poll, 3000);
     return () => clearInterval(timer);
-  }, []);
+  }, [markAwake]);
 
   // Due cron jobs wake their profile for the old hold window, then it sleeps again.
   React.useEffect(() => {
@@ -1654,7 +1670,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       const activeTool = member && tools[name] && tools[name].active
         ? Object.keys(tools[name].active)[0] || ''
         : '';
-      return { profile: p.name, name, status, tool: activeTool, group: grouped.get(p.name) || '', work: workerMarks[p.name] || '' };
+      return { profile: p.name, name, status, tool: activeTool, group: grouped.get(p.name) || '', work: workerMarks[p.name] || workerMarks[name] || '' };
     });
   }, [threadList, statuses, tools, skinRevision, workerMarks]);
 
