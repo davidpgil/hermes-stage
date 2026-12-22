@@ -55,12 +55,23 @@ selected choice back to the gateway. It does not execute the command itself.
 
 Room dialogue is public by design and the rule is "room dialogue is public,
 everything else stays per-profile". User messages, including messages routed to
-one profile lens, and member replies enter the other members' bounded catch-up
-prompts (32K total, 8K per message, oldest first). The dialogue recap and member
-cursors are persisted with the room state and are bounded. Machine rows, peer-DM
-bodies, background-process or cron output, command output, review summaries, and
-approval rows never enter another profile's prompt. The display withholds the
+one profile lens, and member replies enter only the members they address (the
+addressed-delta catch-up; 32K total, 8K per message, newest kept). The dialogue
+recap and member cursors are persisted with the room state and are bounded.
+Machine rows, peer-DM bodies, background-process or cron output, command output,
+review summaries, and approval rows never enter another profile's prompt. The display withholds the
 same rows. Context injection changes prompts only; the profile-scoped
 credential isolation of the capacity broker stays unchanged.
 
 See also: [Architecture](architecture.md), [Development](development.md).
+
+## Rule-zero re-check (2026-12-22)
+
+- No `dict(os.environ)` / full-env spawn in `stage/` or `scripts/`. Child
+  environments are allowlisted (`STAGE_ENV_KEEP`, helper env maps).
+- No direct `.env` read. Capacity uses `agent.secret_scope` / `get_secret`.
+- `python3 scripts/hermes-stage --dry-run --home ~/.hermes` resolved entry,
+  install, node, and `HERMES_STAGE_PY` (exit 0).
+- `hermes plugins validate .` passed. `capabilities: []`.
+- Writes stay in plugin_db, per-thread state files, and the read-only Kanban
+  mirror. Board writes stay on the Kanban CLI / tools, not a plugin DB write.
