@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.3] - 2026-12-22
+
+### Added
+
+- Stock composer commands the gateway refuses as `slash.exec` now run in Stage:
+  `/new`, `/history`, `/save`, `/retry`, `/undo`, `/steer`, `/compress`,
+  `/model`, `/config`, `/rollback`, `/agents`, `/bg`, `/btw`, `/branch`,
+  `/timestamps`, `/reload`, and `/resume`. They appear in the `/` menu.
+
 ## [1.21.2] - 2026-12-22
 
 ### Fixed

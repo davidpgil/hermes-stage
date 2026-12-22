@@ -33,6 +33,10 @@ import { profileShowsReasoning } from './profile-settings.mjs';
 import { PromptLedger, makeLedgerEntry } from './prompt-ledger.mjs';
 import { emptyHead, shouldFold, foldRequest, mergeFoldResult } from './summary-chain.mjs';
 import { splitSlashCommand } from './commands.mjs';
+import {
+  formatAgents, formatCheckpoints, formatConfig, formatHistory,
+  parseRollbackArg, parseTimestampArg,
+} from './stock-commands.mjs';
 
 export { buildMemberPrompt, resolveMentions, MAX_PROMPT_CHARS, MAX_RECENT_MESSAGE_CHARS, TRUNCATION_MARK } from './room-protocol.mjs';
 
@@ -99,6 +103,7 @@ export class PluginRoom {
     // (launch_credentials_unavailable). A launch-unique title mints fresh
     // sessions under the current config.
     this.sessionTitle = this._mintSessionTitle();
+    this.memberSessionTitles = new Map();
     // Prompt-size ledger: in-memory ring owned by this Node room driver, with an
     // optional JSONL debug log when --prompt-size is on. Not plugin_db(): the
     // Python plugin host is a separate process and Node cannot call it directly.
@@ -176,6 +181,7 @@ export class PluginRoom {
     // A reconnect after a config change also needs fresh sessions, not the
     // same launch-frozen credentials.
     this.sessionTitle = this._mintSessionTitle();
+    this.memberSessionTitles = new Map();
     this.outboundBusy = false;
     this._notify();
     this.drainOutbound();
@@ -547,7 +553,7 @@ export class PluginRoom {
     const snap = await this.rpc('session.create', {
       profile: member.profile,
       source: 'tui',
-      title: this.sessionTitle,
+      title: this.memberSessionTitles.get(member.profile) || this.sessionTitle,
       hidden: true,
     });
     const sessionId = snap.session_id;
@@ -814,6 +820,15 @@ export class PluginRoom {
     const sessionId = await this.ensureSession(member);
     const directive = await this._slashDirective(member, sessionId, command);
     if (!directive) throw new Error(`/${command}: no reply from the gateway`);
+    if (directive.type === 'alias' && String(directive.target || '').trim()) {
+      const hops = Number(directive._hops || 0);
+      if (hops >= 5) throw new Error(`/${command}: alias loop`);
+      const target = String(directive.target).trim().replace(/^\//, '');
+      return this._runSlash(profile, target, `/${target}`);
+    }
+    if (directive.type === 'prefill' && String(directive.message || '').trim()) {
+      return { prefill: directive.message, notice: String(directive.notice || '').trim(), directive };
+    }
     if (directive.type === 'skill' && String(directive.message || '').trim()) {
       const threadId = `skill-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const userEvent = this._append('message.user', {
@@ -894,6 +909,166 @@ export class PluginRoom {
       output: output || `✓ /${String(command || '').trim()} done`,
     }, { kind: 'stage', id: 'command' });
     return { output: output || '', directive };
+  }
+
+  _logCommand(member, command, display, output) {
+    const text = String(output || '').trim() || `✓ /${String(command || '').trim()} done`;
+    const event = this._append('command.output', {
+      member_id: member.member_id,
+      profile: member.profile,
+      command: String(command || '').trim(),
+      display: String(display || '').trim(),
+      output: text,
+    }, { kind: 'stage', id: 'command' });
+    return { output: text, event };
+  }
+
+  async resetMemberSession(member) {
+    const old = this.sessions.get(member.profile);
+    if (old) {
+      try { await this.rpc('session.close', { session_id: old, profile: member.profile }); } catch { /* best effort */ }
+    }
+    this._dropSession(member.profile);
+    this.memberSessionTitles.set(member.profile, this._mintSessionTitle());
+    await this.ensureSession(member);
+    void this.refreshRuntime(member.profile);
+    return this._logCommand(member, 'new', '/new', `new session for ${member.profile}`);
+  }
+
+  async runStockCommand(profile, stock) {
+    const member = this.members.find((m) => m.profile === profile);
+    if (!member) throw new Error(`unknown profile: ${profile}`);
+    const name = stock && stock.name;
+    const arg = String((stock && stock.arg) || '');
+    const display = `/${(stock && stock.raw) || name}${arg ? ` ${arg}` : ''}`;
+    if (name === 'redraw') return { redraw: true, output: 'redraw' };
+    if (name === 'new') return this.resetMemberSession(member);
+    if (name === 'timestamps') {
+      const current = this.profileSettings.get(member.profile);
+      const parsed = parseTimestampArg(arg, current ? current.timestamps !== false : true);
+      if (parsed.mode === 'usage') return this._logCommand(member, 'timestamps', display, 'usage: /timestamps [on|off|status]');
+      if (parsed.mode === 'status') {
+        return this._logCommand(member, 'timestamps', display, `timestamps ${parsed.value ? 'on' : 'off'}`);
+      }
+      try {
+        await this.rpc('config.set', {
+          key: 'timestamps',
+          value: parsed.value ? 'on' : 'off',
+          profile: member.profile,
+        });
+      } catch (err) {
+        return this._logCommand(member, 'timestamps', display, `timestamps: ${err.message}`);
+      }
+      const prev = this.profileSettings.get(member.profile) || {};
+      this.profileSettings.set(member.profile, { ...prev, timestamps: parsed.value });
+      this._notify();
+      return { ...this._logCommand(member, 'timestamps', display, `timestamps ${parsed.value ? 'on' : 'off'}`), timestamps: parsed.value, profile: member.profile };
+    }
+    const sessionId = await this.ensureSession(member);
+    if (name === 'history') {
+      const result = await this.rpc('session.history', { session_id: sessionId, profile: member.profile });
+      return this._logCommand(member, 'history', display, formatHistory(result));
+    }
+    if (name === 'save') {
+      const result = await this.rpc('session.save', { session_id: sessionId, profile: member.profile });
+      const path = result && (result.file || result.path);
+      return this._logCommand(member, 'save', display, path ? `saved ${path}` : 'saved');
+    }
+    if (name === 'config') {
+      const result = await this.rpc('config.get', { key: 'full', session_id: sessionId, profile: member.profile });
+      return this._logCommand(member, 'config', display, formatConfig(result));
+    }
+    if (name === 'rollback') {
+      const parsed = parseRollbackArg(arg);
+      if (parsed.action === 'usage') {
+        return this._logCommand(member, 'rollback', display, 'usage: /rollback [list|diff <hash>|<hash|n> [--all]]');
+      }
+      if (parsed.action === 'list' || parsed.action === 'diff') {
+        const listed = await this.rpc('rollback.list', { session_id: sessionId, profile: member.profile });
+        return this._logCommand(member, 'rollback', display, formatCheckpoints(listed));
+      }
+      const restored = await this.rpc('rollback.restore', {
+        session_id: sessionId,
+        profile: member.profile,
+        hash: parsed.hash,
+        ...(parsed.file ? { file_path: parsed.file } : {}),
+        ...(parsed.all ? { all: true } : {}),
+      });
+      const ok = restored && restored.success !== false;
+      return this._logCommand(member, 'rollback', display, ok
+        ? `restored ${parsed.hash}`
+        : String((restored && (restored.error || restored.reason)) || 'rollback failed'));
+    }
+    if (name === 'agents') {
+      let agents = {};
+      let processes = {};
+      try { agents = await this.rpc('agents.list', { profile: member.profile }); } catch { agents = {}; }
+      try { processes = await this.rpc('process.list', { session_id: sessionId, profile: member.profile }); } catch { processes = {}; }
+      return this._logCommand(member, 'agents', display, formatAgents(agents, processes));
+    }
+    if (name === 'bg' || name === 'btw') {
+      if (!arg) return this._logCommand(member, name, display, `usage: /${name} <prompt>`);
+      const method = name === 'bg' ? 'prompt.background' : 'prompt.btw';
+      const result = await this.rpc(method, { session_id: sessionId, profile: member.profile, text: arg });
+      const task = result && result.task_id;
+      return this._logCommand(member, name, display, task ? `${name} ${task}` : `${name} started`);
+    }
+    if (name === 'branch') {
+      const result = await this.rpc('session.branch', {
+        session_id: sessionId,
+        profile: member.profile,
+        ...(arg ? { name: arg } : {}),
+      });
+      const nextId = result && result.session_id;
+      if (nextId) {
+        this._dropSession(member.profile);
+        this.sessions.set(member.profile, nextId);
+        this.sessionMembers.set(nextId, member);
+        this.touchSession(member.profile);
+        void this.refreshRuntime(member.profile);
+      }
+      return this._logCommand(member, 'branch', display, nextId
+        ? `branched to ${result.title || nextId}`
+        : 'branch failed');
+    }
+    if (name === 'model') {
+      if (!arg) {
+        const runtime = this.runtimes.get(member.profile) || {};
+        const current = runtime.model || '';
+        return this._logCommand(member, 'model', display, current
+          ? `model ${current}\nusage: /model <name> [--global|--once]`
+          : 'usage: /model <name> [--global|--once]');
+      }
+      const result = await this.rpc('config.set', {
+        key: 'model',
+        value: arg,
+        session_id: sessionId,
+        profile: member.profile,
+      });
+      if (result && result.confirm_required) {
+        return this._logCommand(member, 'model', display, result.confirm_message || result.warning || 'confirm required: re-run with the same model');
+      }
+      void this.refreshRuntime(member.profile);
+      const label = (result && result.value) || arg;
+      return this._logCommand(member, 'model', display, result && result.deferred
+        ? `model ${label} queued for the next turn`
+        : `model ${label}`);
+    }
+    if (name === 'resume') {
+      if (!arg) return this._logCommand(member, 'resume', display, 'usage: /resume <session_id>');
+      const result = await this.rpc('session.resume', { session_id: arg, profile: member.profile });
+      const nextId = (result && result.session_id) || arg;
+      this._dropSession(member.profile);
+      this.sessions.set(member.profile, nextId);
+      this.sessionMembers.set(nextId, member);
+      this.touchSession(member.profile);
+      void this.refreshRuntime(member.profile);
+      return this._logCommand(member, 'resume', display, `resumed ${nextId}`);
+    }
+    if (name === 'reload') {
+      return this._runSlash(member.profile, `reload${arg ? ` ${arg}` : ''}`, display);
+    }
+    throw new Error(`unsupported stock command: /${name}`);
   }
 
   async submitSkill(profile, command, display) {

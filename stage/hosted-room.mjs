@@ -1006,14 +1006,40 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     try {
       const result = await client.submitSkill(profile, command, display);
       if (result && result.event) applyEvents([result.event]);
+      if (result && result.prefill) return result;
       if (result && result.skill) {
         setNotice(`skill loaded: ${result.skill.name || command}`);
       } else if (result && result.output) {
         setNotice(String(result.output).split('\n')[0].slice(0, 200));
       }
-      return true;
+      return result || true;
     } catch (e) {
       setNotice(`skill: ${e.message}`);
+      return false;
+    }
+  }, [applyEvents]);
+
+  const runStockCommand = React.useCallback(async (profile, stock) => {
+    const client = clientRef.current;
+    if (!client) { setNotice('hosted room: not connected'); return false; }
+    try {
+      const result = await client.runStockCommand(profile, stock);
+      if (result && result.event) applyEvents([result.event]);
+      if (result && result.timestamps !== undefined && result.profile) {
+        const prev = profileSettingsRef.current.get(result.profile) || {};
+        profileSettingsRef.current.set(result.profile, { ...prev, timestamps: result.timestamps });
+        setBubbles((rows) => rows.map((bubble) => (
+          bubble && bubble.profile === result.profile
+            ? { ...bubble, timestamps: result.timestamps }
+            : bubble
+        )));
+      }
+      if (result && result.output) {
+        setNotice(String(result.output).split('\n')[0].slice(0, 200));
+      }
+      return result || true;
+    } catch (e) {
+      setNotice(`command: ${e.message}`);
       return false;
     }
   }, [applyEvents]);
@@ -1603,7 +1629,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
 
   return {
     bubbles: bubblesRef.current, statuses, notice, setNotice, tick, online, submit, approvals, respond,
-    loadSkillCatalog, peekSkillCatalog, submitSkill, attachClipboardImage, attachImage,
+    loadSkillCatalog, peekSkillCatalog, submitSkill, runStockCommand, attachClipboardImage, attachImage,
     redirectProfile, interruptProfile, skillsRevision,
     bootPhase, bootAt: bootAtRef.current,
     bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),

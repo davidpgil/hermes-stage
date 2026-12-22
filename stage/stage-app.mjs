@@ -6,6 +6,7 @@ import React from 'react';
 import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize, useStdin } from 'ink';
 import { resolveStatusSource } from './status.mjs';
 import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand, looksLikeSwarmOffer } from './commands.mjs';
+import { parseStockComposerCommand } from './stock-commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
@@ -666,13 +667,36 @@ function Stage({ redraw } = {}) {
       if (ok) resetComposerAfterSend();
       return;
     }
+    const stockCommand = parseStockComposerCommand(commandText);
+    if (stockCommand) {
+      if (!skillsProfile) {
+        room.setNotice('Commands load from a profile tab.');
+        return;
+      }
+      if (stockCommand.name === 'redraw') {
+        if (typeof redraw === 'function') redraw();
+        room.setNotice('redraw');
+        resetComposerAfterSend();
+        return;
+      }
+      const result = await room.runStockCommand(skillsProfile, stockCommand);
+      if (!result) return;
+      resetComposerAfterSend();
+      return;
+    }
     if (commandText.startsWith('/') && commandText !== '/continue') {
       if (!skillsProfile) {
         room.setNotice('Commands load from a profile tab.');
         return;
       }
-      const ok = await room.submitSkill(skillsProfile, commandText.slice(1), commandText);
-      if (ok) resetComposerAfterSend();
+      const result = await room.submitSkill(skillsProfile, commandText.slice(1), commandText);
+      if (!result) return;
+      if (result.prefill) {
+        draft.setText(String(result.prefill));
+        if (result.notice) room.setNotice(result.notice);
+        return;
+      }
+      resetComposerAfterSend();
       return;
     }
     const mentionCmd = commandText.match(/^@mention(?:\s+(.+))?$/i);
@@ -760,7 +784,7 @@ function Stage({ redraw } = {}) {
         room.setNotice('Offer: /stage swarm — named workers on the board; the coordinator synthesizes. Mentions only open a booth.');
       }
     }
-  }, [room, openPicker, view, skillsProfile, activeProfileRow, resetComposerAfterSend, statusBarMode, queuedImage, queueImage]);
+  }, [room, openPicker, view, skillsProfile, activeProfileRow, resetComposerAfterSend, statusBarMode, queuedImage, queueImage, redraw]);
 
   const commitPicker = React.useCallback((option) => {
     if (!option) return;

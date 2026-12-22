@@ -174,8 +174,12 @@ reply or round budget.
   row inserts its command; add an instruction and press Enter. Stage resolves
   the skill through the gateway and submits the expanded payload as that
   profile's turn. When `slash.exec` refuses a skill or dispatchable built-in,
-  Stage retries through `command.dispatch`. A registry command renders its
-  output as a command-tagged machine row.
+  Stage retries through `command.dispatch`. Stage also runs the stock composer
+  commands the gateway refuses as `slash.exec`: `/new`, `/history`, `/save`,
+  `/retry`, `/undo`, `/steer`, `/compress`, `/model`, `/config`, `/rollback`,
+  `/agents`, `/bg`, `/btw`, `/branch`, `/timestamps`, `/reload`, and `/resume`.
+  Client-only pickers such as `/palette` stay hidden. A registry command
+  renders its output as a command-tagged machine row.
 - **`/paste`** attaches the host clipboard image to the focused profile's next
   turn. **`/image <path>`** attaches a local image file the same way. A queued
   image shows a badge above the composer and is sent with that profile's next
