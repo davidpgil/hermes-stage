@@ -204,6 +204,27 @@ the worker rule (one short summary plus artifact paths, never the room
 transcript). Workers are Kanban worker processes spawned by the gateway; the
 brief is in the card. Persistent specialists are for standing roles only.
 
+## Threads and groups
+
+Every profile is a thread (`solo-<profile>`). A mention edge pulls profiles into
+the owner's thread as a group of up to `GROUP_CAP` (8) that shares one
+transcript: a user message naming a profile outside the thread extends the
+thread before the message lands, and a member reply citing a peer extends it
+when the reply lands. The thread id stays the owner's solo id, so the shared
+transcript, the per-thread state file, and the board tenant do not change.
+
+The group registry reuses the plugin store (`rooms` kind `group`, status
+`active`/`archived`, `updated_at`). The Node driver reads it read-only and
+writes the thread row through `stage/group-registry.py` (the `HERMES_STAGE_PY`
+helper pattern). `PluginRoom.addMember` / `removeMember` change the running
+thread's membership; a joining member starts at the current sequence, so the
+summary head carries the folded state. A group quiet for
+`HERMES_STAGE_GROUP_QUIET_MS` (default 10 min) is archived and its joined
+members return to their own threads. `ThreadSidebar` renders the rail: solo
+profile buttons, and for a group thread a `group · N` header followed by its
+member buttons. The `--activity` panel lists every install profile with its
+status, current tool, and group.
+
 ## Room awareness
 
 Room dialogue is public by design. `RoomDialogueLog` records `message.user` and

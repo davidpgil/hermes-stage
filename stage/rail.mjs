@@ -178,6 +178,7 @@ export function sidebarItemAt(area, row) {
 }
 
 export function ProfileSidebar(props) {
+  if (Array.isArray(props.threads) && props.threads.length) return React.createElement(ThreadSidebar, props);
   if (Array.isArray(props.rooms) && props.rooms.length) return React.createElement(MultiRoomSidebar, props);
   return React.createElement(SingleRoomSidebar, props);
 }
@@ -576,4 +577,219 @@ export function MultiRoomSidebar({
     hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
     ...windowItems.map((item) => (item.kind === 'room' ? renderRoomTab(item) : renderButton(item))),
     hasBelow ? markerRow('▼', list.length - scroll - actualWindow, 'sidebar-below') : null);
+}
+
+/** Flat thread cursor keys: a solo profile or a group header, then a group's members. */
+export function threadCursorKeys(threads) {
+  const keys = [];
+  for (const thread of Array.isArray(threads) ? threads : []) {
+    if (!thread || !thread.id) continue;
+    keys.push(`thread:${thread.id}`);
+    if (thread.group) {
+      for (const member of thread.members || []) {
+        if (member && member.name) keys.push(`member:${thread.id}:${member.name}`);
+      }
+    }
+  }
+  return keys;
+}
+
+export function nextThreadCursor(keys, current, dir) {
+  if (!keys.length) return current;
+  const idx = keys.indexOf(current);
+  if (idx < 0) return dir === 'up' || dir === 'left' ? keys[keys.length - 1] : keys[0];
+  if (dir === 'up' || dir === 'left') return keys[(idx - 1 + keys.length) % keys.length];
+  if (dir === 'down' || dir === 'right') return keys[(idx + 1) % keys.length];
+  return current;
+}
+
+/**
+ * Thread rail: every profile is a thread; a group thread renders a group header
+ * followed by its member buttons. The active thread's members come from the
+ * live roster (status and unread apply); an inactive thread's members render
+ * asleep. The whole list scrolls in whole buttons.
+ */
+export function ThreadSidebar({
+  threads, activeThreadId, view, cursor, unread, statuses, t, columns, tick,
+  registerClickArea, approvalNames = new Set(), height = 20, onVisibleProfiles = null,
+  skinMap = null,
+}) {
+  const metrics = railMetrics(columns);
+  const width = metrics.width;
+  const [scroll, setScroll] = React.useState(0);
+  const items = [];
+  for (const thread of threads) {
+    const isActive = thread.active;
+    const threadKey = `thread:${thread.id}`;
+    if (thread.group) {
+      items.push({
+        key: threadKey,
+        kind: 'group',
+        threadId: thread.id,
+        label: `group · ${thread.members.length}`,
+        active: isActive && view === 'stage',
+        pending: cursor === threadKey,
+        indicator: { glyph: isActive && view === 'stage' ? '▣' : '', color: t.muted, dim: true },
+      });
+      for (const member of thread.members) {
+        const key = `member:${thread.id}:${member.name}`;
+        const st = isActive ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
+        const count = isActive ? (unread[member.name] || 0) : 0;
+        items.push({
+          key,
+          kind: 'profile',
+          threadId: thread.id,
+          name: member.name,
+          label: member.name.split(' · ')[0],
+          color: tabAvatarColor(member, skinMap),
+          active: isActive && view === member.name,
+          pending: cursor === key,
+          asleep: st === 'not-ready',
+          indicator: tabIndicator({
+            status: st, count, needsApproval: isActive && approvalNames.has(member.name), tick, t,
+          }),
+        });
+      }
+    } else {
+      const member = thread.members[0];
+      if (!member) continue;
+      const st = isActive ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
+      const count = isActive ? (unread[member.name] || 0) : 0;
+      items.push({
+        key: threadKey,
+        kind: 'profile',
+        threadId: thread.id,
+        name: member.name,
+        label: member.name.split(' · ')[0],
+        color: tabAvatarColor(member, skinMap),
+        active: isActive,
+        pending: cursor === threadKey,
+        asleep: st === 'not-ready',
+        indicator: tabIndicator({
+          status: st, count, needsApproval: isActive && approvalNames.has(member.name), tick, t,
+        }),
+      });
+    }
+  }
+  const available = Math.max(SIDEBAR_ROW_STRIDE, height - 2);
+  const windowHeight = Math.max(1, Math.floor(available / SIDEBAR_ROW_STRIDE));
+  const scrollMode = items.length > windowHeight;
+  const actualWindow = scrollMode ? windowHeight : items.length;
+  const maxScroll = Math.max(0, items.length - actualWindow);
+  const selectedIndex = items.findIndex((item) => item.key === cursor);
+  const manualScrollRef = React.useRef(false);
+
+  React.useEffect(() => {
+    manualScrollRef.current = false;
+  }, [cursor, view, activeThreadId]);
+
+  React.useEffect(() => {
+    if (!scrollMode) {
+      manualScrollRef.current = false;
+      if (scroll !== 0) setScroll(0);
+      return;
+    }
+    if (manualScrollRef.current) {
+      if (scroll > maxScroll) setScroll(maxScroll);
+      return;
+    }
+    const idx = selectedIndex < 0 ? 0 : selectedIndex;
+    if (idx < scroll) setScroll(idx);
+    else if (idx >= scroll + actualWindow) setScroll(Math.min(maxScroll, idx - actualWindow + 1));
+  }, [scrollMode, actualWindow, selectedIndex, scroll, maxScroll]);
+
+  const windowItems = items.slice(scroll, scroll + actualWindow);
+  const windowKeyList = windowItems.map((item) => item.key);
+  const windowKeySignature = windowKeyList.join('\u001f');
+  const hasAbove = scrollMode && scroll > 0;
+  const hasBelow = scrollMode && scroll + actualWindow < items.length;
+  const rowRef = React.useRef(null);
+  const clickRows = [];
+  let clickY = hasAbove ? 1 : 0;
+  for (const item of windowItems) {
+    clickRows.push({ key: item.key, start: clickY, rows: RAIL_BUTTON_ROWS });
+    clickY += RAIL_BUTTON_ROWS;
+  }
+
+  React.useEffect(() => {
+    if (!onVisibleProfiles) return;
+    const names = windowItems
+      .filter((item) => item.kind === 'profile' && item.threadId === activeThreadId)
+      .map((item) => item.name);
+    onVisibleProfiles(names);
+  }, [onVisibleProfiles, windowKeySignature, activeThreadId]);
+
+  useClickArea(rowRef, {
+    key: 'sidebar',
+    kind: 'sidebar',
+    registerClickArea,
+    build: () => ({
+      rows: clickRows,
+      onScroll: (delta) => {
+        manualScrollRef.current = true;
+        setScroll((current) => nextTabScroll(current, delta, maxScroll + 1));
+      },
+    }),
+    deps: [scroll, actualWindow, items.length, windowKeySignature, activeThreadId],
+  });
+
+  const markerRow = (glyph, count, key) => React.createElement(Text, {
+    key, width: metrics.roomWidth, color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, `${glyph} ${count} more`);
+
+  const renderGroupHeader = (item) => {
+    const labelWidth = Math.max(3, metrics.roomWidth - 2);
+    const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
+    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
+    const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
+    return React.createElement(Box, {
+      key: `sidebar-${item.key}`,
+      width: metrics.roomWidth,
+      flexShrink: 0,
+      height: RAIL_BUTTON_ROWS,
+      flexDirection: 'row',
+    },
+      React.createElement(Text, { color: item.active ? (t.primary || '#FFD700') : t.muted, bold: item.active || item.pending }, glyph),
+      React.createElement(Text, { color: item.active ? (t.primary || '#FFD700') : t.muted, bold: item.active || item.pending, underline: item.pending, wrap: 'truncate-end' }, ` ${label}`));
+  };
+
+  const renderButton = (item) => {
+    const buttonWidth = metrics.memberWidth;
+    const labelWidth = Math.max(3, buttonWidth - 8);
+    const label = fitText(item.label, labelWidth).padEnd(labelWidth, ' ');
+    const indicator = item.indicator || { glyph: '', color: t.muted, dim: false };
+    const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
+    const activeBg = item.active ? '#262626' : undefined;
+    const borderColor = item.active
+      ? (t.primary || '#FFD700')
+      : item.pending ? (t.accent || '#f22c3b') : item.asleep ? '#2f2f2f' : '#3f3f3f';
+    const fg = item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text;
+    return React.createElement(Box, {
+      key: `sidebar-${item.key}`,
+      width: buttonWidth,
+      marginLeft: metrics.inset,
+      flexShrink: 0,
+      height: RAIL_BUTTON_ROWS,
+      flexDirection: 'row',
+      borderStyle: 'round',
+      borderColor,
+      backgroundColor: activeBg,
+      borderBackgroundColor: activeBg,
+    },
+      React.createElement(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
+      React.createElement(Text, { color: item.color }, '██'),
+      React.createElement(Text, { color: fg, bold: item.active || item.pending, underline: item.pending, dimColor: item.asleep }, ` ${label}`));
+  };
+
+  return React.createElement(Box, {
+    ref: rowRef,
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    width,
+    flexShrink: 0,
+    paddingRight: metrics.gap,
+  },
+    hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
+    ...windowItems.map((item) => (item.kind === 'group' ? renderGroupHeader(item) : renderButton(item))),
+    hasBelow ? markerRow('▼', items.length - scroll - actualWindow, 'sidebar-below') : null);
 }

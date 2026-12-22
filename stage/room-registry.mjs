@@ -11,10 +11,27 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-export const ROOM_KINDS = ['coordinator', 'work', 'bulletin'];
-export const ROOM_CAP = { coordinator: 8, work: 6, bulletin: 8 };
+export const ROOM_KINDS = ['coordinator', 'work', 'bulletin', 'group'];
+export const ROOM_CAP = { coordinator: 8, work: 6, bulletin: 8, group: 8 };
 export const DEFAULT_ROOM_ID = 'stage';
 export const DEFAULT_ROOM_NAME = 'Hermes Stage Room';
+export const THREAD_KIND = 'group';
+export const SOLO_PREFIX = 'solo-';
+
+/** A profile's own thread id. A thread that gains members keeps this id. */
+export function threadIdFor(profile) {
+  const name = String(profile || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+  return `${SOLO_PREFIX}${name || 'default'}`;
+}
+
+export function threadOwner(threadId) {
+  const id = String(threadId || '');
+  return id.startsWith(SOLO_PREFIX) ? id.slice(SOLO_PREFIX.length) : '';
+}
+
+export function isThreadId(threadId) {
+  return String(threadId || '').startsWith(SOLO_PREFIX);
+}
 
 export function roomDbPath(home = '') {
   const base = String(home || '').trim().replace(/\/+$/, '');
@@ -63,7 +80,10 @@ export function readRooms(dbPath) {
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
     db.exec('PRAGMA busy_timeout = 5000');
-    const rooms = db.prepare('SELECT id, name, kind, coordinator, board FROM rooms ORDER BY id').all();
+    const columns = new Set(db.prepare('PRAGMA table_info(rooms)').all().map((row) => String(row.name)));
+    const statusCol = columns.has('status') ? ', status' : '';
+    const updatedCol = columns.has('updated_at') ? ', updated_at' : '';
+    const rooms = db.prepare(`SELECT id, name, kind, coordinator, board${statusCol}${updatedCol} FROM rooms ORDER BY id`).all();
     const members = db.prepare('SELECT room_id, profile FROM room_members ORDER BY profile').all();
     const byRoom = new Map();
     for (const row of members) {
@@ -79,6 +99,8 @@ export function readRooms(dbPath) {
         kind,
         coordinator: String(row.coordinator || 'default'),
         board: String(row.board || ''),
+        status: String(row.status || 'active'),
+        updated_at: Number(row.updated_at || 0),
         members: (byRoom.get(row.id) || []).slice(0, ROOM_CAP[kind]),
       };
     });
@@ -87,6 +109,51 @@ export function readRooms(dbPath) {
   } finally {
     try { db?.close(); } catch { /* the next read retries */ }
   }
+}
+
+/** Active group threads (kind 'group', status 'active') with their members. */
+export function readThreads(dbPath) {
+  return readRooms(dbPath).filter((room) => room.kind === THREAD_KIND && room.status !== 'archived');
+}
+
+/**
+ * Thread model: every profile is a thread; a registry group row turns its
+ * owner's thread into a group thread (2 to 8 members) that shares one
+ * transcript. The active thread's members come from the live roster (status and
+ * unread apply); an inactive thread's members come from the registry.
+ */
+export function threadsModel({
+  registry = [], profiles = [], activeThreadId = '', activeMembers = [], memberRow = () => null,
+} = {}) {
+  const groups = (Array.isArray(registry) ? registry : []).filter((room) => (
+    room && room.kind === THREAD_KIND && room.status !== 'archived'
+    && Array.isArray(room.members) && room.members.length >= 2
+  ));
+  const activeById = new Map((activeMembers || []).map((m) => [m.profile, m]));
+  const grouped = new Set();
+  const list = [];
+  for (const group of groups) {
+    const members = group.members
+      .map((profile) => (activeThreadId === group.id ? activeById.get(profile) : null) || memberRow(profile))
+      .filter(Boolean);
+    if (members.length < 2) continue;
+    for (const m of members) grouped.add(m.profile);
+    list.push({
+      id: group.id, owner: threadOwner(group.id), name: group.name,
+      group: true, active: activeThreadId === group.id, members,
+    });
+  }
+  for (const p of profiles) {
+    const name = p && (p.name || p.profile);
+    if (!name || grouped.has(name)) continue;
+    const id = threadIdFor(name);
+    const members = activeThreadId === id ? activeMembers : [memberRow(name)].filter(Boolean);
+    list.push({
+      id, owner: name, name: members[0] ? members[0].name : name,
+      group: false, active: activeThreadId === id, members,
+    });
+  }
+  return list;
 }
 
 export function defaultRoom() {

@@ -4,6 +4,27 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.18.0] - 2026-12-21
+
+### Added
+
+- Dynamic threads and groups: every profile is its own thread (`solo-<profile>`);
+  a mention edge (a user message naming a profile outside the thread, or a
+  member reply citing a peer) pulls profiles into the owner's thread as a group
+  of up to 8 that shares one transcript. The thread id stays the owner's solo
+  id, so the shared transcript and the board tenant do not change.
+- The group registry reuses the plugin store (`rooms` kind `group`, status
+  `active`/`archived`, `updated_at`); the Node driver writes it through the
+  `stage/group-registry.py` helper (the `HERMES_STAGE_PY` pattern). A quiet
+  group (`HERMES_STAGE_GROUP_QUIET_MS`, default 10 min) archives and its members
+  return to their own threads.
+- The rail lists profile threads; a group thread renders a `group · N` header
+  followed by its member buttons. The STAGE room tab is gone.
+- `hermes-stage --activity` (`HERMES_STAGE_ACTIVITY=1`) shows the all-profile
+  activity panel: one row per profile with status, current tool, and group.
+- `PluginRoom.addMember` / `removeMember` for dynamic membership; a joining
+  member starts at the current sequence.
+
 ## [1.17.1] - 2026-12-21
 
 ### Fixed

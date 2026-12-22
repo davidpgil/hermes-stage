@@ -109,6 +109,12 @@ reason: it is an in-memory ring in the room driver, not a `plugin_db()` table.
   the `board_state` tool (tenant-filtered, bounded to 50 cards). The `--board`
   panel reads the same DB read-only through `boardSummary` (counts plus the
   first open card).
+- **Group thread writes:** the Node room driver writes a group thread row
+  (`rooms` kind `group`, status `active`/`archived`, `updated_at`) through
+  `stage/group-registry.py`, a small Python helper subprocess launched with
+  `HERMES_STAGE_PY` (the `profile-capacity.py` pattern). The helper writes the
+  same plugin store (`plugin-data/hermes-stage/data.db`) with `busy_timeout`;
+  the Python plugin host owns the tables and sees each change.
 - **Room tag contract:** a room-tagged card carries `tenant = <room id>` (the
   default room is `stage`). A card without the room's tenant never appears in
   the room mirror or `board_state`.

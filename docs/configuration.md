@@ -77,6 +77,22 @@ A turn over the wake limit or the token budget is deferred with `turn.deferred`
 The capacity probe is display-only; admission is the gateway's per-session busy
 FIFO and the Kanban board bounds work processes.
 
+## Threads and groups
+
+- `HERMES_STAGE_GROUP_CAP`: group thread membership cap (default 8, clamped 2
+  to 8). A mention that would exceed the cap does not pull the extra profile in.
+- `HERMES_STAGE_GROUP_QUIET_MS`: quiet time before a group thread archives and
+  its members return to their own threads (default 10 min, minimum 60 s).
+- `HERMES_STAGE_ACTIVITY`: set `1` to show the all-profile activity panel;
+  `hermes-stage --activity` sets it.
+
+Every profile is a thread (`solo-<profile>`). A mention edge extends the owner's
+thread into a group (up to 8) that shares one transcript; the thread id stays
+the owner's solo id. The group registry reuses the plugin store (`rooms` kind
+`group`, status `active`/`archived`); the Node driver writes it through
+`stage/group-registry.py`. The rail lists the threads; a group thread renders a
+`group · N` header followed by its member buttons.
+
 ## Swarm and the board
 
 A room-tagged Kanban card carries `tenant = <room id>` (default room `stage`).

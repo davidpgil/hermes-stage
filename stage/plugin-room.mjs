@@ -218,6 +218,30 @@ export class PluginRoom {
     return { room };
   }
 
+  /**
+   * Add a member to the running thread (a mention pulled it into the group).
+   * A member joining an existing thread starts at the current sequence so it
+   * does not replay the backlog; the summary head carries the folded state.
+   */
+  addMember(member) {
+    if (!member || !member.profile) return false;
+    if (this.members.some((m) => m.profile === member.profile)) return false;
+    this.members.push(member);
+    if (!this.dialogueLog.cursors.has(member.profile)) {
+      this.dialogueLog.cursors.set(member.profile, this.dialogueLog.seq);
+    }
+    return true;
+  }
+
+  /** Remove a member from the running thread (the group dissolved). */
+  removeMember(profile) {
+    const before = this.members.length;
+    this.members = this.members.filter((m) => m.profile !== profile);
+    if (this.members.length === before) return false;
+    this._dropSession(profile);
+    return true;
+  }
+
   _append(kind, payload, actor = { kind: 'gateway', id: 'stage-plugin' }) {
     const event = this.store.append(kind, payload, actor);
     this.dialogueLog.record(event, this.members);

@@ -8,8 +8,8 @@ import { resolveStatusSource } from './status.mjs';
 import { AT_COMMANDS, AT_BACK, slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand } from './commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
-import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
-import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel } from './status-board.mjs';
+import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
+import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, ActivityPanel } from './status-board.mjs';
 import { wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, COMPOSER_MAX_LINES } from './composer.mjs';
 import { ComposerHost, createComposerStore, slashModel } from './composer-host.mjs';
 import { expandTokens, stripPasteChips } from './paste.mjs';
@@ -21,7 +21,7 @@ import { TranscriptScrollbar, BlankColumn, TimelineRail } from './scroll-columns
 import { buildTheme, displayBubble, lensBubbles, resolveUserTargets, approvalsForProfile } from './stage-model.mjs';
 import { BootFrame, StageTitleScreen } from './stage-chrome.mjs';
 import { useHostedRoom } from './hosted-room.mjs';
-import { STAGE_VERSION, promptSizeEnabled, boardEnabled, ROOM_ID } from './stage-config.mjs';
+import { STAGE_VERSION, promptSizeEnabled, boardEnabled, activityEnabled, ROOM_ID } from './stage-config.mjs';
 
 const h = React.createElement;
 
@@ -189,21 +189,24 @@ function Stage({ redraw } = {}) {
   // button renders the dim empty-circle state; selecting it shows history
   // without waking the profile.
   const tabRoster = orderedRoster;
-  const railRooms = room.rooms || [];
-  const railKeys = railCursorKeys(railRooms);
+  const railThreads = room.threads || [];
+  const railKeys = threadCursorKeys(railThreads);
   const railKeySignature = railKeys.join('|');
   const railTargets = React.useMemo(() => {
     const map = new Map();
-    for (const r of railRooms) {
-      map.set(`room:${r.id}`, { roomId: r.id, lens: 'stage' });
-      for (const m of r.members || []) map.set(`member:${r.id}:${m.name}`, { roomId: r.id, lens: m.name });
+    for (const t of railThreads) {
+      map.set(`thread:${t.id}`, { roomId: t.id, lens: 'stage' });
+      if (t.group) {
+        for (const m of t.members || []) map.set(`member:${t.id}:${m.name}`, { roomId: t.id, lens: m.name });
+      }
     }
     return map;
-  }, [railRooms]);
-  const [tabCursor, setTabCursor] = React.useState(`room:${ROOM_ID}`);
-  const tabCursorRef = React.useRef(`room:${ROOM_ID}`);
+  }, [railThreads]);
+  const [tabCursor, setTabCursor] = React.useState(`thread:${ROOM_ID}`);
+  const tabCursorRef = React.useRef(`thread:${ROOM_ID}`);
   tabCursorRef.current = tabCursor;
   const pendingLensRef = React.useRef(null);
+  const activeThread = room.threadId || activeRoomId;
   const copyBubble = React.useCallback((text) => {
     const ok = copyToClipboard(text);
     if (!ok) room.setNotice('copy failed');
@@ -375,7 +378,13 @@ function Stage({ redraw } = {}) {
   const promptSizeVisible = !!promptSizeEntry;
   const boardEntry = boardEnabled() ? room.boardState() : null;
   const boardVisible = !!boardEntry;
-  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + (promptSizeVisible ? 1 : 0) + (boardVisible ? 1 : 0) + composerRows + 1 + (room.notice ? 1 : 0) + (queuedImageVisible ? 1 : 0);
+  const activityRowsList = activityEnabled() ? (room.activity || []) : [];
+  const activityMaxRows = 8;
+  const activityVisible = activityRowsList.length > 0;
+  const activityRows = activityVisible
+    ? Math.min(activityRowsList.length, activityMaxRows) + (activityRowsList.length > activityMaxRows ? 1 : 0)
+    : 0;
+  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + (promptSizeVisible ? 1 : 0) + (boardVisible ? 1 : 0) + activityRows + composerRows + 1 + (room.notice ? 1 : 0) + (queuedImageVisible ? 1 : 0);
   const menuBudget = Math.max(0, rows - 1 - fixedChromeRows - 3);
   const approval = viewApproval;
   const maxApprovalRows = approval
@@ -769,8 +778,8 @@ function Stage({ redraw } = {}) {
   }, [pickerMode, room]);
 
   const lensKey = React.useCallback((lens) => (
-    lens === 'stage' ? `room:${activeRoomId}` : `member:${activeRoomId}:${lens}`
-  ), [activeRoomId]);
+    lens === 'stage' ? `thread:${activeThread}` : `member:${activeThread}:${lens}`
+  ), [activeThread]);
 
   const switchView = React.useCallback((next) => {
     const key = lensKey(next);
@@ -802,11 +811,11 @@ function Stage({ redraw } = {}) {
 
   const switchRoom = React.useCallback((nextRoomId, lens = 'stage') => {
     const target = lens || 'stage';
-    if (nextRoomId === activeRoomId) {
+    if (nextRoomId === activeThread) {
       switchView(target);
       return;
     }
-    const key = target === 'stage' ? `room:${nextRoomId}` : `member:${nextRoomId}:${target}`;
+    const key = target === 'stage' ? `thread:${nextRoomId}` : `member:${nextRoomId}:${target}`;
     pendingLensRef.current = target === 'stage' ? null : target;
     lastLensRef.current = target === 'stage' ? '' : target;
     setActiveRoomId(nextRoomId);
@@ -814,17 +823,17 @@ function Stage({ redraw } = {}) {
     setView(target);
     setTabCursor(key);
     tabCursorRef.current = key;
-  }, [activeRoomId, switchView]);
+  }, [activeThread, switchView]);
 
   const activateRailKey = React.useCallback((key) => {
     const target = railTargets.get(key);
     if (!target) return;
-    if (target.roomId !== activeRoomId) {
+    if (target.roomId !== activeThread) {
       switchRoom(target.roomId, target.lens);
       return;
     }
     switchView(target.lens);
-  }, [railTargets, activeRoomId, switchRoom, switchView]);
+  }, [railTargets, activeThread, switchRoom, switchView]);
 
   React.useEffect(() => {
     if (pendingLensRef.current) return;
@@ -861,14 +870,14 @@ function Stage({ redraw } = {}) {
 
   const moveView = React.useCallback((dir) => {
     if (!railKeys.length) return false;
-    const next = nextRailCursor(railKeys, tabCursorRef.current, dir, railRooms.length > 1);
+    const next = nextThreadCursor(railKeys, tabCursorRef.current, dir);
     if (next === tabCursorRef.current) return false;
     // Arrow keys move only the rail cursor. The active lens and transcript stay
     // put until Enter (or a click) activates the cursor.
     tabCursorRef.current = next;
     setTabCursor(next);
     return true;
-  }, [railKeys, railRooms.length]);
+  }, [railKeys]);
 
   React.useEffect(() => {
     if (!railKeys.length) return;
@@ -1456,6 +1465,9 @@ function Stage({ redraw } = {}) {
   const boardPanel = boardVisible
     ? h(BoardPanel, { board: boardEntry, t, columns: bodyWidth })
     : null;
+  const activityPanel = activityVisible
+    ? h(ActivityPanel, { activity: activityRowsList, t, columns: bodyWidth, maxRows: activityMaxRows })
+    : null;
   const bottomRule = h(Text, {
     key: 'bottom-rule',
     color: t.border,
@@ -1604,6 +1616,7 @@ function Stage({ redraw } = {}) {
     statusBarBottom,
     promptSizePanel,
     boardPanel,
+    activityPanel,
     bottomRule);
 
   return h(Box, { flexDirection: 'column', paddingX: 1, height: rows },
@@ -1612,8 +1625,8 @@ function Stage({ redraw } = {}) {
     h(Box, { flexDirection: 'row', width: '100%', height: Math.max(6, rows - 1), flexShrink: 0 },
       h(ProfileSidebar, {
         tabs,
-        rooms: railRooms,
-        activeRoomId,
+        threads: railThreads,
+        activeThreadId: activeThread,
         view,
         cursor: tabCursor,
         unread: room.unread,

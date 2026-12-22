@@ -20,8 +20,10 @@ import { connectRaw } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { loadRoomSnapshot, saveRoomState, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
-import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, MAX_ROOM_MEMBERS, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
-import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, railRoomsModel, DEFAULT_ROOM_ID } from './room-registry.mjs';
+import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, MAX_ROOM_MEMBERS, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
+import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, isThreadId, THREAD_KIND, threadsModel } from './room-registry.mjs';
+import { resolveMentions } from './room-protocol.mjs';
+import { writeGroup } from './group-write.mjs';
 import { needsAnimationTick } from './status.mjs';
 
 // A cron report keeps its profile visible briefly after the report lands; the
@@ -82,7 +84,8 @@ export function useTransientNotice(setNotice, defaultMs = 3000) {
 }
 
 export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_ID) {
-  const statePath = roomStatePathFor(roomId, ROOM_STATE_PATH);
+  const resolvedThreadId = roomId && roomId !== DEFAULT_ROOM_ID ? roomId : threadIdFor('default');
+  const statePath = roomStatePathFor(resolvedThreadId, ROOM_STATE_PATH);
   const initialSnapshotRef = React.useRef(null);
   if (initialSnapshotRef.current === null) initialSnapshotRef.current = loadRoomSnapshot(statePath);
   const [bubbles, setBubbles] = React.useState(() => initialSnapshotRef.current.bubbles);
@@ -160,6 +163,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const presenceRef = React.useRef({ awake: {}, holdUntil: {} });
   const cronSeenRef = React.useRef(new Set());
   const feedRef = React.useRef(null);
+  const threadIdRef = React.useRef('');
+  const launchThreadRef = React.useRef('');
+  const lastActivityRef = React.useRef(Date.now());
+  const extendThreadRef = React.useRef(null);
+  const [launchThreadId, setLaunchThreadId] = React.useState('');
 
   const normCron = React.useCallback((text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 400), []);
 
@@ -383,6 +391,12 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         statusPatch[m.name] = 'streaming…';
         thinkPatch[m.name] = true;
         toolOps.push({ kind: 'clear', memberName: m.name });
+        // A member reply that cites a peer pulls the peer into the thread
+        // (cap GROUP_CAP), so the peer answers in the same shared transcript.
+        const cited = Array.isArray(payload.peer_targets)
+          ? payload.peer_targets.filter((p) => typeof p === 'string' && p)
+          : [];
+        if (cited.length) void extendThreadRef.current?.(cited);
         if (at > bootAtRef.current) {
           markAwake(m.profile);
           if (viewRef.current !== m.name && payload.passed !== true) {
@@ -758,6 +772,132 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     return body;
   }, []);
 
+  /**
+   * Rebuild the active thread's roster, bots, and member map from a profile
+   * list. Used when a mention pulls a profile into the thread or a group
+   * dissolves and its members return to their own threads.
+   */
+  const applyThreadMembers = React.useCallback((profiles) => {
+    const rows = profilesRef.current;
+    const byName = new Map(rows.map((p) => [p.name, p]));
+    const memberMap = new Map();
+    const roster = [];
+    const bots = [];
+    const statuses = {};
+    const runtimes = {};
+    for (const profile of profiles) {
+      const p = byName.get(profile);
+      if (!p) continue;
+      const skin = skinForProfile(profileSkinsRef.current, p.name, skinRef.current);
+      const palette = buildTheme(skin);
+      const name = displayName(p, skin, defaultAgentRef.current);
+      const timestamps = profileTimestamps(profileSettingsRef.current.get(p.name));
+      const icon = p.is_default ? profileIcon(p, skin) : '';
+      memberMap.set(`m-${p.name}`, {
+        memberId: `m-${p.name}`, profile: p.name, handle: p.name, name,
+        color: palette.label, borderColor: palette.bubbleBorder || palette.border,
+        icon, timestamps, passAck: skinPassAck(skin) || '*nods*',
+      });
+      roster.push({
+        profile: p.name, name, isDefault: !!p.is_default, icon, connected: false,
+        model: p.model || '', home: p.path || '', timestamps,
+      });
+      bots.push({
+        name, profile: p.name, color: palette.label, borderColor: palette.bubbleBorder || palette.border,
+        icon, primary: !!p.is_default, modelHint: p.model || '', timestamps,
+        home: p.path || '', endpoint: '', offline: false, placeholder: false,
+      });
+      statuses[name] = 'not-ready';
+      runtimes[name] = { model: p.model || '' };
+    }
+    membersRef.current = memberMap;
+    rosterRef.current = roster;
+    botsRef.current = bots;
+    setRoster(roster);
+    setStatuses((prev) => {
+      const next = {};
+      for (const row of roster) next[row.name] = prev[row.name] || statuses[row.name];
+      return next;
+    });
+    setRuntimes((prev) => {
+      const next = {};
+      for (const row of roster) next[row.name] = prev[row.name] || runtimes[row.name];
+      return next;
+    });
+  }, []);
+
+  /**
+   * A mention edge pulls profiles into the active thread (cap GROUP_CAP). The
+   * thread id stays the owner's solo id, so the shared transcript and the
+   * board tenant do not change; the registry row records the membership.
+   */
+  const extendThread = React.useCallback(async (profiles) => {
+    const client = clientRef.current;
+    if (!client) return [];
+    const current = [...membersRef.current.values()].map((m) => m.profile);
+    const wanted = [];
+    for (const profile of profiles) {
+      if (!profile || current.includes(profile) || wanted.includes(profile)) continue;
+      wanted.push(profile);
+    }
+    const room = Math.max(0, GROUP_CAP - current.length);
+    const added = wanted.slice(0, room);
+    if (!added.length) return [];
+    const next = [...current, ...added];
+    const rows = profilesRef.current;
+    const byName = new Map(rows.map((p) => [p.name, p]));
+    const members = added.map((profile) => {
+      const p = byName.get(profile);
+      if (!p) return null;
+      const skin = skinForProfile(profileSkinsRef.current, p.name, skinRef.current);
+      return {
+        member_id: `m-${p.name}`, profile: p.name, handle: p.name,
+        display_name: displayName(p, skin, defaultAgentRef.current),
+        passAck: skinPassAck(skin) || '*nods*',
+      };
+    }).filter(Boolean);
+    for (const member of members) client.addMember(member);
+    const threadId = threadIdRef.current;
+    const names = next.map((profile) => {
+      const p = byName.get(profile);
+      return p ? displayName(p, skinForProfile(profileSkinsRef.current, p.name, skinRef.current), defaultAgentRef.current) : profile;
+    });
+    void writeGroup(DEFAULT_HOME, 'upsert', {
+      id: threadId, name: names.join(', '), members: next, status: 'active', updated_at: Date.now(),
+    }).then(() => setRegistryRooms(readRooms(roomDbPath(DEFAULT_HOME))));
+    applyThreadMembers(next);
+    lastActivityRef.current = Date.now();
+    return added;
+  }, [applyThreadMembers]);
+
+  extendThreadRef.current = extendThread;
+
+  /** Quiet group: archive the thread and return the joined members to their own threads. */
+  const dissolveThread = React.useCallback(async () => {
+    const client = clientRef.current;
+    const threadId = threadIdRef.current;
+    const current = [...membersRef.current.values()].map((m) => m.profile);
+    if (current.length <= 1) return;
+    const owner = threadOwner(threadId);
+    const keep = owner && current.includes(owner) ? owner : current[0];
+    const leaving = current.filter((profile) => profile !== keep);
+    for (const profile of leaving) client?.removeMember(profile);
+    void writeGroup(DEFAULT_HOME, 'archive', { id: threadId, updated_at: Date.now() })
+      .then(() => setRegistryRooms(readRooms(roomDbPath(DEFAULT_HOME))));
+    applyThreadMembers([keep]);
+    lastActivityRef.current = Date.now();
+  }, [applyThreadMembers]);
+
+  React.useEffect(() => {
+    const timer = setInterval(() => {
+      const current = [...membersRef.current.values()].map((m) => m.profile);
+      if (current.length <= 1) return;
+      if (Date.now() - lastActivityRef.current < GROUP_QUIET_MS) return;
+      void dissolveThread();
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [dissolveThread]);
+
   const submit = React.useCallback(async (text, defaultTarget, opts = {}) => {
     const client = clientRef.current;
     if (!client) { setNotice('hosted room: not connected'); return false; }
@@ -805,6 +945,18 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         display = `@${target.profile} ${display}`;
         routeText = `@${target.profile} ${routeText}`.trim();
       }
+    }
+    // A mention of a profile outside this thread pulls it into the thread
+    // before the message lands, so the shared transcript carries the message
+    // and the mentioned profile answers in it.
+    const allMembers = profilesRef.current.map((p) => ({
+      profile: p.name, handle: p.name, display_name: p.display_name || p.name,
+    }));
+    const mentioned = resolveMentions(routeText, allMembers);
+    const currentProfiles = [...membersRef.current.values()].map((m) => m.profile);
+    const outside = mentioned.filter((p) => !currentProfiles.includes(p));
+    if (outside.length && currentProfiles.length + outside.length >= 2) {
+      await extendThread(outside);
     }
     try {
       const result = await client.send(body, {
@@ -1107,35 +1259,48 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
         profilesRef.current = rows;
 
-        let selected = PROFILE_FILTER ? rows.filter((p) => PROFILE_FILTER.has(p.name)) : rows;
         const defaultRow = rows.find((p) => p.is_default);
-        if (defaultRow && !selected.some((p) => p.is_default)) selected = [defaultRow, ...selected];
-        if (!selected.length) selected = rows.filter((p) => p.is_default);
-        selected.sort((a, b) => {
-          if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
-          if (PROFILE_RANK) {
-            const ra = PROFILE_RANK.get(a.name);
-            const rb = PROFILE_RANK.get(b.name);
-            return (ra === undefined ? 1e9 : ra) - (rb === undefined ? 1e9 : rb);
-          }
-          return 0;
-        });
-        // Room membership cap: a single room never carries the whole install
-        // roster in its header. The rest of the install is available on demand
-        // through the list_members tool.
-        if (selected.length > MAX_ROOM_MEMBERS) selected = selected.slice(0, MAX_ROOM_MEMBERS);
-        launchSelectionRef.current = selected;
-        // Explicit room membership from the registry (plugin_db) wins when the
-        // room exists: a room is a small fixed-membership team, not the install.
+        const nameFor = (p) => displayName(p, skinForProfile(profileSkinsRef.current, p.name, skinRef.current), defaultAgentRef.current);
+        const launchThread = threadIdFor(defaultRow ? defaultRow.name : (rows[0] ? rows[0].name : 'default'));
+        launchThreadRef.current = launchThread;
+        setLaunchThreadId(launchThread);
         const registry = readRooms(roomDbPath(DEFAULT_HOME));
         setRegistryRooms(registry);
-        const registered = registry.find((room) => room.id === roomId) || null;
-        const roomName = registered ? registered.name : (roomId === DEFAULT_ROOM_ID ? 'STAGE' : roomId);
-        if (registered && registered.members.length) {
-          const wanted = new Set(registered.members);
-          const explicit = rows.filter((p) => wanted.has(p.name));
-          if (explicit.length) selected = explicit.slice(0, MAX_ROOM_MEMBERS);
+        const threadId = roomId && roomId !== DEFAULT_ROOM_ID ? roomId : launchThread;
+        threadIdRef.current = threadId;
+        const threadRow = registry.find((room) => room.id === threadId && room.kind === THREAD_KIND && room.status !== 'archived') || null;
+        let selected;
+        let roomName;
+        if (threadRow && threadRow.members.length) {
+          const wanted = new Set(threadRow.members);
+          const owner = threadOwner(threadId);
+          selected = rows.filter((p) => wanted.has(p.name));
+          selected.sort((a, b) => (a.name === owner ? -1 : 0) - (b.name === owner ? -1 : 0));
+          roomName = threadRow.name || selected.map(nameFor).join(', ');
+        } else if (isThreadId(threadId)) {
+          const owner = threadOwner(threadId);
+          selected = rows.filter((p) => p.name === owner);
+          if (!selected.length) selected = defaultRow ? [defaultRow] : rows.slice(0, 1);
+          roomName = selected.map(nameFor).join(', ');
+        } else {
+          // Legacy launch room (ROOM_ID 'stage' with no thread): the launch roster.
+          selected = PROFILE_FILTER ? rows.filter((p) => PROFILE_FILTER.has(p.name)) : rows;
+          if (defaultRow && !selected.some((p) => p.is_default)) selected = [defaultRow, ...selected];
+          if (!selected.length) selected = rows.filter((p) => p.is_default);
+          selected.sort((a, b) => {
+            if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
+            if (PROFILE_RANK) {
+              const ra = PROFILE_RANK.get(a.name);
+              const rb = PROFILE_RANK.get(b.name);
+              return (ra === undefined ? 1e9 : ra) - (rb === undefined ? 1e9 : rb);
+            }
+            return 0;
+          });
+          if (selected.length > MAX_ROOM_MEMBERS) selected = selected.slice(0, MAX_ROOM_MEMBERS);
+          roomName = 'STAGE';
         }
+        launchSelectionRef.current = selected;
+        const threadCoordinator = threadOwner(threadId) || (threadRow ? threadRow.coordinator : 'default');
 
         // Presentation config is not on the critical path. Defaults (stamps on,
         // reasoning shown) are safe until the fan-out finishes; blocking boot
@@ -1198,13 +1363,13 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           ? initial.dialogue
           : dialogueFromBubbles(bubblesRef.current, members);
         const client = new PluginRoom(raw.rpc, members, {
-          roomId,
+          roomId: threadId,
           name: roomName,
-          coordinator: registered ? registered.coordinator : 'default',
+          coordinator: threadCoordinator,
           history,
           memberCursors: initial.memberCursors || {},
-          ledgerLogPath: roomLedgerPathFor(roomId, PROMPT_LEDGER_LOG_PATH),
-          foldRequestPath: roomFoldPathFor(roomId, FOLD_REQUEST_PATH),
+          ledgerLogPath: roomLedgerPathFor(threadId, PROMPT_LEDGER_LOG_PATH),
+          foldRequestPath: roomFoldPathFor(threadId, FOLD_REQUEST_PATH),
         });
         client.setProfileSettings(settings);
         clientRef.current = client;
@@ -1424,14 +1589,14 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     return () => { cancelled = true; clearInterval(timer); };
   }, [online, focusName]);
 
-  // Rail model: every registered room with its members, top to bottom. The
-  // active room's members come from the live roster so status and unread apply;
-  // an inactive room's members come from the registry and render asleep.
-  const railRooms = React.useMemo(() => railRoomsModel({
+  // Thread model: every profile is a thread; a mention edge turns the owner's
+  // thread into a group thread (2 to GROUP_CAP members) that shares one
+  // transcript. The active thread's members come from the live roster so status
+  // and unread apply; an inactive thread's members come from the registry.
+  const threadList = React.useMemo(() => threadsModel({
     registry: registryRooms,
-    activeRoomId: roomId,
-    launchRoomId: ROOM_ID,
-    launchMembers: launchSelectionRef.current,
+    profiles: profilesRef.current,
+    activeThreadId: roomId,
     activeMembers: roster.map((r) => ({
       profile: r.profile, name: r.name, icon: r.icon || '', connected: !!r.connected,
     })),
@@ -1448,6 +1613,26 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     },
   }), [registryRooms, roomId, roster, skinRevision]);
 
+  // Activity model for the all-profile panel: one row per install profile with
+  // its status, current tool, and group thread (empty when solo).
+  const activity = React.useMemo(() => {
+    const rows = profilesRef.current;
+    const grouped = new Map();
+    for (const thread of threadList) {
+      if (thread.group) for (const member of thread.members) grouped.set(member.profile, thread.id);
+    }
+    return rows.map((p) => {
+      const skin = skinForProfile(profileSkinsRef.current, p.name, skinRef.current);
+      const name = displayName(p, skin, defaultAgentRef.current);
+      const member = membersRef.current.get(`m-${p.name}`);
+      const status = member ? (statuses[name] || 'not-ready') : 'idle';
+      const activeTool = member && tools[name] && tools[name].active
+        ? Object.keys(tools[name].active)[0] || ''
+        : '';
+      return { profile: p.name, name, status, tool: activeTool, group: grouped.get(p.name) || '' };
+    });
+  }, [threadList, statuses, tools, skinRevision]);
+
   return {
     bubbles: bubblesRef.current, statuses, notice, setNotice, tick, online, submit, approvals, respond,
     loadSkillCatalog, peekSkillCatalog, submitSkill, attachClipboardImage, attachImage,
@@ -1457,7 +1642,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     profileSkins: profileSkinsRef.current, skinRevision,
     bots: botsRef.current, tools, thinking, unread, clearUnread,
-    queues, gates: gatesRef.current, capacity, rooms: railRooms,
+    queues, gates: gatesRef.current, capacity, threads: threadList, activity,
+    threadId: threadIdRef.current, launchThreadId,
     promptSize: () => clientRef.current?.promptLedger?.last() || null,
     boardState: () => boardSummary(kanbanDbPath(DEFAULT_HOME), roomId),
     compactNow: () => clientRef.current?.compactNow?.() || false,

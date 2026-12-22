@@ -554,7 +554,7 @@ def _handle_stage_fold(raw_args: str, **kwargs) -> str:
 # The Node room driver reads the same store read-only (stage/room-registry.mjs).
 # A profile may propose a room; membership stays explicit.
 
-_ROOM_KIND_CAP = {"coordinator": 8, "work": 6, "bulletin": 8}
+_ROOM_KIND_CAP = {"coordinator": 8, "work": 6, "bulletin": 8, "group": 8}
 
 
 def _room_db():
@@ -563,12 +563,18 @@ def _room_db():
     conn.execute(
         "CREATE TABLE IF NOT EXISTS rooms ("
         "id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, "
-        "coordinator TEXT NOT NULL DEFAULT 'default', board TEXT NOT NULL DEFAULT '')"
+        "coordinator TEXT NOT NULL DEFAULT 'default', board TEXT NOT NULL DEFAULT '', "
+        "status TEXT NOT NULL DEFAULT 'active', updated_at INTEGER NOT NULL DEFAULT 0)"
     )
     conn.execute(
         "CREATE TABLE IF NOT EXISTS room_members ("
         "room_id TEXT NOT NULL, profile TEXT NOT NULL, PRIMARY KEY (room_id, profile))"
     )
+    cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(rooms)")}
+    if "status" not in cols:
+        conn.execute("ALTER TABLE rooms ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+    if "updated_at" not in cols:
+        conn.execute("ALTER TABLE rooms ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
     return conn
 
 
@@ -581,28 +587,29 @@ def _handle_stage_rooms(args: dict, **kwargs) -> str:
     try:
         if action == "list":
             rooms = []
-            for row in conn.execute("SELECT id, name, kind, coordinator, board FROM rooms ORDER BY id"):
+            for row in conn.execute("SELECT id, name, kind, coordinator, board, status, updated_at FROM rooms ORDER BY id"):
                 members = [r[0] for r in conn.execute(
                     "SELECT profile FROM room_members WHERE room_id = ? ORDER BY profile", (row[0],))]
                 rooms.append({
                     "id": row[0], "name": row[1], "kind": row[2],
-                    "coordinator": row[3], "board": row[4], "members": members,
+                    "coordinator": row[3], "board": row[4],
+                    "status": row[5], "updated_at": row[6], "members": members,
                 })
             return json.dumps({"rooms": rooms}, ensure_ascii=False)
         if action == "propose":
             room_id = str(args.get("id") or "").strip()
             kind = str(args.get("kind") or "work").strip().lower()
             if not room_id or kind not in _ROOM_KIND_CAP:
-                return json.dumps({"error": "propose needs id and kind coordinator|work|bulletin"})
+                return json.dumps({"error": "propose needs id and kind coordinator|work|bulletin|group"})
             name = str(args.get("name") or room_id).strip()
             coordinator = str(args.get("coordinator") or "default").strip() or "default"
             members = [str(m).strip() for m in (args.get("members") or []) if str(m).strip()]
             members = [m for m in dict.fromkeys(members) if not m.startswith(".") and ".deleted" not in m]
             members = members[:_ROOM_KIND_CAP[kind]]
             conn.execute(
-                "INSERT INTO rooms (id, name, kind, coordinator, board) VALUES (?, ?, ?, ?, ?) "
+                "INSERT INTO rooms (id, name, kind, coordinator, board, status, updated_at) VALUES (?, ?, ?, ?, ?, 'active', 0) "
                 "ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, "
-                "coordinator=excluded.coordinator, board=excluded.board",
+                "coordinator=excluded.coordinator, board=excluded.board, status='active'",
                 (room_id, name, kind, coordinator, str(args.get("board") or "")),
             )
             conn.execute("DELETE FROM room_members WHERE room_id = ?", (room_id,))

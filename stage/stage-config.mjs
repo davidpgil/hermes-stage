@@ -53,7 +53,7 @@ export const MAX_ROOM_MEMBERS = Math.max(2, Math.min(8, Number(process.env.HERME
 // The room id this launch serves; the registry (plugin_db) holds its explicit
 // membership. Unset keeps the single default room.
 export const ROOM_ID = String(process.env.HERMES_STAGE_ROOM || 'stage').trim() || 'stage';
-export const STAGE_VERSION = '1.17.1';
+export const STAGE_VERSION = '1.18.0';
 
 function envNumber(name, fallback) {
   const raw = process.env[name];
@@ -71,6 +71,11 @@ export const SESSION_CAP = Math.max(2, Math.floor(envNumber('HERMES_STAGE_SESSIO
 export const WAKE_RATE_MAX = Math.max(1, Math.floor(envNumber('HERMES_STAGE_WAKE_RATE_MAX', 6)));
 export const WAKE_RATE_WINDOW_MS = Math.max(1000, envNumber('HERMES_STAGE_WAKE_RATE_WINDOW_MS', 60000));
 export const ROOM_TOKENS_PER_HOUR = Math.max(0, Math.floor(envNumber('HERMES_STAGE_ROOM_TOKENS_PER_HOUR', 2000000)));
+// Dynamic group threads: a mention edge forms a shared thread of up to
+// GROUP_CAP profiles; the thread dissolves after GROUP_QUIET_MS with no
+// mention or turn, and the members return to their own threads.
+export const GROUP_CAP = Math.max(2, Math.min(8, Math.floor(envNumber('HERMES_STAGE_GROUP_CAP', 8))));
+export const GROUP_QUIET_MS = Math.max(60000, envNumber('HERMES_STAGE_GROUP_QUIET_MS', 10 * 60 * 1000));
 
 export const GRANT_CACHE_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-grants.json` : '';
 export const PROMPT_LEDGER_LOG_PATH = ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-prompt-ledger.jsonl` : '';
@@ -86,6 +91,13 @@ export function promptSizeEnabled() {
 /** `--board` / HERMES_STAGE_BOARD=1 shows the room-tagged board panel. */
 export function boardEnabled() {
   const raw = process.env.HERMES_STAGE_BOARD;
+  if (raw == null || String(raw).trim() === '') return false;
+  return !['0', 'off', 'false', 'no'].includes(String(raw).trim().toLowerCase());
+}
+
+/** `--activity` / HERMES_STAGE_ACTIVITY=1 shows the all-profile activity panel. */
+export function activityEnabled() {
+  const raw = process.env.HERMES_STAGE_ACTIVITY;
   if (raw == null || String(raw).trim() === '') return false;
   return !['0', 'off', 'false', 'no'].includes(String(raw).trim().toLowerCase());
 }

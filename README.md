@@ -4,14 +4,16 @@ Hermes Stage puts several Hermes profiles in one shared terminal room. The room
 belongs to the plugin, not to the gateway's `groups.*` room, so the roster is not
 limited to six members and no sharding is needed.
 
-`STAGE` shows the full room. Each profile tab is a lens over the same transcript:
-it shows user messages addressed to that profile and that profile's own replies,
-not another profile's exchange. A bare message in
-`STAGE` stays in `STAGE` and goes to the member who spoke last; before anyone has
-spoken, it goes to the default profile. Mention one or more profiles with `@name`
-anywhere in the message; every resolved mention receives it, and the last speaker is
-not added. A user bubble appears in each lens it addresses and in `STAGE`, never in
-unrelated lenses.
+Every profile is its own thread. A mention edge (a message naming a profile
+outside the thread, or a member reply citing a peer) pulls profiles into the
+owner's thread as a group of up to 8 that shares one transcript; a quiet group
+archives and its members return to their own threads. The rail lists the
+threads; a group thread renders a `group · N` header followed by its member
+buttons. A profile lens shows the user messages addressed to that profile and
+that profile's own replies, not another profile's exchange. Mention one or more
+profiles with `@name` anywhere in the message; every resolved mention receives
+it, and the last speaker is not added. A user bubble appears in each lens it
+addresses and in the thread view, never in unrelated lenses.
 
 Published screenshots pixelate private room content and profile labels. The
 Stage chrome, STAGE button, and date rail remain visible.
@@ -344,7 +346,7 @@ registry rooms and `/stage compact` folds the room state head now.
 
 ## Version
 
-Current release: **1.17.1**
+Current release: **1.18.0**
 
 ## License
 

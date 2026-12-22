@@ -446,3 +446,27 @@ export function BoardPanel({ board, t, columns }) {
   return React.createElement(Box, { width, height: 1, flexShrink: 0 },
     React.createElement(Text, { color: t.muted, wrap: 'truncate-end' }, text));
 }
+
+/**
+ * All-profile activity panel: one row per install profile with its status, the
+ * current tool when streaming, and the group thread it shares (empty when solo).
+ * Rows past maxRows collapse into one "… N more" line.
+ */
+export function ActivityPanel({ activity, t, columns, maxRows = 8 }) {
+  const rows = Array.isArray(activity) ? activity : [];
+  if (!rows.length) return null;
+  const width = Math.max(10, columns - 2);
+  const shown = rows.slice(0, maxRows);
+  const more = rows.length - shown.length;
+  const lines = shown.map((row) => {
+    const glyph = row.status === 'streaming…' || row.status === 'running' ? '●' : row.status === 'ready' ? '○' : '·';
+    const tool = row.tool ? ` · ${row.tool}` : '';
+    const group = row.group ? ` · ${row.group}` : '';
+    return `${glyph} ${row.name} · ${row.status}${tool}${group}`;
+  });
+  if (more > 0) lines.push(`… ${more} more`);
+  return React.createElement(Box, { flexDirection: 'column', width, flexShrink: 0 },
+    ...lines.map((line, i) => React.createElement(Text, {
+      key: i, color: t.muted, wrap: 'truncate-end',
+    }, line)));
+}
