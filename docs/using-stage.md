@@ -301,13 +301,14 @@ authority for final text and approvals.
 The title screen paints immediately, with an MIT-licensed ASCII galaxy above the
 `HERMES-STAGE` wordmark and a `HOW TO USE` box capped to the logotype width: 4
 columns when they fit inside it, else 3, then 2 truncated columns, then 1. When
-the block-letter logotype fits, the galaxy is stretched to the logotype width
-and left-aligned with it; narrow terminals keep the native galaxy width, cropped
-when needed, left-aligned with the `HERMES-STAGE` text fallback. The galaxy
-frame is the `galaxy` piece by @bas3line at ascii.rest. While the gateway
-connects the hint reads `CONNECTING…`; when the room is online it reads
-`PRESS SPACE TO BEGIN`. Space during connect enters the room as soon as it is
-ready.
+the block-letter logotype fits, the galaxy is stretched to the logotype width so
+the two share one column; the title screen centres that column (galaxy,
+logotype, help box, and `PRESS SPACE TO BEGIN`) in the full terminal width.
+Narrow terminals keep the native galaxy width, cropped when needed, centred with
+the `HERMES-STAGE` text fallback. The galaxy frame is the `galaxy` piece by
+@bas3line at ascii.rest. While the gateway connects the hint reads
+`CONNECTING…`; when the room is online it reads `PRESS SPACE TO BEGIN`. Space
+during connect enters the room as soon as it is ready.
 
 A reconnect after the title is dismissed shows a short spinner instead of
 redrawing the galaxy:

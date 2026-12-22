@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.1] - 2026-12-22
+
+### Fixed
+
+- The title screen centres the galaxy, logotype, HOW TO USE box, and
+  `PRESS SPACE TO BEGIN` in the full terminal width instead of left-stacking
+  them.
+
 ## [1.19.0] - 2026-12-21
 
 ### Added

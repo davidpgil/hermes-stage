@@ -122,10 +122,12 @@ no profile names are hardcoded.
 The boot card shows an MIT-licensed ASCII galaxy above the `HERMES-STAGE`
 wordmark, then a `HOW TO USE` box capped to the logotype width: 4 columns when
 they fit inside it, else 3, then 2 truncated columns, then 1. When the
-block-letter logotype fits, the galaxy is stretched to the logotype width and
-left-aligned with it; narrow terminals keep the native galaxy width, cropped
-when needed, left-aligned with the text fallback. The galaxy frame is the
-`galaxy` piece by @bas3line at ascii.rest.
+block-letter logotype fits, the galaxy is stretched to the logotype width so
+the two share one column; the title screen centres that column (galaxy,
+logotype, help box, and `PRESS SPACE TO BEGIN`) in the full terminal width.
+Narrow terminals keep the native galaxy width, cropped when needed, centred
+with the text fallback. The galaxy frame is the `galaxy` piece by @bas3line at
+ascii.rest.
 
 To limit or order the roster:
 
@@ -350,7 +352,7 @@ registry rooms and `/stage compact` folds the room state head now.
 
 ## Version
 
-Current release: **1.19.0**
+Current release: **1.19.1**
 
 ## License
 

@@ -65,8 +65,9 @@ function galaxyColorAt(x, y, t) {
 
 /**
  * Width the galaxy is drawn at. When the block-letter logotype fits, the galaxy
- * is stretched to the same width and left-aligned with it. Otherwise it keeps
- * its native width (cropped when the terminal is narrower than the art).
+ * is stretched to the same width so the two share one column. Otherwise it
+ * keeps its native width (cropped when the terminal is narrower than the art).
+ * The title screen centres that column in the full terminal width.
  */
 export function galaxyTargetWidth(columns) {
   const innerWidth = Math.max(8, columns - 2);
@@ -203,7 +204,7 @@ export function StageHelp({ columns, t }) {
       text + ' '.repeat(Math.max(0, colWidth - stringWidth(text))));
   };
 
-  return h(Box, { flexDirection: 'column', marginTop: 1, flexShrink: 0 },
+  return h(Box, { flexDirection: 'column', marginTop: 1, flexShrink: 0, width: grid.width },
     h(Text, { wrap: 'truncate-end' },
       h(Text, { color: t.border }, '╭─ '),
       h(Text, { color: t.primary, bold: true }, title),
@@ -230,7 +231,13 @@ export function StageHelp({ columns, t }) {
 export function StageBanner({ columns, t, ref = null, rows = null }) {
   const showHelp = rows == null || rows >= 38;
   if (columns >= STAGE_ART_WIDTH + 2) {
-    return h(Box, { ref, flexDirection: 'column', marginBottom: 0 },
+    return h(Box, {
+      ref,
+      flexDirection: 'column',
+      alignItems: 'center',
+      width: columns,
+      marginBottom: 0,
+    },
       ...stageGalaxy(columns, t),
       ...STAGE_ART.map((line, i) => h(Text, {
         key: `logo-${i}`,
@@ -239,7 +246,13 @@ export function StageBanner({ columns, t, ref = null, rows = null }) {
       }, line)),
       showHelp ? h(StageHelp, { columns, t }) : null);
   }
-  return h(Box, { ref, flexDirection: 'column', marginBottom: 0 },
+  return h(Box, {
+    ref,
+    flexDirection: 'column',
+    alignItems: 'center',
+    width: columns,
+    marginBottom: 0,
+  },
     ...stageGalaxy(columns, t),
     h(Text, { color: t.primary, bold: true }, 'HERMES-STAGE'),
     showHelp ? h(StageHelp, { columns, t }) : null);
@@ -247,18 +260,17 @@ export function StageBanner({ columns, t, ref = null, rows = null }) {
 
 export function StageTitleScreen({ columns, t, rows, ref = null, connecting = false }) {
   const hint = connecting ? 'CONNECTING…' : 'PRESS SPACE TO BEGIN';
-  const width = Math.max(20, columns - 2);
-  const pad = ' '.repeat(Math.max(0, Math.floor((width - stringWidth(hint)) / 2)));
   return h(Box, {
     ref,
     flexDirection: 'column',
+    alignItems: 'center',
+    width: columns,
     height: rows,
-    paddingX: 1,
     flexShrink: 0,
   },
     h(StageBanner, { columns, t, rows }),
     h(Box, { flexGrow: 1 }),
-    h(Text, { color: connecting ? t.muted : t.primary, bold: !connecting }, pad + hint),
+    h(Text, { color: connecting ? t.muted : t.primary, bold: !connecting }, hint),
     h(Box, { height: 1 }));
 }
 

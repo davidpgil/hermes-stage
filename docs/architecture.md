@@ -17,8 +17,9 @@ production React build.
 `entry.mjs` is the bootstrap and test re-export surface. `stage-config.mjs` holds
 environment and path constants. `gateway-client.mjs` holds the grant cache and
 WebSocket client. `stage-model.mjs` holds the room model. `stage-chrome.mjs` holds
-the boot banner and frame. `hosted-room.mjs` is the hosted-room hook, and
-`stage-app.mjs` is the Stage component.
+the boot banner and frame; the title screen centres the galaxy, logotype, help
+box, and `PRESS SPACE TO BEGIN` in the full terminal width. `hosted-room.mjs` is
+the hosted-room hook, and `stage-app.mjs` is the Stage component.
 
 `plugin-room.mjs` delegates its event log to `room-event-store.mjs`, its round
 loop to `discussion-scheduler.mjs`, and its member turns to `turn-runner.mjs`.
