@@ -121,6 +121,33 @@ export async function getGrant(home) {
 
 loadGrantCache();
 
+let liveSocket = null;
+
+/** Drop a gateway socket immediately so a dead Stage cannot stall the gateway write path. */
+export function abortSocket(ws) {
+  if (!ws) return;
+  if (liveSocket === ws) liveSocket = null;
+  try {
+    if (typeof ws.terminate === 'function') {
+      ws.terminate();
+      return;
+    }
+  } catch { /* fall through */ }
+  try { ws.close(1001); } catch { /* already closed */ }
+  for (const key of ['_socket', 'socket']) {
+    const sock = ws[key];
+    if (sock && typeof sock.destroy === 'function') {
+      try { sock.destroy(); } catch { /* gone */ }
+      return;
+    }
+  }
+}
+
+export function abortGatewaySocket() {
+  abortSocket(liveSocket);
+  liveSocket = null;
+}
+
 function dialGrant(grant, onEvent, onRequest, onClose, onPhase, readyMs) {
   onPhase?.('connecting');
   return new Promise((resolve, reject) => {
@@ -136,6 +163,9 @@ function dialGrant(grant, onEvent, onRequest, onClose, onPhase, readyMs) {
     let connected = false;
     let finished = false;
     const ws = new WebSocket(grant.url, grant.protocols);
+    liveSocket = ws;
+    const inbound = [];
+    let inboundFlush = false;
     const pending = new Map();
     const waiting = [];
     let nextId = 1;
@@ -149,6 +179,9 @@ function dialGrant(grant, onEvent, onRequest, onClose, onPhase, readyMs) {
       if (finished) return;
       finished = true;
       clearTimeout(readyTimer);
+      inbound.length = 0;
+      inboundFlush = false;
+      abortSocket(ws);
       for (const entry of pending.values()) entry.reject(err);
       pending.clear();
       for (const job of waiting) job.reject(err);
@@ -189,10 +222,8 @@ function dialGrant(grant, onEvent, onRequest, onClose, onPhase, readyMs) {
       pump();
     });
 
-    ws.addEventListener('message', (ev) => {
-      let msg;
-      try { msg = JSON.parse(ev.data.toString()); } catch { return; }
-      if (!msg || typeof msg !== 'object') return;
+    const deliver = (msg) => {
+      if (finished || !msg || typeof msg !== 'object') return;
       if (msg.method === 'event') {
         const p = msg.params || {};
         if (p.type === 'gateway.ready') {
@@ -217,6 +248,22 @@ function dialGrant(grant, onEvent, onRequest, onClose, onPhase, readyMs) {
         inFlight = Math.max(0, inFlight - 1);
         msg.error ? entry.reject(new Error(JSON.stringify(msg.error))) : entry.resolve(msg.result);
         pump();
+      }
+    };
+
+    const flushInbound = () => {
+      inboundFlush = false;
+      const batch = inbound.splice(0, inbound.length);
+      for (const msg of batch) deliver(msg);
+    };
+
+    ws.addEventListener('message', (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data.toString()); } catch { return; }
+      inbound.push(msg);
+      if (!inboundFlush) {
+        inboundFlush = true;
+        setImmediate(flushInbound);
       }
     });
 

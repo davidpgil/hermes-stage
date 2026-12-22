@@ -25,6 +25,7 @@ import { StagePanelBar, StatusDataRow, shortModelLabel, effortLabel, statusModel
 import { toolTrailLabel, formatToolCall, activeToolLabel } from './tool-labels.mjs';
 import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, deleteWordForward, sanitizeComposerInput } from './composer.mjs';
 import Stage from './stage-app.mjs';
+import { abortGatewaySocket } from './gateway-client.mjs';
 
 export { Bubble, MemoBubble, mentionSegments, displayPath, splitDiffFences, upsertToolPart } from './bubble.mjs';
 export { clipboardEscape, copyToClipboard } from './clipboard.mjs';
@@ -73,6 +74,7 @@ function main() {
   process.stdout.write('\x1b[H');
   process.on('exit', disableMouseTracking);
   const cleanup = (code = 1) => {
+    try { abortGatewaySocket(); } catch {}
     try { disableMouseTracking(); } catch {}
     process.exit(code);
   };

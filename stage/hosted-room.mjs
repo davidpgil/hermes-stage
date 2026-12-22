@@ -16,7 +16,7 @@ import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks } from '
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
-import { connectRaw } from './gateway-client.mjs';
+import { connectRaw, abortSocket } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { loadRoomSnapshot, saveRoomState, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
@@ -282,7 +282,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     deadRef.current = true;
     if (timerRef.current) clearInterval(timerRef.current);
     if (catalogPreloadRef.current) clearTimeout(catalogPreloadRef.current);
-    try { wsRef.current?.close(); } catch {}
+    abortSocket(wsRef.current);
   }, []);
 
   const memberFor = React.useCallback((memberId) => membersRef.current.get(memberId) || null, []);
@@ -1202,7 +1202,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       const raw = await connectRaw(DEFAULT_HOME, onEvent, undefined, handleClose, (phase) => {
         if (!cancelled) setBootPhase(phase);
       });
-      if (cancelled) { try { raw.ws.close(); } catch {} return; }
+      if (cancelled) { abortSocket(raw.ws); return; }
       setBootPhase('roster');
       wsRef.current = raw.ws;
       skinRef.current = raw.skin || {};
@@ -1250,7 +1250,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     return () => {
       cancelled = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
-      try { wsRef.current?.close(); } catch {}
+      abortSocket(wsRef.current);
     };
   }, [recolorProfiles]);
 

@@ -190,7 +190,7 @@ reply or round budget.
   message. **`/copy [N]`** copies the profile's most recent reply (or the Nth
   most recent) to the clipboard.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the focused data row.
-  **`/quit`** exits. Typing `/` in STAGE lists the focused profile's catalog
+  **`/quit`** exits and drops the gateway socket at once. Typing `/` in STAGE lists the focused profile's catalog
   plus Stage-local commands, without switching to a profile lens.
 - **`/stage rooms`** lists the registry rooms with their member counts.
   **`/stage compact`** folds the room state head now. **`/stage swarm`**

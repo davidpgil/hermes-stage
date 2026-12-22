@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.6] - 2026-12-22
+
+### Fixed
+
+- Closing Stage (SIGHUP, SIGTERM, `/quit`, or a dead terminal) now aborts the
+  gateway socket immediately, and inbound frames are deferred off the WebSocket
+  read callback so a busy room cannot stall the gateway write path.
+
 ## [1.21.5] - 2026-12-22
 
 ### Added
