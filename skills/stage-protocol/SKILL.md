@@ -47,6 +47,9 @@ A coordinator reads the state head in its prompt and the board with
   every worker card as its parent.
 - Card creation is an explicit coordinator act. A bare `@mention` never spawns
   work; a mention that outgrows a message may propose a card, not create one.
+- Assign dispatched workers (and verifier/synthesizer cards) to named profiles
+  only, never `default`. The gateway that owns Kanban is the default profile and
+  refuses nested execution (`Kanban execution unknown; retained by owner`).
 - Use `delegate_task` only for short reasoning you need before you can decide.
 
 ## Workers

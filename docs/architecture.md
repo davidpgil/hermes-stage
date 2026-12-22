@@ -170,7 +170,8 @@ cached on the room driver (`PluginRoom.sessions`); boot prewarms only the
 primary member, so the boot spawn count does not grow with the roster. The
 member prompt header lists at most `MAX_ROOM_MEMBERS` handles, so an install
 roster of 256 does not tax the injected prefix; the rest of the install is
-`list_members` on demand. Idle
+`list_members` on demand. Dispatched Kanban workers must be named profiles,
+never `default` (the gateway owner refuses nested execution). Idle
 sessions are evicted past `HERMES_STAGE_SESSION_IDLE_MS` and the least-recently
 used idle sessions are dropped over `HERMES_STAGE_SESSION_CAP`; a session with an
 active turn or a pending approval is never evicted. The room cursor and summary
