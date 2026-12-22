@@ -12,13 +12,13 @@ import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PEND
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
-import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks } from './kanban-mirror.mjs';
+import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, kanbanRoute } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
 import { connectRaw, abortSocket } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
-import { loadRoomSnapshot, saveRoomState, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
+import { loadRoomSnapshot, saveRoomState, appendRoomBubble, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, MAX_STATE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
 import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, threadsModel } from './room-registry.mjs';
@@ -258,6 +258,20 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     }, 1000);
     return () => clearTimeout(t);
   }, [bubbles, unread, roomId, statePath]);
+
+  // A thread switch unmounts this room. Persist even if a turn is still
+  // streaming, or the file keeps only later machine rows.
+  React.useEffect(() => {
+    return () => {
+      const list = bubblesRef.current;
+      if (!Array.isArray(list) || !list.length) return;
+      const client = clientRef.current;
+      const dialogue = client && typeof client.exportDialogueState === 'function'
+        ? client.exportDialogueState()
+        : {};
+      saveRoomState(list, { ...dialogue, unread: unreadRef.current }, statePath);
+    };
+  }, [roomId, statePath]);
 
   // Hold-expiry sweep: a cron-woken member goes back to sleep once its hold
   // elapses and it is not focused, busy, or holding an approval.
@@ -725,7 +739,13 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     const mirror = startKanbanMirror({
       dbPath,
       roster: rosterRef.current,
-      addBubble: addFeedBubble,
+      addBubble: (bubble, event) => {
+        const dests = kanbanRoute(event, { activeThread: threadIdRef.current });
+        for (const dest of dests) {
+          if (dest === threadIdRef.current) addFeedBubble(bubble);
+          else appendRoomBubble(bubble, roomStatePathFor(dest, ROOM_STATE_PATH));
+        }
+      },
       intervalMs: 3000,
       tenant: '',
       onError: (err) => setNotice(`kanban mirror: ${err.message}`),

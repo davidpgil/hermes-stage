@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.8] - 2026-12-22
+
+### Fixed
+
+- A dispatched worker's board events land in that profile's own thread as well
+  as the current room. STAGE hides heartbeat rows so the coordinator transcript
+  is not a pulse log. A thread switch now persists an in-flight turn instead of
+  leaving only later machine rows.
+
 ## [1.21.7] - 2026-12-22
 
 ### Fixed

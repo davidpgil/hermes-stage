@@ -53,7 +53,7 @@ export const MAX_ROOM_MEMBERS = Math.max(2, Math.min(8, Number(process.env.HERME
 // The room id this launch serves; the registry (plugin_db) holds its explicit
 // membership. Unset keeps the single default room.
 export const ROOM_ID = String(process.env.HERMES_STAGE_ROOM || 'stage').trim() || 'stage';
-export const STAGE_VERSION = '1.21.7';
+export const STAGE_VERSION = '1.21.8';
 
 function envNumber(name, fallback) {
   const raw = process.env[name];

@@ -9,6 +9,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
+import { threadIdFor } from './room-registry.mjs';
 
 export const KANBAN_MIRROR_MS = 15000;
 export const KANBAN_EVENT_LIMIT = 200;
@@ -170,12 +171,32 @@ export function readWorkerMarks(dbPath) {
   return marks;
 }
 
+/**
+ * Threads that should receive this board event. The assignee's own thread
+ * always gets the row. The active thread also gets it so a profile lens in
+ * the current room can show that worker's feed. STAGE then hides heartbeats.
+ */
+export function kanbanRoute(event, { activeThread = '' } = {}) {
+  const assignee = String(event && event.assignee || '').trim();
+  const workerThread = assignee && assignee.toLowerCase() !== 'default'
+    ? threadIdFor(assignee)
+    : '';
+  const current = String(activeThread || '');
+  const dest = [];
+  if (workerThread) dest.push(workerThread);
+  if (current && current !== workerThread) dest.push(current);
+  return dest;
+}
+
 /** A dim machine bubble for one board event, attributed to the task's assignee. */
 export function makeKanbanBubble(event, roster = []) {
   const assignee = String(event && event.assignee || '').trim();
-  const row = (Array.isArray(roster) ? roster : []).find((r) => r && r.profile === assignee);
-  const speaker = row ? row.name : 'Kanban';
+  const row = (Array.isArray(roster) ? roster : []).find((r) => (
+    r && (r.profile === assignee || String(r.profile || '').toLowerCase() === assignee.toLowerCase())
+  ));
+  const speaker = row ? row.name : (assignee || 'Kanban');
   const text = kanbanEventText(event);
+  const kind = String(event && event.kind || '');
   return {
     id: `kanban:${event && event.id}`,
     speaker,
@@ -189,6 +210,8 @@ export function makeKanbanBubble(event, roster = []) {
     auto: true,
     machine: true,
     tag: '⚙ kanban',
+    kanbanKind: kind,
+    profile: assignee,
     parts: [{ kind: 'text', text }],
     asksPeer: false,
   };
@@ -213,7 +236,7 @@ export function startKanbanMirror({ dbPath, roster = [], addBubble, intervalMs =
       const events = kanbanEventsOn(db, cursor, room);
       for (const event of events) {
         cursor = Math.max(cursor, Number(event.id) || 0);
-        if (typeof addBubble === 'function') addBubble(makeKanbanBubble(event, roster));
+        if (typeof addBubble === 'function') addBubble(makeKanbanBubble(event, roster), event);
       }
     } catch (err) {
       if (typeof onError === 'function') onError(err);

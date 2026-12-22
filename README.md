@@ -370,7 +370,7 @@ registry rooms and `/stage compact` folds the room state head now.
 
 ## Version
 
-Current release: **1.21.7**
+Current release: **1.21.8**
 
 ## License
 

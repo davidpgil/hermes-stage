@@ -81,6 +81,19 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
   }
 }
 
+/** Append one bubble to a thread file without touching the live room log. */
+export function appendRoomBubble(bubble, path = ROOM_STATE_PATH) {
+  if (!path || !bubble || !bubble.id) return false;
+  const snap = loadRoomSnapshot(path);
+  if (snap.bubbles.some((row) => row && row.id === bubble.id)) return false;
+  saveRoomState(
+    [...snap.bubbles, bubble],
+    { dialogue: snap.dialogue, memberCursors: snap.memberCursors, unread: snap.unread },
+    path,
+  );
+  return true;
+}
+
 export function skinAgentName(skin) {
   const b = (skin && skin.branding) || {};
   const n = String(b.agent_name || '').trim();
@@ -193,7 +206,9 @@ function lastSpeakerBefore(all, index) {
 }
 
 export function lensBubbles(all, view) {
-  if (view === 'stage') return all;
+  if (view === 'stage') {
+    return all.filter((b) => b && b.kanbanKind !== 'heartbeat');
+  }
   return all.filter((b, index) => {
     if (b.role === 'user') {
       const targets = Array.isArray(b.targets) ? b.targets.filter(Boolean) : [];
