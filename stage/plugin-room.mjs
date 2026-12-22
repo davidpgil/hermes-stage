@@ -34,7 +34,7 @@ import { PromptLedger, makeLedgerEntry } from './prompt-ledger.mjs';
 import { emptyHead, shouldFold, foldRequest, mergeFoldResult } from './summary-chain.mjs';
 import { splitSlashCommand } from './commands.mjs';
 import {
-  formatAgents, formatCheckpoints, formatConfig, formatHistory,
+  formatAgents, formatCheckpoints, formatConfig, formatCronJobs, formatHistory,
   parseRollbackArg, parseTimestampArg,
 } from './stock-commands.mjs';
 
@@ -97,6 +97,7 @@ export class PluginRoom {
     this.profileSettings = new Map();
     this.catalogCache = new Map();
     this.catalogInflight = new Map();
+    this.failedSubmits = new Map();
     // Each launch gets its own hidden member sessions. Reusing a titled
     // `Group: <room>` session would freeze that session's launch credentials;
     // after a config credential change the gateway refuses its turns
@@ -178,6 +179,7 @@ export class PluginRoom {
     this.turnChains.clear();
     this.catalogCache.clear();
     this.catalogInflight.clear();
+    this.failedSubmits.clear();
     // A reconnect after a config change also needs fresh sessions, not the
     // same launch-frozen credentials.
     this.sessionTitle = this._mintSessionTitle();
@@ -923,6 +925,41 @@ export class PluginRoom {
     return { output: text, event };
   }
 
+  rememberFailedSubmit(member, disc, roundIndex) {
+    if (!member || !member.profile || !disc) return;
+    this.failedSubmits.set(member.profile, {
+      profile: member.profile,
+      eventId: disc.eventId,
+      threadId: disc.threadId || disc.eventId,
+      roundIndex: Number(roundIndex) || 0,
+    });
+  }
+
+  hasFailedSubmit(profile) {
+    return this.failedSubmits.has(profile);
+  }
+
+  async retryFailedSubmit(profile) {
+    const rec = this.failedSubmits.get(profile);
+    if (!rec) return { ok: false, error: 'no failed submit' };
+    const member = this.members.find((m) => m.profile === profile);
+    if (!member) return { ok: false, error: `unknown profile: ${profile}` };
+    this.failedSubmits.delete(profile);
+    const live = this.discussions.get(rec.threadId) || this.discussionByEvent.get(rec.eventId);
+    const disc = live || {
+      eventId: rec.eventId,
+      threadId: rec.threadId,
+      responders: [profile],
+      cited: new Set([profile]),
+      heard: new Set(),
+      messages: 0,
+      recent: [],
+    };
+    if (disc.heard && typeof disc.heard.delete === 'function') disc.heard.delete(profile);
+    const ok = await this.runMember(disc, member, rec.roundIndex);
+    return { ok: Boolean(ok) };
+  }
+
   async resetMemberSession(member) {
     const old = this.sessions.get(member.profile);
     if (old) {
@@ -963,6 +1000,18 @@ export class PluginRoom {
       this.profileSettings.set(member.profile, { ...prev, timestamps: parsed.value });
       this._notify();
       return { ...this._logCommand(member, 'timestamps', display, `timestamps ${parsed.value ? 'on' : 'off'}`), timestamps: parsed.value, profile: member.profile };
+    }
+    if (name === 'cron') {
+      const mode = arg.trim().toLowerCase();
+      if (mode && mode !== 'list') {
+        return this._logCommand(member, 'cron', display, 'usage: /cron');
+      }
+      const result = await this.rpc('cron.manage', {
+        action: 'list',
+        profile: member.profile,
+        include_disabled: true,
+      });
+      return this._logCommand(member, 'cron', display, formatCronJobs(result));
     }
     const sessionId = await this.ensureSession(member);
     if (name === 'history') {

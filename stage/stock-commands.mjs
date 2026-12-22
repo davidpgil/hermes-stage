@@ -6,7 +6,7 @@ export { STAGE_GATEWAY_COMMANDS } from './commands.mjs';
 const RPC_NAMES = new Set([
   'new', 'reset', 'clear', 'redraw', 'history', 'save', 'rollback',
   'agents', 'tasks', 'config', 'bg', 'btw', 'branch', 'fork',
-  'model', 'timestamps', 'ts', 'reload', 'resume',
+  'model', 'timestamps', 'ts', 'reload', 'resume', 'cron',
 ]);
 
 const ALIASES = {
@@ -128,4 +128,21 @@ export function parseRollbackArg(arg) {
     return { action: 'restore', hash: tokens[0], file: tokens[1] || '', all };
   }
   return { action: 'usage' };
+}
+
+export function formatCronJobs(result) {
+  if (result && result.error) return String(result.error);
+  const jobs = Array.isArray(result && result.jobs) ? result.jobs : [];
+  if (!jobs.length) return 'no cron jobs';
+  const rows = jobs.slice(0, 40).map((job) => {
+    const name = String(job.name || job.job_id || '?');
+    const schedule = String(job.schedule || '');
+    const paused = Boolean(job.paused_at) || job.state === 'paused';
+    const enabled = job.enabled !== false;
+    const state = paused ? 'paused' : (enabled ? 'on' : 'off');
+    const next = String(job.next_run_at || '');
+    return `- ${name}  ${schedule}  ${state}${next ? `  ${next}` : ''}`.trimEnd();
+  });
+  if (jobs.length > 40) rows.push(`… ${jobs.length - 40} more`);
+  return rows.join('\n');
 }

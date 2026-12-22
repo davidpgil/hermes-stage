@@ -509,7 +509,14 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         const m = memberFor(payload.member_id);
         if (payload.turn_id) { finalizedTurnsRef.current.add(payload.turn_id); pruneSet(finalizedTurnsRef.current); }
         if (payload.turn_id != null) ops.push({ kind: 'dropTurn', turnId: payload.turn_id });
-        appendBubble(machineBubble(`⚠ ${m ? m.name : 'member'}: ${payload.error || 'turn failed'}`, ev.event_id, at));
+        appendBubble({
+          ...machineBubble(
+            `⚠ ${m ? m.name : 'member'}: ${payload.error || 'turn failed'}${payload.retryable === true && m ? ' - click to retry' : ''}`,
+            ev.event_id,
+            at,
+          ),
+          retryProfile: payload.retryable === true && m ? m.profile : '',
+        });
         if (m) { statusPatch[m.name] = 'error'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
         continue;
       }
@@ -1048,6 +1055,24 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     const client = clientRef.current;
     if (!client || typeof client.completePath !== 'function') return [];
     return client.completePath(profile, word);
+  }, []);
+
+  const hasFailedSubmit = React.useCallback((profile) => {
+    const client = clientRef.current;
+    return Boolean(client && typeof client.hasFailedSubmit === 'function' && client.hasFailedSubmit(profile));
+  }, []);
+
+  const retryFailedSubmit = React.useCallback(async (profile) => {
+    const client = clientRef.current;
+    if (!client || typeof client.retryFailedSubmit !== 'function') {
+      return { ok: false, error: 'hosted room: not connected' };
+    }
+    try {
+      return await client.retryFailedSubmit(profile);
+    } catch (err) {
+      setNotice(`retry: ${err.message}`);
+      return { ok: false, error: err.message };
+    }
   }, []);
 
   const attachClipboardImage = React.useCallback(async (profile) => {
@@ -1636,7 +1661,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   return {
     bubbles: bubblesRef.current, statuses, notice, setNotice, tick, online, submit, approvals, respond,
     loadSkillCatalog, peekSkillCatalog, submitSkill, runStockCommand, completePath, attachClipboardImage, attachImage,
-    redirectProfile, interruptProfile, skillsRevision,
+    hasFailedSubmit, retryFailedSubmit, redirectProfile, interruptProfile, skillsRevision,
     bootPhase, bootAt: bootAtRef.current,
     bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,

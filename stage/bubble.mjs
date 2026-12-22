@@ -177,6 +177,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
   const user = b.speaker === 'You';
   const machine = b.machine === true;
   const copyRef = React.useRef(null);
+  const retryRef = React.useRef(null);
   const streamRef = React.useRef(null);
   const copyKey = `copy:${b.id}`;
   const clipboardText = copyText == null ? String(b.text || '') : String(copyText);
@@ -217,6 +218,13 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
     }),
     deps: [onCopy, clipboardText, showCopied],
   });
+  useClickArea(retryRef, {
+    key: `retry:${b.id}`,
+    kind: 'retry',
+    registerClickArea: b.retryProfile ? registerClickArea : undefined,
+    build: () => ({ retryProfile: b.retryProfile }),
+    deps: [b.retryProfile],
+  });
   const parts = bubbleParts(b, displayText);
   const hasDiff = parts.some((part) => part.kind === 'diff');
   const lastTextIndex = parts.reduce((idx, part, i) => (part.kind === 'text' ? i : idx), -1);
@@ -231,6 +239,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
     const rows = machineRowLines(b.done ? bubbleText : `${bubbleText}${dots}`, bodyWidth);
     const tagLine = [b.tag, stamp].filter(Boolean).join(' · ');
     return h(Box, {
+      ref: b.retryProfile ? retryRef : undefined,
       width: bodyWidth,
       flexShrink: 0,
       flexDirection: 'column',

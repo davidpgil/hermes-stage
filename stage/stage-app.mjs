@@ -5,7 +5,7 @@
 import React from 'react';
 import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize, useStdin } from 'ink';
 import { resolveStatusSource } from './status.mjs';
-import { slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand, looksLikeSwarmOffer, composerToken, isAtWord, isPathWord, mergeAtItems, replaceComposerToken } from './commands.mjs';
+import { slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand, looksLikeSwarmOffer, composerToken, isAtWord, isPathWord, mergeAtItems, replaceComposerToken, splitSlashCommand } from './commands.mjs';
 import { parseStockComposerCommand } from './stock-commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
@@ -705,6 +705,17 @@ function Stage({ redraw } = {}) {
       return;
     }
     const stockCommand = parseStockComposerCommand(commandText);
+    const retryName = splitSlashCommand(commandText).name;
+    if (retryName === 'retry' && skillsProfile && typeof room.hasFailedSubmit === 'function' && room.hasFailedSubmit(skillsProfile)) {
+      const result = await room.retryFailedSubmit(skillsProfile);
+      if (!result || result.ok === false) {
+        room.setNotice((result && result.error) || 'retry failed');
+        return;
+      }
+      resetComposerAfterSend();
+      room.setNotice('retrying failed submit');
+      return;
+    }
     if (stockCommand) {
       if (!skillsProfile) {
         room.setNotice('Commands load from a profile tab.');
@@ -1001,6 +1012,19 @@ function Stage({ redraw } = {}) {
       }
       if (area.kind === 'copy') {
         area.onCopy?.();
+        return;
+      }
+      if (area.kind === 'retry') {
+        const profile = area.retryProfile;
+        if (profile && typeof room.retryFailedSubmit === 'function') {
+          void room.retryFailedSubmit(profile).then((result) => {
+            if (!result || result.ok === false) {
+              room.setNotice((result && result.error) || 'retry failed');
+              return;
+            }
+            room.setNotice('retrying failed submit');
+          });
+        }
         return;
       }
       if (area.kind === 'scrollbar') {

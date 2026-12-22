@@ -97,6 +97,7 @@ export const STAGE_GATEWAY_COMMANDS = new Set([
   '/new', '/reset', '/clear', '/redraw', '/history', '/save',
   '/rollback', '/agents', '/tasks', '/config', '/bg', '/btw',
   '/branch', '/fork', '/model', '/timestamps', '/ts', '/reload', '/resume',
+  '/cron',
 ]);
 
 /** Parse `/paste`, or null when this is not that command. */

@@ -16,6 +16,27 @@ import { addressFilterEnabled, BUSY_RETRY_MS, BUSY_MAX_WAIT_MS } from './stage-c
 import { retryRpc } from './rpc-retry.mjs';
 import { headText } from './summary-chain.mjs';
 
+function failSubmit(room, {
+  turnId, member, disc, roundIndex, admission, error,
+}) {
+  if (admission && admission.tokens) room.refundTurn(admission.tokens);
+  room.active.delete(turnId);
+  if (typeof room.rememberFailedSubmit === 'function') {
+    room.rememberFailedSubmit(member, disc, roundIndex);
+  }
+  room._append('turn.failed', {
+    turn_id: turnId,
+    member_id: member.member_id,
+    member_index: room.memberIndex(member),
+    round_index: roundIndex,
+    thread_id: disc.threadId,
+    discussion_event_id: disc.eventId,
+    error: String(error || 'turn failed'),
+    retryable: true,
+  });
+  return false;
+}
+
 export function appendStream(room, row, type, payload) {
     room._append('turn.stream', {
       turn_id: row.turnId,
@@ -257,18 +278,10 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     try {
       sessionId = await retryRpc(() => room.ensureSession(member), { attempts: 4, delayMs: 1000 });
     } catch (err) {
-      room.refundTurn(admission.tokens);
-      room.active.delete(turnId);
-      room._append('turn.failed', {
-        turn_id: turnId,
-        member_id: member.member_id,
-        member_index: room.memberIndex(member),
-        round_index: roundIndex,
-        thread_id: disc.threadId,
-        discussion_event_id: disc.eventId,
+      return failSubmit(room, {
+        turnId, member, disc, roundIndex, admission,
         error: `could not create session — ${err.message}`,
       });
-      return false;
     }
     row.sessionId = sessionId;
     if (row.cancelled) {
@@ -290,18 +303,10 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     try {
       opening = await retryRpc(() => room.resume(member, sessionId), { attempts: 4, delayMs: 1000 });
     } catch (err) {
-      room.refundTurn(admission.tokens);
-      room.active.delete(turnId);
-      room._append('turn.failed', {
-        turn_id: turnId,
-        member_id: member.member_id,
-        member_index: room.memberIndex(member),
-        round_index: roundIndex,
-        thread_id: disc.threadId,
-        discussion_event_id: disc.eventId,
+      return failSubmit(room, {
+        turnId, member, disc, roundIndex, admission,
         error: `could not resume session — ${err.message}`,
       });
-      return false;
     }
     if (row.cancelled) {
       room.refundTurn(admission.tokens);
@@ -329,17 +334,10 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
         profile: member.profile,
       }), { attempts: 4, delayMs: 1000 });
     } catch (err) {
-      room.refundTurn(admission.tokens);
-      room.active.delete(turnId);
-      room._append('turn.failed', {
-        turn_id: turnId,
-        member_id: member.member_id,
-        round_index: roundIndex,
-        thread_id: disc.threadId,
-        discussion_event_id: disc.eventId,
+      return failSubmit(room, {
+        turnId, member, disc, roundIndex, admission,
         error: `prompt failed: ${err.message}`,
       });
-      return false;
     }
 
     row.admissionId = receipt && (receipt.admission_id || receipt.admissionId) || null;

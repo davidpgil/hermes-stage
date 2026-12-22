@@ -177,7 +177,11 @@ reply or round budget.
   Stage retries through `command.dispatch`. Stage also runs the stock composer
   commands the gateway refuses as `slash.exec`: `/new`, `/history`, `/save`,
   `/retry`, `/undo`, `/steer`, `/compress`, `/model`, `/config`, `/rollback`,
-  `/agents`, `/bg`, `/btw`, `/branch`, `/timestamps`, `/reload`, and `/resume`.
+  `/agents`, `/bg`, `/btw`, `/branch`, `/timestamps`, `/reload`, `/resume`,
+  and `/cron`. `/cron` lists that profile's jobs; it does not add or delete
+  them. If the last member submit failed, `/retry` re-submits that payload
+  instead of rewinding the last agent turn. The failed warning row is also
+  clickable.
   Client-only pickers such as `/palette` stay hidden. A registry command
   renders its output as a command-tagged machine row.
 - **`/paste`** attaches the host clipboard image to the focused profile's next

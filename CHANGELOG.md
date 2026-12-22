@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.5] - 2026-12-22
+
+### Added
+
+- `/cron` lists the focused profile's jobs through `cron.manage` (read-only).
+- A failed member submit can be retried: click the warning row, or type `/retry`
+  while that profile is focused. This re-submits the failed Stage payload; it
+  does not rewind the last agent turn.
+
 ## [1.21.4] - 2026-12-22
 
 ### Added
