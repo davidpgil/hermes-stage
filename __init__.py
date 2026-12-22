@@ -166,13 +166,8 @@ def _handler(args) -> int:
 # reads. History is a tool call, never part of a member prompt. Results are
 # bounded and carry an explicit truncation marker.
 
-ROOM_STATE_REL = Path("state") / "hermes-stage-room.json"
 MAX_TOOL_ENTRIES = 50
 MAX_TOOL_TEXT_CHARS = 2000
-
-
-def _room_state_path() -> Path:
-    return Path(get_hermes_home()) / ROOM_STATE_REL
 
 
 def _active_profile() -> str:
@@ -180,6 +175,33 @@ def _active_profile() -> str:
     if len(parts) >= 2 and parts[-2] == "profiles":
         return parts[-1]
     return "default"
+
+
+def _thread_id_for_profile(profile: str) -> str:
+    """The active group thread that holds this profile, else its own solo thread."""
+    try:
+        conn = _room_db()
+        try:
+            row = conn.execute(
+                "SELECT r.id FROM rooms r JOIN room_members m ON m.room_id = r.id "
+                "WHERE r.kind = 'group' AND r.status = 'active' AND m.profile = ? "
+                "ORDER BY r.updated_at DESC LIMIT 1",
+                (profile,),
+            ).fetchone()
+            if row and row[0]:
+                return str(row[0])
+        finally:
+            conn.close()
+    except Exception:
+        pass
+    return f"solo-{profile}"
+
+
+def _room_state_path() -> Path:
+    """The caller's thread state file (solo-<profile> or its active group thread)."""
+    profile = _active_profile()
+    thread = _thread_id_for_profile(profile)
+    return Path(get_hermes_home()) / "state" / f"hermes-stage-room-{thread}.json"
 
 
 def _load_room_state() -> dict:

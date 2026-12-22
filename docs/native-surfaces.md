@@ -125,9 +125,11 @@ reason: it is an in-memory ring in the room driver, not a `plugin_db()` table.
 
 `__init__.py` registers `read_room`, `search_room`, `room_state`,
 `list_members`, `stage_rooms`, and `board_state` with `ctx.register_tool`
-(toolset `hermes-stage`). The room tools read the persisted room state at
-`state/hermes-stage-room.json` under the active profile home
-(`get_hermes_home()`), which the Node room driver writes; `list_members` lists
+(toolset `hermes-stage`). The room tools read the caller's thread state file
+under the active profile home (`get_hermes_home()`): the active group thread
+that holds the profile, else its own `solo-<profile>` thread
+(`state/hermes-stage-room-<thread id>.json`), which the Node room driver
+writes; `list_members` lists
 the install roster on demand (paged by `query` and `limit`, tombstones
 excluded); `stage_rooms` lists or proposes a room in `plugin_db("hermes-stage")`;
 `board_state` reads the room-tagged Kanban cards read-only (tenant = room id,

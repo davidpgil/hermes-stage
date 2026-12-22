@@ -20,8 +20,8 @@ import { connectRaw } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { loadRoomSnapshot, saveRoomState, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
-import { DEFAULT_HOME, PROFILE_FILTER, PROFILE_RANK, MAX_STATE_MESSAGES, MAX_ROOM_MEMBERS, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
-import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, isThreadId, THREAD_KIND, threadsModel } from './room-registry.mjs';
+import { DEFAULT_HOME, MAX_STATE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
+import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, threadsModel } from './room-registry.mjs';
 import { resolveMentions } from './room-protocol.mjs';
 import { writeGroup } from './group-write.mjs';
 import { needsAnimationTick } from './status.mjs';
@@ -118,7 +118,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const [skillsRevision, setSkillsRevision] = React.useState(0);
   const [roster, setRoster] = React.useState([]);
   const [registryRooms, setRegistryRooms] = React.useState([]);
-  const launchSelectionRef = React.useRef([]);
   const [theme, setTheme] = React.useState(null);
   const [tools, setTools] = React.useState({});
   const [thinking, setThinking] = React.useState({});
@@ -164,7 +163,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const cronSeenRef = React.useRef(new Set());
   const feedRef = React.useRef(null);
   const threadIdRef = React.useRef('');
-  const launchThreadRef = React.useRef('');
   const lastActivityRef = React.useRef(Date.now());
   const extendThreadRef = React.useRef(null);
   const [launchThreadId, setLaunchThreadId] = React.useState('');
@@ -1262,7 +1260,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         const defaultRow = rows.find((p) => p.is_default);
         const nameFor = (p) => displayName(p, skinForProfile(profileSkinsRef.current, p.name, skinRef.current), defaultAgentRef.current);
         const launchThread = threadIdFor(defaultRow ? defaultRow.name : (rows[0] ? rows[0].name : 'default'));
-        launchThreadRef.current = launchThread;
         setLaunchThreadId(launchThread);
         const registry = readRooms(roomDbPath(DEFAULT_HOME));
         setRegistryRooms(registry);
@@ -1277,29 +1274,13 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           selected = rows.filter((p) => wanted.has(p.name));
           selected.sort((a, b) => (a.name === owner ? -1 : 0) - (b.name === owner ? -1 : 0));
           roomName = threadRow.name || selected.map(nameFor).join(', ');
-        } else if (isThreadId(threadId)) {
+        } else {
+          // A thread id that is not a registry group: the owner's solo thread.
           const owner = threadOwner(threadId);
           selected = rows.filter((p) => p.name === owner);
           if (!selected.length) selected = defaultRow ? [defaultRow] : rows.slice(0, 1);
           roomName = selected.map(nameFor).join(', ');
-        } else {
-          // Legacy launch room (ROOM_ID 'stage' with no thread): the launch roster.
-          selected = PROFILE_FILTER ? rows.filter((p) => PROFILE_FILTER.has(p.name)) : rows;
-          if (defaultRow && !selected.some((p) => p.is_default)) selected = [defaultRow, ...selected];
-          if (!selected.length) selected = rows.filter((p) => p.is_default);
-          selected.sort((a, b) => {
-            if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
-            if (PROFILE_RANK) {
-              const ra = PROFILE_RANK.get(a.name);
-              const rb = PROFILE_RANK.get(b.name);
-              return (ra === undefined ? 1e9 : ra) - (rb === undefined ? 1e9 : rb);
-            }
-            return 0;
-          });
-          if (selected.length > MAX_ROOM_MEMBERS) selected = selected.slice(0, MAX_ROOM_MEMBERS);
-          roomName = 'STAGE';
         }
-        launchSelectionRef.current = selected;
         const threadCoordinator = threadOwner(threadId) || (threadRow ? threadRow.coordinator : 'default');
 
         // Presentation config is not on the critical path. Defaults (stamps on,

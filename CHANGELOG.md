@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.18.1] - 2026-12-21
+
+### Changed
+
+- Removed the legacy default room state file and the dead launch-roster branch;
+  the launch thread is `solo-default` with its own state file. The room tools
+  (`read_room`, `search_room`, `room_state`) read the caller's thread state
+  file: the active group thread that holds the profile, else its own
+  `solo-<profile>` thread.
+
 ## [1.18.0] - 2026-12-21
 
 ### Added
