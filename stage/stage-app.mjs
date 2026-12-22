@@ -161,12 +161,12 @@ function Stage({ redraw } = {}) {
     visibleProfilesRef.current = new Set(keys);
     setTimeout(() => feedRefreshRef.current?.(), 0);
   }, []);
-  // Skills are profile-scoped: each profile tab reads its own skill catalog from
-  // the gateway, never the launch profile's catalog.
+  // Slash catalogs are profile-scoped: STAGE uses the focused profile, and a
+  // lens uses that member. Never fall back to the launch profile's catalog.
   const activeProfileName = view === 'stage' ? room.focusName : view;
   const activeProfileRow = room.roster.find((r) => r.name === activeProfileName)
     || room.roster.find((r) => r.profile === activeProfileName);
-  const skillsProfile = view === 'stage' ? '' : (activeProfileRow ? activeProfileRow.profile : '');
+  const skillsProfile = activeProfileRow ? activeProfileRow.profile : '';
   // Image queued on a profile session by /paste or /image; the gateway attaches
   // it to that profile's next turn and clears its queue.
   const [queuedImage, setQueuedImage] = React.useState(null);
@@ -427,7 +427,7 @@ function Stage({ redraw } = {}) {
   React.useEffect(() => {
     if (menuKind !== 'slash') return;
     if (!skillsProfile) {
-      setSkillCatalog([]);
+      setSkillCatalog(slashCatalogItems(null));
       setSkillCatalogState('ready');
       setSkillCatalogError('');
       return;

@@ -364,24 +364,22 @@ export function slashModel(text, {
     : '';
   const slashQuery = text.startsWith('@') ? (text.split(/\s+/)[0] || '@') : '';
   const commandQuery = (text.split(/\s+/)[0] || '/').toLowerCase();
-  const stageCatalog = !skillsProfile ? slashCatalogItems(null) : skillCatalog;
-  const catalogReady = !skillsProfile || skillCatalogState === 'ready';
-  const matchedSlash = menuKind === 'slash' && catalogReady
-    ? stageCatalog.filter((item) => item.text.toLowerCase().startsWith(commandQuery))
+  const localCatalog = slashCatalogItems(null);
+  const loadedCatalog = Array.isArray(skillCatalog) && skillCatalog.length ? skillCatalog : localCatalog;
+  const matchedSlash = menuKind === 'slash'
+    ? loadedCatalog.filter((item) => item.text.toLowerCase().startsWith(commandQuery))
     : [];
   const slashMenuItems = menuKind === 'slash'
-    ? (skillsProfile && (skillCatalogState === 'idle' || skillCatalogState === 'loading')
-      ? [{ display: '⚡ loading commands…', text: '', meta: 'Reading this profile catalog', busy: true }]
-      : skillsProfile && skillCatalogState === 'error'
-        ? [{ display: '⚠ commands unavailable', text: '', meta: skillCatalogError || 'Catalog fetch failed', busy: true }]
-        : matchedSlash.length
-          ? matchedSlash.map((item) => ({
-            display: `${item.kind === 'skill' ? '⚡' : '›'} ${item.text}`,
-            text: item.text,
-            meta: item.meta,
-            kind: item.kind,
-          }))
-          : [{ display: '› no matching commands', text: '', meta: 'Esc closes', busy: true }])
+    ? (skillCatalogState === 'error' && skillsProfile && !(Array.isArray(skillCatalog) && skillCatalog.length)
+      ? [{ display: '⚠ commands unavailable', text: '', meta: skillCatalogError || 'Catalog fetch failed', busy: true }]
+      : matchedSlash.length
+        ? matchedSlash.map((item) => ({
+          display: `${item.kind === 'skill' ? '⚡' : '›'} ${item.text}`,
+          text: item.text,
+          meta: item.meta,
+          kind: item.kind,
+        }))
+        : [{ display: '› no matching commands', text: '', meta: 'Esc closes', busy: true }])
     : [];
   const items = menuKind === 'at'
     ? [...AT_COMMANDS.filter((item) => item.display.startsWith(slashQuery)), AT_BACK]

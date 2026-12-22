@@ -40,6 +40,14 @@ export function parseImageCommand(text) {
   return { path: (match[1] || '').trim() };
 }
 
+/** Split a slash payload into `{name, arg}` for `command.dispatch`. */
+export function splitSlashCommand(command) {
+  const raw = String(command || '').trim().replace(/^\//, '');
+  const match = raw.match(/^(\S+)(?:\s+([\s\S]*))?$/);
+  if (!match) return { name: '', arg: '' };
+  return { name: match[1], arg: (match[2] || '').trimEnd() };
+}
+
 /** Parse `/copy [N]`; Stage validates the index at submit. */
 export function parseCopyCommand(text) {
   const trimmed = String(text || '').trim();

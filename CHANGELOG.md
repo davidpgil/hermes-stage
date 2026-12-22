@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.2] - 2026-12-22
+
+### Fixed
+
+- Typing `/` in STAGE loads the focused profile's stock command catalog
+  instead of only Stage-local rows. A lens still uses that member's catalog.
+- Skill and dispatchable built-in commands fall back to `command.dispatch`
+  when `slash.exec` refuses them.
+
 ## [1.21.1] - 2026-12-22
 
 ### Fixed

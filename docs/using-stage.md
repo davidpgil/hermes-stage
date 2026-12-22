@@ -167,21 +167,23 @@ reply or round budget.
 - **`/queue <prompt>`** submits the prompt as the next turn, queued behind a
   live turn. Queue `list`, `edit`, `rm`, `move`, and `clear` are not available
   in Stage; use the profile chat.
-- **`/`** opens the active profile's command menu: executable gateway commands,
-  plugin rows (`/queue`, `/statusbar`, `/quit`, `/stop`), client-run rows
-  (`/paste`, `/image`), and that profile's skills. Selecting a skill row
-  inserts its command; add an instruction and press Enter. Stage resolves the
-  skill through the gateway and submits the expanded payload as that profile's
-  turn. A registry command renders its output as a command-tagged machine row.
-  The `STAGE` tab does not load the profile menu.
+- **`/`** opens the command menu for the focused profile: executable gateway
+  commands, Stage rows (`/queue`, `/statusbar`, `/quit`, `/stop`, `/stage swarm`),
+  client-run rows (`/paste`, `/image`, `/copy`), and that profile's skills.
+  STAGE uses the focused profile; a lens uses that member. Selecting a skill
+  row inserts its command; add an instruction and press Enter. Stage resolves
+  the skill through the gateway and submits the expanded payload as that
+  profile's turn. When `slash.exec` refuses a skill or dispatchable built-in,
+  Stage retries through `command.dispatch`. A registry command renders its
+  output as a command-tagged machine row.
 - **`/paste`** attaches the host clipboard image to the focused profile's next
   turn. **`/image <path>`** attaches a local image file the same way. A queued
   image shows a badge above the composer and is sent with that profile's next
-  message. Both run from a profile lens. **`/copy [N]`** copies the profile's
-  most recent reply (or the Nth most recent) to the clipboard.
+  message. **`/copy [N]`** copies the profile's most recent reply (or the Nth
+  most recent) to the clipboard.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the focused data row.
-  **`/quit`** exits. Typing `/` in STAGE lists these local commands without
-  switching to a profile lens; a lens still loads that profile's catalog.
+  **`/quit`** exits. Typing `/` in STAGE lists the focused profile's catalog
+  plus Stage-local commands, without switching to a profile lens.
 - **`/stage rooms`** lists the registry rooms with their member counts.
   **`/stage compact`** folds the room state head now. **`/stage swarm`**
   reminds that named workers go on the board and the coordinator synthesizes in Stage.

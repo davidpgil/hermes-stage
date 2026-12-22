@@ -32,6 +32,7 @@ import { estimateTokens } from './prompt-ledger.mjs';
 import { profileShowsReasoning } from './profile-settings.mjs';
 import { PromptLedger, makeLedgerEntry } from './prompt-ledger.mjs';
 import { emptyHead, shouldFold, foldRequest, mergeFoldResult } from './summary-chain.mjs';
+import { splitSlashCommand } from './commands.mjs';
 
 export { buildMemberPrompt, resolveMentions, MAX_PROMPT_CHARS, MAX_RECENT_MESSAGE_CHARS, TRUNCATION_MARK } from './room-protocol.mjs';
 
@@ -775,15 +776,43 @@ export class PluginRoom {
     return next;
   }
 
+  async _slashDirective(member, sessionId, command) {
+    let slashErr = null;
+    try {
+      const directive = await this.rpc('slash.exec', {
+        command,
+        session_id: sessionId,
+        profile: member.profile,
+      });
+      if (directive) return directive;
+    } catch (err) {
+      slashErr = err;
+    }
+    const { name, arg } = splitSlashCommand(command);
+    try {
+      const directive = await this.rpc('command.dispatch', {
+        name,
+        arg,
+        session_id: sessionId,
+        profile: member.profile,
+      });
+      if (directive) return directive;
+    } catch (err) {
+      const msg = String(err && err.message || err);
+      if (slashErr && /not a quick\/plugin\/(?:bundle\/)?skill command/i.test(msg)) {
+        throw slashErr;
+      }
+      throw err;
+    }
+    if (slashErr) throw slashErr;
+    throw new Error(`/${command}: no reply from the gateway`);
+  }
+
   async _runSlash(profile, command, display) {
     const member = this.members.find((m) => m.profile === profile);
     if (!member) throw new Error(`unknown profile: ${profile}`);
     const sessionId = await this.ensureSession(member);
-    const directive = await this.rpc('slash.exec', {
-      command,
-      session_id: sessionId,
-      profile: member.profile,
-    });
+    const directive = await this._slashDirective(member, sessionId, command);
     if (!directive) throw new Error(`/${command}: no reply from the gateway`);
     if (directive.type === 'skill' && String(directive.message || '').trim()) {
       const threadId = `skill-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -882,7 +911,9 @@ export class PluginRoom {
     if (fresh) return cached.catalog;
     const inflight = this.catalogInflight.get(profile);
     if (inflight) return cached ? cached.catalog : inflight;
-    const pending = this.rpc('commands.catalog', { profile }).then((catalog) => {
+    const sessionId = this.sessions.get(profile);
+    const params = sessionId ? { profile, session_id: sessionId } : { profile };
+    const pending = this.rpc('commands.catalog', params).then((catalog) => {
       this.catalogCache.set(profile, { at: Date.now(), catalog });
       return catalog;
     }).finally(() => {
