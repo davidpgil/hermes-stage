@@ -72,6 +72,8 @@ See also: [Architecture](architecture.md), [Development](development.md).
 - No direct `.env` read. Capacity uses `agent.secret_scope` / `get_secret`.
 - `python3 scripts/hermes-stage --dry-run --home ~/.hermes` resolved entry,
   install, node, and `HERMES_STAGE_PY` (exit 0).
-- `hermes plugins validate .` passed. `capabilities: []`.
+- Live launch (100x36 PTY, same home): title galaxy and logotype painted, then
+  `PRESS SPACE TO BEGIN`. Process killed without entering the room (no registry
+  probe). `hermes plugins validate .` passed. `capabilities: []`.
 - Writes stay in plugin_db, per-thread state files, and the read-only Kanban
   mirror. Board writes stay on the Kanban CLI / tools, not a plugin DB write.
