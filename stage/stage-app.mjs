@@ -23,7 +23,7 @@ import { buildTheme, displayBubble, lensBubbles, resolveUserTargets, approvalsFo
 import { BootFrame, StageTitleScreen } from './stage-chrome.mjs';
 import { useHostedRoom } from './hosted-room.mjs';
 import { STAGE_VERSION, promptSizeEnabled, boardEnabled, activityEnabled, ROOM_ID } from './stage-config.mjs';
-import { resolveRailActivation } from './room-registry.mjs';
+import { resolveRailActivation, threadIdFor } from './room-registry.mjs';
 
 const h = React.createElement;
 
@@ -199,7 +199,13 @@ function Stage({ redraw } = {}) {
     for (const t of railThreads) {
       map.set(`thread:${t.id}`, { roomId: t.id, lens: 'stage' });
       if (t.group) {
-        for (const m of t.members || []) map.set(`member:${t.id}:${m.name}`, { roomId: t.id, lens: m.name });
+        for (const m of t.members || []) {
+          const roomId = t.swarm && m.profile ? threadIdFor(m.profile) : t.id;
+          map.set(`member:${t.id}:${m.name}`, { roomId, lens: t.swarm ? 'stage' : m.name });
+        }
+        if (t.swarm && t.members && t.members[0] && t.members[0].profile) {
+          map.set(`thread:${t.id}`, { roomId: threadIdFor(t.members[0].profile), lens: 'stage' });
+        }
       }
     }
     return map;

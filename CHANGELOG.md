@@ -4,6 +4,15 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.12] - 2026-12-22
+
+### Fixed
+
+- Opening a worker thread no longer jumps that button to the top of the rail.
+  Machine and board rows do not count as speech recency.
+- Named workers who share an open board tenant render as a `swarm · N` block.
+  Clicking a member still opens that member's own thread.
+
 ## [1.21.11] - 2026-12-22
 
 ### Fixed

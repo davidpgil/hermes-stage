@@ -171,6 +171,38 @@ export function readWorkerMarks(dbPath) {
   return marks;
 }
 
+/** Named workers sharing a tenant on open cards. Two or more become a rail swarm group. */
+export function readSwarmClusters(dbPath) {
+  const clusters = [];
+  if (!dbPath || !existsSync(dbPath)) return clusters;
+  let db;
+  try {
+    db = openKanbanDb(dbPath);
+    const rows = db.prepare(`
+      SELECT assignee, tenant FROM tasks
+      WHERE status IN ('running', 'ready', 'todo')
+        AND assignee IS NOT NULL AND assignee != '' AND lower(assignee) != 'default'
+    `).all();
+    const byTenant = new Map();
+    for (const row of rows) {
+      const assignee = String(row.assignee || '').trim();
+      const tenant = String(row.tenant || '').trim() || 'board';
+      if (!assignee) continue;
+      if (!byTenant.has(tenant)) byTenant.set(tenant, []);
+      const list = byTenant.get(tenant);
+      if (!list.includes(assignee)) list.push(assignee);
+    }
+    for (const [key, assignees] of byTenant) {
+      if (assignees.length >= 2) clusters.push({ key, assignees });
+    }
+  } catch {
+    return clusters;
+  } finally {
+    try { db?.close(); } catch { /* next poll retries */ }
+  }
+  return clusters;
+}
+
 /**
  * Threads that should receive this board event. The assignee's own thread
  * always gets the row. The active thread also gets it so a profile lens in

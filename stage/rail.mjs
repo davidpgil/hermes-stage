@@ -64,19 +64,25 @@ export function nextTabScroll(current, delta, count) {
   return Math.max(0, Math.min(count - 1, current + delta));
 }
 
+function bubbleSpeechAt(bubble) {
+  if (!bubble || !bubble.speaker || bubble.speaker === 'You') return null;
+  if (bubble.machine || bubble.auto || bubble.kanbanKind) return null;
+  const raw = bubble.at;
+  let at = null;
+  if (typeof raw === 'number') at = raw;
+  else if (typeof raw === 'string' && raw) {
+    const numeric = Number(raw);
+    at = Number.isFinite(numeric) ? numeric : Date.parse(raw);
+  }
+  return Number.isFinite(at) ? at : null;
+}
+
 export function orderTabsByLastSpeech(roster, bubbles, unread = {}) {
   const rows = Array.isArray(roster) ? roster : [];
   const last = new Map();
   for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
-    if (!bubble || !bubble.speaker || bubble.speaker === 'You') continue;
-    const raw = bubble.at;
-    let at = null;
-    if (typeof raw === 'number') at = raw;
-    else if (typeof raw === 'string' && raw) {
-      const numeric = Number(raw);
-      at = Number.isFinite(numeric) ? numeric : Date.parse(raw);
-    }
-    if (!Number.isFinite(at)) continue;
+    const at = bubbleSpeechAt(bubble);
+    if (at == null) continue;
     if (!last.has(bubble.speaker) || at > last.get(bubble.speaker)) last.set(bubble.speaker, at);
   }
   const unreadCount = (name) => {
@@ -619,15 +625,8 @@ export function nextThreadCursor(keys, current, dir) {
 export function orderThreadsByRecency(threads, bubbles = [], unread = {}) {
   const last = new Map();
   for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
-    if (!bubble || !bubble.speaker || bubble.speaker === 'You') continue;
-    const raw = bubble.at;
-    let at = null;
-    if (typeof raw === 'number') at = raw;
-    else if (typeof raw === 'string' && raw) {
-      const numeric = Number(raw);
-      at = Number.isFinite(numeric) ? numeric : Date.parse(raw);
-    }
-    if (!Number.isFinite(at)) continue;
+    const at = bubbleSpeechAt(bubble);
+    if (at == null) continue;
     if (!last.has(bubble.speaker) || at > last.get(bubble.speaker)) last.set(bubble.speaker, at);
   }
   const unreadCount = (name) => (unread && typeof unread === 'object' ? Number(unread[name] || 0) || 0 : 0);
@@ -694,7 +693,7 @@ export function ThreadSidebar({
         kind: 'group',
         key: threadKey,
         threadId: thread.id,
-        label: `group · ${members.length}`,
+        label: thread.swarm ? `swarm · ${members.length}` : `group · ${members.length}`,
         active: isActive && view === 'stage',
         pending: cursor === threadKey,
         members,

@@ -46,13 +46,15 @@ Clicking a rail button activates that profile. The rail scrolls in whole buttons
 with `▲` and `▼` markers when the roster is taller than the frame. `STAGE` stays
 fixed at the top.
 
-Every profile is its own thread. The rail lists the threads top to bottom by
-recency: the thread with the most recent ping or notification sorts to the top,
-and inside a group the newest member sorts to the top of the group. A mention
+Every profile is its own thread. The rail lists threads by recency of real
+speech and unread pings. Machine rows and board events do not count, so
+opening a worker thread does not jump that button to the top. A mention
 edge (a message naming a profile outside the thread, or a member reply citing a
 peer) pulls profiles into the owner's thread as a group of up to 4 that shares
 one transcript; the rail renders a group thread as a one-row `group · N` header
-followed by its member buttons joined in one box. Solo profile buttons touch
+followed by its member buttons joined in one box. Named workers who share an
+open board tenant render as a `swarm · N` block; clicking a member still opens
+that member's own thread. Solo profile buttons touch
 vertically. Clicking a member button opens that member's lens in the current
 thread. Clicking a solo profile button opens that profile's thread. A group
 header opens the group thread. A group quiet for `HERMES_STAGE_GROUP_QUIET_MS` archives and its members return

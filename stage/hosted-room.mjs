@@ -12,7 +12,7 @@ import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PEND
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
-import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, kanbanRoute, kanbanHistoryFor } from './kanban-mirror.mjs';
+import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, kanbanRoute, kanbanHistoryFor, readSwarmClusters } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
@@ -21,7 +21,7 @@ import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestam
 import { loadRoomSnapshot, saveRoomState, persistRoomState, appendRoomBubble, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, MAX_STATE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
-import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, threadsModel } from './room-registry.mjs';
+import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, threadsModel, applySwarmClusters } from './room-registry.mjs';
 import { resolveMentions } from './room-protocol.mjs';
 import { writeGroup } from './group-write.mjs';
 import { orderThreadsByRecency } from './rail.mjs';
@@ -108,6 +108,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const [statuses, setStatuses] = React.useState({});
   const [notice, setNotice] = React.useState('');
   const [workerMarks, setWorkerMarks] = React.useState({});
+  const [swarmClusters, setSwarmClusters] = React.useState([]);
   const flashNotice = useTransientNotice(setNotice);
   const [tick, setTick] = React.useState(0);
   const [online, setOnline] = React.useState(false);
@@ -773,6 +774,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           }
         }
         setWorkerMarks(next);
+        setSwarmClusters(readSwarmClusters(dbPath));
       } catch { /* board absent */ }
     };
     poll();
@@ -1674,14 +1676,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   // thread into a group thread (2 to GROUP_CAP members) that shares one
   // transcript. The active thread's members come from the live roster so status
   // and unread apply; an inactive thread's members come from the registry.
-  const threadList = React.useMemo(() => orderThreadsByRecency(threadsModel({
-    registry: registryRooms,
-    profiles: profilesRef.current,
-    activeThreadId: threadIdRef.current || roomId,
-    activeMembers: roster.map((r) => ({
-      profile: r.profile, name: r.name, icon: r.icon || '', connected: !!r.connected,
-    })),
-    memberRow: (profile) => {
+  const threadList = React.useMemo(() => {
+    const memberRow = (profile) => {
       const p = profilesRef.current.find((row) => row.name === profile);
       if (!p) return null;
       const skin = skinForProfile(profileSkinsRef.current, p.name, skinRef.current);
@@ -1691,8 +1687,23 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         icon: p.is_default ? profileIcon(p, skin) : '',
         connected: false,
       };
-    },
-  }), bubbles, unread), [registryRooms, roomId, roster, skinRevision, bubbles, unread]);
+    };
+    const activeMembers = roster.map((r) => ({
+      profile: r.profile, name: r.name, icon: r.icon || '', connected: !!r.connected,
+    }));
+    const activeThreadId = threadIdRef.current || roomId;
+    const base = threadsModel({
+      registry: registryRooms,
+      profiles: profilesRef.current,
+      activeThreadId,
+      activeMembers,
+      memberRow,
+    });
+    const clustered = applySwarmClusters(base, swarmClusters, {
+      memberRow, activeThreadId, activeMembers,
+    });
+    return orderThreadsByRecency(clustered, bubbles, unread);
+  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, swarmClusters]);
 
   // Activity model for the all-profile panel: one row per install profile with
   // its status, current tool, and group thread (empty when solo).
