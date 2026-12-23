@@ -40,7 +40,7 @@ export function formatHistory(result, preview = 400) {
   if (!messages.length) return 'no conversation';
   return messages.map((message, index) => {
     const role = message.role === 'user' ? 'You' : message.role === 'assistant' ? 'Hermes' : (message.role || 'row');
-    const body = historyText(message.content);
+    const body = historyText(message.text != null ? message.text : message.content);
     const clipped = body.length > preview ? `${body.slice(0, preview).trimEnd()}…` : (body || '(empty)');
     return `[${role} ${index + 1}]\n${clipped}`;
   }).join('\n\n');

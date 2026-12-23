@@ -150,7 +150,7 @@ ascii.rest.
 To limit or order the roster:
 
 ```sh
-HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
+HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes-stage
 ```
 
 Use `HERMES_STAGE_PROFILES=all` for the full roster.
@@ -370,7 +370,7 @@ registry rooms and `/stage compact` folds the room state head now.
 
 ## Version
 
-Current release: **1.21.13**
+Current release: **1.21.14**
 
 ## License
 

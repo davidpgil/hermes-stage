@@ -133,13 +133,18 @@ export function abortSocket(ws) {
       return;
     }
   } catch { /* fall through */ }
-  try { ws.close(1001); } catch { /* already closed */ }
   for (const key of ['_socket', 'socket']) {
     const sock = ws[key];
     if (sock && typeof sock.destroy === 'function') {
       try { sock.destroy(); } catch { /* gone */ }
       return;
     }
+  }
+  // Node's global (undici) WebSocket has no terminate and rejects close(1001).
+  try {
+    if (ws.readyState === 0 || ws.readyState === 1) ws.close(1000);
+  } catch {
+    try { ws.close(); } catch { /* already closed */ }
   }
 }
 
@@ -277,7 +282,7 @@ function dialGrant(grant, onEvent, onRequest, onClose, onPhase, readyMs) {
       }
       try {
         await ready;
-        try { await rpc('client.capabilities', { server_requests: true }); } catch {}
+        try { await rpc('client.capabilities', { server_requests: false }); } catch {}
         connected = true;
         resolve({
           ws,

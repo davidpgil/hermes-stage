@@ -6,6 +6,7 @@ import React from 'react';
 import { Box, Text } from 'ink';
 import { useClickArea } from './click-area.mjs';
 import { wrapDisplayLine } from './text-utils.mjs';
+import wrapAnsi from 'wrap-ansi';
 import { toolTrailLabel } from './tool-labels.mjs';
 
 const h = React.createElement;
@@ -97,7 +98,7 @@ const APPROVAL_LABELS = {
 
 
 export function approvalCommandLines(approval, columns, maxLines = 6) {
-  const innerWidth = Math.max(20, columns - 8);
+  const innerWidth = Math.max(16, columns - 6);
   const command = String(approval.command || approval.description || '');
   const wrapped = wrapDisplayLine(command, innerWidth);
   const limit = Math.max(0, Math.floor(maxLines));
@@ -114,8 +115,9 @@ export function approvalCardRows(approval, columns, maxLines = 6) {
   const header = `⚠ Approval required · ${botName}${approval.tool_name ? ` · ${toolTrailLabel(approval.tool_name)}` : ''}`;
   const hint = `↑/↓ select · Enter confirm · 1-${choices.length} pick · Esc deny`;
   const innerWidth = Math.max(10, columns - 6);
-  const headerRows = Math.max(1, wrapDisplayLine(header, innerWidth).length);
-  const hintRows = Math.max(1, wrapDisplayLine(hint, innerWidth).length);
+  const wrapCount = (line) => Math.max(1, wrapAnsi(line, innerWidth, { trim: false, hard: true }).split('\n').length);
+  const headerRows = wrapCount(header);
+  const hintRows = wrapCount(hint);
   // Top and bottom border rows, wrapped header, command rows, wrapped hint, choices.
   return 2 + headerRows + approvalCommandLines(approval, columns, maxLines).length + hintRows + choices.length;
 }

@@ -166,6 +166,9 @@ export class PluginRoom {
     this.sessionInflight.clear();
     this.sessionMembers.clear();
     this.reasoningSessions.clear();
+    for (const row of this.active.values()) {
+      if (row) row.cancelled = true;
+    }
     this.active.clear();
     this.byAdmission.clear();
     this.pendingFrames = [];
@@ -185,8 +188,9 @@ export class PluginRoom {
     this.sessionTitle = this._mintSessionTitle();
     this.memberSessionTitles = new Map();
     this.outboundBusy = false;
+    this.outbound = [];
+    this.speakCap = new SpeakCap({ min: SPEAK_CAP_MIN, max: SPEAK_CAP_MAX, start: SPEAK_CAP_START });
     this._notify();
-    this.drainOutbound();
   }
 
   enqueueDiscussion(disc) {
@@ -1032,9 +1036,18 @@ export class PluginRoom {
       if (parsed.action === 'usage') {
         return this._logCommand(member, 'rollback', display, 'usage: /rollback [list|diff <hash>|<hash|n> [--all]]');
       }
-      if (parsed.action === 'list' || parsed.action === 'diff') {
+      if (parsed.action === 'list') {
         const listed = await this.rpc('rollback.list', { session_id: sessionId, profile: member.profile });
         return this._logCommand(member, 'rollback', display, formatCheckpoints(listed));
+      }
+      if (parsed.action === 'diff') {
+        const shown = await this.rpc('rollback.diff', {
+          session_id: sessionId, profile: member.profile, hash: parsed.hash,
+        });
+        const stat = shown && shown.stat ? String(shown.stat) : '';
+        const diff = shown && shown.diff ? String(shown.diff) : '';
+        const body = [stat, diff].filter(Boolean).join('\n') || 'no diff';
+        return this._logCommand(member, 'rollback', display, body.length > 4000 ? `${body.slice(0, 4000).trimEnd()}…` : body);
       }
       const restored = await this.rpc('rollback.restore', {
         session_id: sessionId,
@@ -1063,12 +1076,17 @@ export class PluginRoom {
       return this._logCommand(member, name, display, task ? `${name} ${task}` : `${name} started`);
     }
     if (name === 'branch') {
-      const result = await this.rpc('session.branch', {
+      const runtime = this.runtimes.get(member.profile) || {};
+      const result = await this.rpc('session.mutate', {
         session_id: sessionId,
         profile: member.profile,
-        ...(arg ? { name: arg } : {}),
+        operation: 'branch',
+        request_id: `stage-branch-${Date.now()}`,
+        expected_revision: runtime.revision,
+        expected_generation: runtime.generation,
+        payload: arg ? { name: arg } : {},
       });
-      const nextId = result && result.session_id;
+      const nextId = result && (result.branched_session_id || result.session_id);
       if (nextId) {
         this._dropSession(member.profile);
         this.sessions.set(member.profile, nextId);
@@ -1088,11 +1106,15 @@ export class PluginRoom {
           ? `model ${current}\nusage: /model <name> [--global|--once]`
           : 'usage: /model <name> [--global|--once]');
       }
-      const result = await this.rpc('config.set', {
-        key: 'model',
-        value: arg,
+      const runtime = this.runtimes.get(member.profile) || {};
+      const result = await this.rpc('session.mutate', {
         session_id: sessionId,
         profile: member.profile,
+        operation: 'model',
+        request_id: `stage-model-${Date.now()}`,
+        expected_revision: runtime.revision,
+        expected_generation: runtime.generation,
+        payload: { model: arg },
       });
       if (result && result.confirm_required) {
         return this._logCommand(member, 'model', display, result.confirm_message || result.warning || 'confirm required: re-run with the same model');

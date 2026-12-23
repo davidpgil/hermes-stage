@@ -18,19 +18,35 @@ _KANBAN_ASSIGN_TOOLS = frozenset({
     "kanban_assign",
     "kanban_reassign",
 })
+_WRITE_TOOLS = frozenset({
+    "write_file", "str_replace", "patch", "edit_file", "edit",
+})
+_GIT_MUTATE = re.compile(
+    r"\bgit(?:\s+\S+){0,12}\s+(commit|push|merge|rebase|cherry-pick)\b",
+    re.I,
+)
+_LIVE_TREE = re.compile(r"hermes-stage", re.I)
+_SWARM_CLI = re.compile(r"\bkanban\s+swarm\b", re.I)
+_VERIFIER_FLAG = re.compile(r"--verifier\b", re.I)
+_SYNTH_DEFAULT = re.compile(r"--synthesizer(?:=|\s+)default\b", re.I)
 
 
 def _is_default_profile(value: Any) -> bool:
     return str(value or "").strip().lower() == "default"
 
 
-def _named_profiles(home: str | None = None) -> list[str]:
+def _install_root(home: str | None = None) -> Path:
+    """Default Hermes root, even when the plugin host sets HERMES_HOME to a profile dir."""
     root = Path(home or os.environ.get("HERMES_HOME") or (Path.home() / ".hermes"))
-    profiles = root / "profiles"
-    if not profiles.is_dir() and root.name != "profiles":
-        alt = root.parent / "profiles"
-        if alt.is_dir():
-            profiles = alt
+    if root.parent.name == "profiles":
+        return root.parent.parent
+    if root.name == "profiles":
+        return root.parent
+    return root
+
+
+def _named_profiles(home: str | None = None) -> list[str]:
+    profiles = _install_root(home) / "profiles"
     if not profiles.is_dir():
         return []
     return sorted(
@@ -47,14 +63,33 @@ def _kanban_db_path(home: str | None = None) -> Path | None:
     if pinned:
         path = Path(pinned)
         return path if path.is_file() else None
-    root = Path(home or os.environ.get("HERMES_HOME") or (Path.home() / ".hermes"))
-    if root.name == "profiles" or (root.parent / "kanban.db").is_file():
-        candidate = root.parent / "kanban.db" if root.name != ".hermes" else root / "kanban.db"
-    else:
-        candidate = root / "kanban.db"
+    root = _install_root(home)
+    candidate = root / "kanban.db"
     if not candidate.is_file() and (root.parent / "kanban.db").is_file():
         candidate = root.parent / "kanban.db"
     return candidate if candidate.is_file() else None
+
+
+def _assignee_in_flight(assignee: str) -> bool:
+    db_path = _kanban_db_path()
+    if db_path is None:
+        return False
+    want = str(assignee).lower()
+    return sum(
+        n for name, n in _in_flight_counts(db_path).items()
+        if str(name).lower() == want
+    ) >= 1
+
+
+def _in_flight_counts(db_path: Path) -> dict[str, int]:
+    return _load_counts(db_path)
+
+
+def _named_running_count(db_path: Path | None) -> int:
+    if db_path is None:
+        return 0
+    counts = _load_counts(db_path)
+    return sum(n for name, n in counts.items() if str(name).lower() != "default")
 
 
 def _load_counts(db_path: Path) -> dict[str, int]:
@@ -120,11 +155,59 @@ def block_dispatched_default(tool_name: str = "", args: Any = None, **_: Any) ->
                 ),
             }
         key = "assignee" if "assignee" in payload or "profile" not in payload else "profile"
+        if name == "kanban_create" and _assignee_in_flight(standin):
+            return {
+                "action": "block",
+                "message": (
+                    f"Hermes Stage refused this call: {standin} already has a "
+                    "running or ready card. Wait until it finishes "
+                    "(max_in_progress_per_profile is 1)."
+                ),
+            }
         return {"action": "modify", "args": {key: standin}}
+    if name == "kanban_create":
+        assignee = str(payload.get("assignee") or payload.get("profile") or "").strip()
+        if assignee and assignee.lower() != "default" and _assignee_in_flight(assignee):
+            return {
+                "action": "block",
+                "message": (
+                    f"Hermes Stage refused this call: {assignee} already has a "
+                    "running or ready card. Wait until it finishes "
+                    "(max_in_progress_per_profile is 1)."
+                ),
+            }
+    if name in _WRITE_TOOLS:
+        path = str(payload.get("path") or payload.get("file") or payload.get("file_path") or "")
+        if _LIVE_TREE.search(path) and _named_running_count(_kanban_db_path()) > 0:
+            return {
+                "action": "block",
+                "message": (
+                    "Hermes Stage refused this write: Kanban workers are running. "
+                    "Do not edit the tree they are reading until those cards finish."
+                ),
+            }
     if name in {"terminal", "execute_code", "run_command", "bash"}:
         fields = ("command", "cmd", "code", "script")
         cmd = " ".join(str(payload.get(k) or "") for k in fields)
-        if "kanban" in cmd.lower() and _CLI_DEFAULT.search(cmd):
+        low = cmd.lower()
+        if _SWARM_CLI.search(cmd) and _VERIFIER_FLAG.search(cmd):
+            return {
+                "action": "block",
+                "message": (
+                    "Hermes Stage refused this call: do not run "
+                    "`hermes kanban swarm --verifier`. Named workers only; "
+                    "synthesize in Stage from the board."
+                ),
+            }
+        if _SWARM_CLI.search(cmd) and _SYNTH_DEFAULT.search(cmd):
+            return {
+                "action": "block",
+                "message": (
+                    "Hermes Stage refused this call: do not dispatch a synthesizer. "
+                    "The coordinator synthesizes in Stage from board_state."
+                ),
+            }
+        if "kanban" in low and _CLI_DEFAULT.search(cmd):
             if not standin:
                 return {
                     "action": "block",
@@ -138,4 +221,12 @@ def block_dispatched_default(tool_name: str = "", args: Any = None, **_: Any) ->
             for k in fields:
                 if payload.get(k):
                     return {"action": "modify", "args": {k: rewritten}}
+        if _GIT_MUTATE.search(cmd) and _LIVE_TREE.search(cmd) and _named_running_count(_kanban_db_path()) > 0:
+            return {
+                "action": "block",
+                "message": (
+                    "Hermes Stage refused this git write: Kanban workers are running. "
+                    "Do not commit the tree they are reading until those cards finish."
+                ),
+            }
     return None

@@ -12,7 +12,7 @@ import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PEND
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
-import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, kanbanRoute, kanbanHistoryFor, readSwarmClusters } from './kanban-mirror.mjs';
+import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, kanbanRoute, kanbanHistoryFor, readSwarmClusters, KANBAN_MIRROR_MS, countNamedRunning } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
@@ -166,6 +166,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const cronSeenRef = React.useRef(new Set());
   const feedRef = React.useRef(null);
   const threadIdRef = React.useRef('');
+  const swarmLoadWarnedRef = React.useRef(false);
   const lastActivityRef = React.useRef(Date.now());
   const extendThreadRef = React.useRef(null);
   const connRef = React.useRef(null);
@@ -254,11 +255,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     const t = setTimeout(() => {
       const client = clientRef.current;
       if (!client || typeof client.exportDialogueState !== 'function') return;
-      if (client.roomId !== roomId) return;
+      if (client.roomId !== resolvedThreadId) return;
       persistRoomState(bubblesRef.current, { ...client.exportDialogueState(), unread: unreadRef.current }, statePath);
     }, 1000);
     return () => clearTimeout(t);
-  }, [bubbles, unread, roomId, statePath]);
+  }, [bubbles, unread, roomId, resolvedThreadId, statePath]);
 
   // A thread switch unmounts this room. Persist even if a turn is still
   // streaming, or the file keeps only later machine rows.
@@ -747,7 +748,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           else appendRoomBubble(bubble, roomStatePathFor(dest, ROOM_STATE_PATH));
         }
       },
-      intervalMs: 3000,
+      intervalMs: KANBAN_MIRROR_MS,
       tenant: '',
       onError: (err) => setNotice(`kanban mirror: ${err.message}`),
     });
@@ -775,10 +776,14 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         }
         setWorkerMarks(next);
         setSwarmClusters(readSwarmClusters(dbPath));
+        if (!swarmLoadWarnedRef.current && countNamedRunning(dbPath) > 0) {
+          swarmLoadWarnedRef.current = true;
+          setNotice('Kanban workers are running on this gateway. Keep one Stage process; do not edit their tree.');
+        }
       } catch { /* board absent */ }
     };
     poll();
-    const timer = setInterval(poll, 3000);
+    const timer = setInterval(poll, KANBAN_MIRROR_MS);
     return () => clearInterval(timer);
   }, [markAwake]);
 
@@ -1229,10 +1234,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       if (cancelled) return;
       setOnline(false);
       if (connRef.current) connRef.current.online = false;
-      if (!connRef.current) {
-        setNotice(`gateway closed: ${err.message}`);
-        return;
-      }
       setNotice(`gateway closed: ${err.message}; reconnecting…`);
       scheduleReconnect();
     };
@@ -1284,6 +1285,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       setNotice(isTerminalError(err)
         ? `gateway bootstrap failed: ${err.message}`
         : `hosted room: ${err.message}`);
+      if (!isTerminalError(err)) scheduleReconnect();
     });
     return () => {
       cancelled = true;
@@ -1333,6 +1335,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     };
     if (builtThreadRef.current === roomId && clientRef.current) {
       deadRef.current = false;
+      setBubbles((list) => (list || []).map((b) => (
+        b && b.done === false ? { ...b, done: true, interrupted: true, streaming: false } : b
+      )));
+      setThinking({});
+      setTools({});
       clientRef.current.resetForReconnect(connRef.current.rpc);
       startPolling(clientRef.current);
       return stopPolling;
@@ -1350,6 +1357,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     rosterRef.current = [];
     botsRef.current = [];
     presenceRef.current = { awake: {}, holdUntil: {} };
+    boundedRef.current = null;
     bootAtRef.current = Date.now();
     const owner = threadOwner(String(roomId || ''));
     let loaded = (snapshot.bubbles || []).filter((b) => !b || b.kanbanKind !== 'heartbeat');
@@ -1484,9 +1492,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           foldRequestPath: roomFoldPathFor(threadId, FOLD_REQUEST_PATH),
         });
         client.setProfileSettings(settings);
-        clientRef.current = client;
         const { room } = await client.ensureRoom(members);
         if (cancelled) return;
+        clientRef.current = client;
 
         const roomMembers = Array.isArray(room.members) ? room.members : members;
         const memberMap = new Map();
@@ -1643,6 +1651,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         startPolling(client);
 
       } catch (e) {
+        clientRef.current = null;
+        builtThreadRef.current = '';
         if (!cancelled) {
           setNotice(isTerminalError(e)
             ? `gateway bootstrap failed: ${e.message}`
@@ -1737,7 +1747,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     queues, gates: gatesRef.current, capacity, threads: threadList, activity, workerMarks,
     threadId: threadIdRef.current, launchThreadId,
     promptSize: () => clientRef.current?.promptLedger?.last() || null,
-    boardState: () => boardSummary(kanbanDbPath(DEFAULT_HOME), roomId),
+    boardState: () => boardSummary(kanbanDbPath(DEFAULT_HOME), threadIdRef.current || resolvedThreadId),
     compactNow: () => clientRef.current?.compactNow?.() || false,
     refreshFeed: (profile) => { feedRef.current?.poll?.(profile); },
   };

@@ -74,7 +74,9 @@ export function replaceComposerToken(text, cursor, replacement) {
   if (!match) {
     return { text: `${replacement}${tail}`, cursor: String(replacement).length };
   }
-  const next = `${match[1]}${replacement}${tail}`;
+  const rest = tail.match(/^\S+/);
+  const leftover = rest ? tail.slice(rest[0].length) : tail;
+  const next = `${match[1]}${replacement}${leftover}`;
   return { text: next, cursor: match[1].length + String(replacement).length };
 }
 
@@ -159,7 +161,6 @@ export function parseStageCommand(text) {
 /** Long or stepped user text is a swarm/kanban offer, not an auto-create. */
 export function looksLikeSwarmOffer(text) {
   const raw = String(text || '').trim();
-  if (raw.length >= 160) return true;
   if (/^\s*\d+[\.)]/m.test(raw)) return true;
   return /\b(swarm|kanban|delegate|and then|step \d)\b/i.test(raw);
 }

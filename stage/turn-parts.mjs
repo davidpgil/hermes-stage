@@ -87,6 +87,10 @@ export function ensureFinalText(parts, explicit) {
   if (!text) return next;
   const current = partsText(next).trim();
   if (current === text) return next;
+  if (current && text.startsWith(current)) {
+    const tools = next.filter((p) => p && p.kind !== 'text');
+    return [{ kind: 'text', text }, ...tools];
+  }
   let lastText = -1;
   for (let i = next.length - 1; i >= 0; i -= 1) {
     if (next[i].kind === 'text') { lastText = i; break; }

@@ -140,12 +140,12 @@ export function readWorkerMarks(dbPath) {
   try {
     db = openKanbanDb(dbPath);
     const rows = db.prepare(`
-      SELECT t.assignee AS assignee, t.tenant AS tenant, t.title AS title,
+      SELECT t.assignee AS assignee, t.tenant AS tenant, t.title AS title, t.status AS status,
         (SELECT COUNT(*) FROM task_links WHERE child_id = t.id) AS parents,
         (SELECT COUNT(*) FROM task_links WHERE parent_id IN
           (SELECT parent_id FROM task_links WHERE child_id = t.id)) AS siblings
       FROM tasks t
-      WHERE t.status IN ('running', 'ready', 'todo')
+      WHERE t.status IN ('running', 'ready')
         AND t.assignee IS NOT NULL AND t.assignee != '' AND lower(t.assignee) != 'default'
     `).all();
     for (const row of rows) {
@@ -155,10 +155,9 @@ export function readWorkerMarks(dbPath) {
       const title = String(row.title || '');
       const status = String(row.status || '');
       const swarm = status === 'running'
-        || Number(row.siblings || 0) >= 2
-        || /swarm/i.test(tenant)
-        || /swarm/i.test(title);
-      const kind = swarm ? 'swarm' : (Number(row.parents || 0) > 0 ? 'delegate' : 'swarm');
+        && (Number(row.siblings || 0) >= 2 || /swarm/i.test(tenant) || /swarm/i.test(title));
+      const kind = swarm ? 'swarm' : (Number(row.parents || 0) > 0 ? 'delegate' : '');
+      if (!kind) continue;
       if (marks[assignee] !== 'swarm') marks[assignee] = kind;
       const lower = assignee.toLowerCase();
       if (marks[lower] !== 'swarm') marks[lower] = kind;
@@ -201,6 +200,25 @@ export function readSwarmClusters(dbPath) {
     try { db?.close(); } catch { /* next poll retries */ }
   }
   return clusters;
+}
+
+/** Named-profile cards in `running`. Used to warn that Stage shares the owner loop. */
+export function countNamedRunning(dbPath) {
+  if (!dbPath || !existsSync(dbPath)) return 0;
+  let db;
+  try {
+    db = openKanbanDb(dbPath);
+    const row = db.prepare(`
+      SELECT COUNT(*) AS n FROM tasks
+      WHERE status = 'running'
+        AND assignee IS NOT NULL AND assignee != '' AND lower(assignee) != 'default'
+    `).get();
+    return Number(row && row.n) || 0;
+  } catch {
+    return 0;
+  } finally {
+    try { db?.close(); } catch { /* next poll retries */ }
+  }
 }
 
 /**

@@ -821,7 +821,7 @@ export function ThreadSidebar({
     key, width: metrics.roomWidth, color: t.muted, dimColor: true, wrap: 'truncate-end',
   }, `${glyph} ${count} more`);
   const renderGroupHeader = (block) => {
-    const labelWidth = Math.max(3, metrics.roomWidth - 2);
+    const labelWidth = Math.max(3, metrics.roomWidth - 4);
     const label = fitText(block.label, labelWidth).padEnd(labelWidth, ' ');
     const glyph = fitText(block.active ? '▾' : '▸', 3).padEnd(3, ' ');
     const color = block.active ? (t.primary || '#FFD700') : t.muted;
@@ -833,7 +833,7 @@ export function ThreadSidebar({
       flexDirection: 'row',
     },
       React.createElement(Text, { color, bold: block.active || block.pending }, glyph),
-      React.createElement(Text, { color, bold: block.active || block.pending, underline: block.pending, wrap: 'truncate-end' }, ` ${label}`));
+      React.createElement(Text, { color, bold: block.active || block.pending, underline: block.pending, wrap: 'truncate-end' }, label));
   };
   const renderSolo = (block) => {
     const buttonWidth = metrics.memberWidth;

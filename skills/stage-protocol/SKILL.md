@@ -55,7 +55,11 @@ A coordinator reads the state head in its prompt and the board with
   or verifier worker as `default`, and do not use `hermes kanban swarm
   --verifier` / `requesting-code-review` on this install (that lane dies even on
   named profiles; upstream #157877 / #151001).
-- Swarm shape: named workers, then the coordinator synthesizes.
+- Swarm shape: named workers, then the coordinator synthesizes. One running or
+  ready card per assignee. Do not queue a second card on the same profile.
+- One Stage process while cards run. Do not start a second `hermes-stage`.
+- Do not commit or edit the plugin tree the workers are reading until those
+  cards finish.
 - Use `delegate_task` only for short reasoning you need before you can decide.
 
 ## Workers

@@ -33,7 +33,7 @@ hermes plugins enable hermes-stage
 ## First run
 
 ```sh
-hermes stage
+hermes-stage
 ```
 
 Stage opens one gateway connection and one plugin room. Each roster profile
@@ -44,7 +44,7 @@ roster is not hardcoded and is not capped at six.
 To restrict or order the roster:
 
 ```sh
-HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
+HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes-stage
 ```
 
 Use `HERMES_STAGE_PROFILES=all` for the full roster.

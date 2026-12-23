@@ -292,7 +292,9 @@ export function planMemberPrompt({
   });
   const cap = Number.isFinite(Number(maxChars)) && Number(maxChars) > 0
     ? Number(maxChars)
-    : (addressedOnly ? headerOnly.parts.header + MAX_ADDRESSED_DELTA_CHARS : MAX_PROMPT_CHARS);
+    : (addressedOnly
+      ? headerOnly.parts.header + (headerOnly.parts.summary || 0) + MAX_ADDRESSED_DELTA_CHARS
+      : MAX_PROMPT_CHARS);
   const full = memberPromptBody({
     roomName, member, members, recent: list, roundIndex, addressedOnly, excludedRounds: notes, summaryHead,
     coordinator, roomId,
@@ -335,8 +337,8 @@ export function planMemberPrompt({
   const text = `${cut} ${TRUNCATION_MARK}`;
   return {
     text,
-    included: newest,
-    omitted: Math.max(0, list.length - newest.length),
+    included: [],
+    omitted: list.length,
     parts: { header: raw.parts.header, summary: raw.parts.summary, delta: Math.max(0, text.length - raw.parts.header - raw.parts.summary) },
   };
 }

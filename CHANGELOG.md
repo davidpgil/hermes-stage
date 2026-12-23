@@ -4,6 +4,32 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.14] - 2026-12-22
+
+### Fixed
+
+- A second Stage process now exits instead of opening another gateway socket.
+- Kanban mirror and worker-mark polls run every 15s, not 3s.
+- The plugin hook refuses `hermes kanban swarm --verifier`, a dispatched
+  synthesizer, a second running or ready card on the same assignee, and live
+  plugin writes or git commits while named workers are running.
+- Socket abort now uses a valid close code so Node's WebSocket actually drops.
+  `/quit` and process exit abort the socket too.
+- Stage no longer advertises unanswered server-to-client requests.
+- A failed first gateway attach retries instead of staying offline.
+- Named-profile plugin hosts resolve the shared board from the install root,
+  so the dispatch guards run there too.
+- Default-room persist and board reads use the resolved thread id, not `stage`.
+- `/history` reads `text`. `/model` and `/branch` use `session.mutate`.
+  `/rollback diff` calls `rollback.diff`.
+- Composer menus follow the cursor token and replace the whole token.
+  Word kill on a paste chip removes the chip.
+- Reconnect cancels orphaned turns, resets SpeakCap, and seals streaming bubbles.
+- Timeline clicks map to the visible window. Approval row budget uses Ink wrap.
+- Worker bees only for running/ready swarm or delegate cards, not todo.
+- Long STAGE prompts no longer trip the swarm-offer notice.
+- Scrollbar pads unused rows. Swarm headers no longer clip with a stray ellipsis.
+
 ## [1.21.13] - 2026-12-22
 
 ### Fixed

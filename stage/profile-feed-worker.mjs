@@ -4,22 +4,35 @@
  * close every database on the UI thread.
  */
 import { parentPort } from 'node:worker_threads';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { openFeedDb, latestPublicCursorOn, speechRowsOn } from './profile-feed.mjs';
 
 const dbs = new Map();
 
+function stampOf(dbPath) {
+  try {
+    const st = statSync(dbPath);
+    return `${st.dev}:${st.ino}:${st.mtimeMs}`;
+  } catch {
+    return '';
+  }
+}
+
 function dbFor(dbPath) {
   const current = dbs.get(dbPath);
-  if (current) return current;
+  const stamp = stampOf(dbPath);
+  if (current && current.stamp === stamp) return current.db;
+  if (current) {
+    try { current.db.close(); } catch { /* drop the stale handle */ }
+  }
   const db = openFeedDb(dbPath);
-  dbs.set(dbPath, db);
+  dbs.set(dbPath, { db, stamp });
   return db;
 }
 
 function closeAll() {
-  for (const db of dbs.values()) {
-    try { db.close(); } catch { /* a closed handle must not kill the worker */ }
+  for (const entry of dbs.values()) {
+    try { entry.db.close(); } catch { /* a closed handle must not kill the worker */ }
   }
   dbs.clear();
 }
@@ -42,9 +55,9 @@ parentPort.on('message', (msg) => {
       const rows = speechRowsOn(db, cursor);
       results.push({ profile: job.profile, seeded, cursor, rows });
     } catch (err) {
-      const db = dbs.get(job.dbPath);
-      if (db) {
-        try { db.close(); } catch { /* drop the bad handle */ }
+      const entry = dbs.get(job.dbPath);
+      if (entry) {
+        try { entry.db.close(); } catch { /* drop the bad handle */ }
         dbs.delete(job.dbPath);
       }
       results.push({ profile: job.profile, error: err && err.message ? err.message : String(err) });

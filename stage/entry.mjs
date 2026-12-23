@@ -26,6 +26,7 @@ import { toolTrailLabel, formatToolCall, activeToolLabel } from './tool-labels.m
 import { ComposerView, wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, deleteWordForward, sanitizeComposerInput } from './composer.mjs';
 import Stage from './stage-app.mjs';
 import { abortGatewaySocket } from './gateway-client.mjs';
+import { acquireStageLock, stageLockPath } from './stage-lock.mjs';
 
 export { Bubble, MemoBubble, mentionSegments, displayPath, splitDiffFences, upsertToolPart } from './bubble.mjs';
 export { clipboardEscape, copyToClipboard } from './clipboard.mjs';
@@ -64,6 +65,14 @@ function main() {
     process.stderr.write('Hermes Stage needs a TTY; run it in a terminal, not a pipe.\n');
     process.exit(1);
   }
+  let releaseLock = () => {};
+  try {
+    const home = process.env.HERMES_STAGE_HOME || process.env.HERMES_HOME || '';
+    releaseLock = acquireStageLock(stageLockPath(home));
+  } catch (err) {
+    process.stderr.write(`${err && err.message ? err.message : err}\n`);
+    process.exit(err && err.code === 'STAGE_LOCKED' ? 2 : 1);
+  }
   // Clear the terminal so the banner starts on a fresh
   // blank page instead of immediately below the `hermes stage` command.
   process.stdout.write('\x1b[2J\x1b[H\x1b[3J');
@@ -72,8 +81,13 @@ function main() {
   // Return the cursor to the top: the fixed-height frame is painted from row 1,
   // so writing the pre-render line must not shift it one row down.
   process.stdout.write('\x1b[H');
-  process.on('exit', disableMouseTracking);
+  process.on('exit', () => {
+    try { abortGatewaySocket(); } catch {}
+    try { releaseLock(); } catch {}
+    disableMouseTracking();
+  });
   const cleanup = (code = 1) => {
+    try { releaseLock(); } catch {}
     try { abortGatewaySocket(); } catch {}
     try { disableMouseTracking(); } catch {}
     process.exit(code);

@@ -356,7 +356,7 @@ def _kanban_db_path() -> Path:
 
 
 def _handle_board_state(args: dict, **kwargs) -> str:
-    room = str(args.get("room") or "stage").strip() or "stage"
+    room = str(args.get("room") or "").strip() or "solo-default"
     status = str(args.get("status") or "").strip().lower()
     limit = max(1, min(int(args.get("limit") or 20), MAX_TOOL_ENTRIES))
     path = _kanban_db_path()
@@ -496,7 +496,7 @@ _BOARD_STATE_SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
-            "room": {"type": "string", "description": "Room id (tenant) to read (default: stage)."},
+            "room": {"type": "string", "description": "Room id (tenant) to read (default: solo-default)."},
             "status": {"type": "string", "description": "Optional status filter (running, ready, todo, blocked, review, done, ...)."},
             "limit": {"type": "integer", "description": "Maximum cards to return (default 20, max 50)."},
         },

@@ -37,8 +37,9 @@ export function TranscriptScrollbar({
   });
 
   const lines = scrollbarLines(top, total, visible);
+  const padded = Array.from({ length: Math.max(0, height) }, (_, i) => lines[i] || '\u00A0');
   return h(Box, { ref, width: 3, height, flexShrink: 0, flexDirection: 'column' },
-    lines.map((ch, i) => {
+    padded.map((ch, i) => {
       const thumb = ch === '┃';
       const segment = segments && segments[i];
       const color = thumb ? '#ffffff' : ((segment && segment.color) || t.muted);
@@ -118,11 +119,11 @@ export function TimelineRail({
     }
   }, [selection.year, selection.month, selection.day, rows.length, windowStart, actualWindow, maxScroll]);
 
-  const rowsClick = rows.map((bucket, index) => ({
+  const rowsClick = windowItems.map((bucket, i) => ({
     key: bucket.key,
-    start: index,
+    start: (hasAbove ? 1 : 0) + i,
     rows: 1,
-    bucket: index,
+    bucket: windowStart + i,
   }));
 
   useClickArea(ref, {

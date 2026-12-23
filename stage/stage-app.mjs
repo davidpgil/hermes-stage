@@ -586,7 +586,7 @@ function Stage({ redraw } = {}) {
         return;
       }
       if (stageCommand.arg === 'swarm') {
-        room.setNotice('Swarm: tell the coordinator to put named workers on the board; it synthesizes here. Mentions only open a booth.');
+        room.setNotice('Swarm: named workers only, one in-flight card per assignee, no --verifier, synthesize here. Do not edit their tree while cards run.');
         resetComposerAfterSend();
         return;
       }
@@ -827,10 +827,10 @@ function Stage({ redraw } = {}) {
     if (ok) {
       if (queuedImage) {
         const hit = view === 'stage'
-          ? (!mentioned.length || mentioned.some((name) => {
+          ? mentioned.some((name) => {
             const row = room.roster.find((r) => r.name === name || r.profile === name);
             return row && row.profile === queuedImage.profile;
-          }))
+          })
           : queuedImage.profile === skillsProfile;
         if (hit) setQueuedImage(null);
       }
@@ -938,8 +938,8 @@ function Stage({ redraw } = {}) {
   React.useEffect(() => {
     const pending = pendingLensRef.current;
     if (!pending || !room.online) return;
-    pendingLensRef.current = null;
     if (!room.roster.some((r) => r.name === pending)) return;
+    pendingLensRef.current = null;
     if (room.focusName !== pending) room.setFocus(pending);
   }, [room.online, room.roster, room.focusName, room.setFocus]);
 

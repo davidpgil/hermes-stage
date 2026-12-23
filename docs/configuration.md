@@ -38,7 +38,7 @@ loads `react.development.js`, which costs several times more per frame.
 ## Roster
 
 ```sh
-HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes stage
+HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes-stage
 ```
 
 The default profile is always included and placed first.
@@ -225,7 +225,7 @@ are new after a relaunch, so the first prompt is seeded from the restored dialog
 recap instead of a persisted cursor. A room state written by 0.99.11 without the
 recap fields restores its bubbles and paste bodies intact.
 
-The 1.0 contract freezes the CLI name `hermes stage`, the version 1 state file,
+The 1.0 contract freezes the launcher `hermes-stage`, the version 1 state file,
 and these environment variables:
 
 - `HERMES_STAGE_HOME`: profile home for state, grants, and feed defaults.

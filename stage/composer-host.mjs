@@ -217,9 +217,10 @@ export function createComposerStore(depsRef) {
 
   const deleteBackward = (word = false) => {
     if (cursor <= 0) return;
-    if (!span && !word) {
+    if (!span) {
+      const from = word ? wordLeft(text, cursor) : cursor - 1;
       const chip = pasteChips(text, tokens)
-        .find((entry) => cursor - 1 >= entry.at && cursor - 1 < entry.at + entry.token.label.length);
+        .find((entry) => from < entry.at + entry.token.label.length && cursor > entry.at);
       if (chip) {
         pushUndo();
         tokens = tokens.filter((token) => token !== chip.token);
@@ -233,9 +234,10 @@ export function createComposerStore(depsRef) {
 
   const deleteForward = (word = false) => {
     if (cursor >= text.length) return;
-    if (!span && !word) {
+    if (!span) {
+      const to = word ? wordRight(text, cursor) : cursor + 1;
       const chip = pasteChips(text, tokens)
-        .find((entry) => cursor >= entry.at && cursor < entry.at + entry.token.label.length);
+        .find((entry) => cursor < entry.at + entry.token.label.length && to > entry.at);
       if (chip) {
         pushUndo();
         tokens = tokens.filter((token) => token !== chip.token);
@@ -357,9 +359,9 @@ export function createComposerStore(depsRef) {
 }
 
 export function slashModel(text, {
-  slashOpen, skillsProfile, skillCatalog, skillCatalogState, skillCatalogError, atItems,
+  slashOpen, skillsProfile, skillCatalog, skillCatalogState, skillCatalogError, atItems, cursor,
 }) {
-  const token = composerToken(text);
+  const token = composerToken(text, cursor);
   const leadingSlash = token.startsWith('/') && String(text || '').trimStart().startsWith('/');
   const menuKind = slashOpen
     ? (isAtWord(token) ? 'at' : leadingSlash ? 'slash' : (isPathWord(token) ? 'path' : ''))
@@ -434,7 +436,7 @@ export function ComposerHost({
     ? layoutComposer(text, cursor, bodyWidth, promptSymbol, maxLines)
     : null;
   const { items } = slashModel(text, {
-    slashOpen, skillsProfile, skillCatalog, skillCatalogState, skillCatalogError, atItems,
+    slashOpen, skillsProfile, skillCatalog, skillCatalogState, skillCatalogError, atItems, cursor,
   });
   if (slashItemsRef) slashItemsRef.current = items;
 
