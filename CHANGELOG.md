@@ -4,6 +4,18 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.20] - 2026-12-23
+
+### Fixed
+
+- Board-event thread appends coalesce into one file write instead of rewriting
+  the thread on every event.
+- Capacity helper `/v1` stripping matches the Node helper.
+- `npm test` also runs the Python checks. Proposed rooms of kind `group` or
+  id `solo-*` stay refused.
+- Development layout lists the plugin host, dispatch guard, and bundled
+  protocol skill.
+
 ## [1.21.19] - 2026-12-23
 
 ### Fixed

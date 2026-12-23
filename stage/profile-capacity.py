@@ -95,10 +95,8 @@ def read_model_block(path: Path) -> dict[str, str]:
 
 
 def normalize_endpoint(endpoint: str) -> str:
-    base = endpoint.strip().rstrip("/")
-    if base.lower().endswith("/v1"):
-        base = base[:-3].rstrip("/")
-    return base
+    base = re.sub(r"/+$", "", str(endpoint or "").strip())
+    return re.sub(r"/v1$", "", base, flags=re.I)
 
 
 def is_local_host(host: str) -> bool:

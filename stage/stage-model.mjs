@@ -54,6 +54,7 @@ export function loadRoomState() {
 }
 
 export function persistRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PATH) {
+  flushThreadSaves(path);
   const list = Array.isArray(bubbles) ? bubbles : [];
   if (!list.length) {
     const snap = loadRoomSnapshot(path);
@@ -93,6 +94,43 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
 }
 
 const threadCache = new Map();
+const threadSaves = new Map();
+
+/** Flush a coalesced thread-file write. Empty path flushes every pending path. */
+export function flushThreadSaves(path = '') {
+  const paths = path ? [path] : [...threadSaves.keys()];
+  for (const target of paths) {
+    const entry = threadSaves.get(target);
+    if (!entry) continue;
+    clearTimeout(entry.timer);
+    threadSaves.delete(target);
+    const snap = entry.snap;
+    saveRoomState(
+      snap.bubbles,
+      { dialogue: snap.dialogue, memberCursors: snap.memberCursors, unread: snap.unread },
+      target,
+    );
+  }
+}
+
+function scheduleThreadSave(path, snap) {
+  const existing = threadSaves.get(path);
+  if (existing) {
+    existing.snap = snap;
+    return;
+  }
+  const entry = { snap, timer: null };
+  entry.timer = setTimeout(() => {
+    threadSaves.delete(path);
+    const next = entry.snap;
+    saveRoomState(
+      next.bubbles,
+      { dialogue: next.dialogue, memberCursors: next.memberCursors, unread: next.unread },
+      path,
+    );
+  }, 50);
+  threadSaves.set(path, entry);
+}
 
 /** Append one bubble to a thread file without touching the live room log. */
 export function appendRoomBubble(bubble, path = ROOM_STATE_PATH) {
@@ -104,11 +142,7 @@ export function appendRoomBubble(bubble, path = ROOM_STATE_PATH) {
   }
   if (snap.bubbles.some((row) => row && row.id === bubble.id)) return false;
   snap.bubbles = [...snap.bubbles, bubble];
-  saveRoomState(
-    snap.bubbles,
-    { dialogue: snap.dialogue, memberCursors: snap.memberCursors, unread: snap.unread },
-    path,
-  );
+  scheduleThreadSave(path, snap);
   return true;
 }
 

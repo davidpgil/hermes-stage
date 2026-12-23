@@ -8,6 +8,9 @@ This page covers repository layout, tests, release versions, and the hooks.
 README.md                  How to use and a flowchart; details live in docs/
 docs/                      Documentation
 plugin.yaml                Plugin manifest and version
+__init__.py                Plugin host: CLI, room tools, stage-fold, hooks
+refuse_default_worker.py   pre_tool_call stand-in rewrite and dispatch guards
+skills/stage-protocol/SKILL.md  Bundled coordinator and worker protocol skill
 stage/entry.mjs            Bootstrap, main loop, and test re-export surface
 stage/stage-config.mjs     Environment, roster, and path constants
 stage/gateway-client.mjs   Gateway ticket, grant cache, and WebSocket RPC client
@@ -88,7 +91,7 @@ hermes plugins validate .
 git diff --check
 ```
 
-The tests cover turn-part assembly, tool-part updates, approval dispatch and
+`npm test` also runs the local Python checks. The tests cover turn-part assembly, tool-part updates, approval dispatch and
 answers, mention parsing, display-only capacity gates, reconnect policy, status
 resolution, RPC retry, lazy profile loading, persistence, room-dialogue catch-up
 and restored-recap seeding, the 0.99.11 room-state migration, idle refresh, dialog
