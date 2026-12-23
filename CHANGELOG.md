@@ -4,6 +4,12 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.13] - 2026-12-22
+
+### Fixed
+
+- The dispatched-worker bee is steady. It no longer blinks on the animation tick.
+
 ## [1.21.12] - 2026-12-22
 
 ### Fixed
@@ -19,6 +25,7 @@ All notable changes to Hermes Stage are documented here. The format follows
 
 - Heartbeat board events no longer land in the transcript. A dispatched worker
   flashes a bee on the rail while its card is running.
+  Corrected in 1.21.13: the bee is steady.
 
 ## [1.21.10] - 2026-12-22
 

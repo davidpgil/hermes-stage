@@ -275,7 +275,7 @@ and drops optional tails and the right-hand title or cwd when the width cannot
 fit them.
 
 The data row and active rail button use a solid yellow orb while a member is
-busy. A dispatched Kanban worker flashes a bee on its rail button and stays
+busy. A dispatched Kanban worker shows a bee on its rail button and stays
 awake while the card is running, ready, or queued. Claimed, spawned, and
 completed board events land in that worker's thread as dim `⚙ kanban` rows.
 Heartbeat events stay off the transcript. A queued profile uses a green spinner; a connecting profile uses a blinking

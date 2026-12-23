@@ -13,7 +13,7 @@
  * re-render once per second.
  */
 export function needsAnimationTick({
-  online = true, bubbles = [], statuses = {}, thinking = {}, workerMarks = {},
+  online = true, bubbles = [], statuses = {}, thinking = {},
 } = {}) {
   if (!online) return true;
   if (Array.isArray(bubbles) && bubbles.some((b) => b && b.done === false)) return true;
@@ -21,11 +21,8 @@ export function needsAnimationTick({
     const raw = String(status || '');
     if (raw === 'ready' || raw === 'not-ready' || raw === 'offline' || raw === 'error') continue;
     if (raw === '') continue;
-    // `connecting` blinks; streaming, queued, waiting, and any other transient
-    // label draws a spinner.
     return true;
   }
-  if (Object.values(workerMarks || {}).some((kind) => kind === 'swarm' || kind === 'delegate')) return true;
   return Object.values(thinking || {}).some(Boolean);
 }
 

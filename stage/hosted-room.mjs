@@ -238,7 +238,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   // The 1 s tick drives spinners, streaming dots, the connecting blink, and
   // boot elapsed time. Run it only while one of those is visible; an idle room
   // re-renders on real state changes instead of once a second.
-  const animateTick = needsAnimationTick({ online, bubbles, statuses, thinking, workerMarks });
+  const animateTick = needsAnimationTick({ online, bubbles, statuses, thinking });
   React.useEffect(() => {
     if (!animateTick) return undefined;
     const timer = setInterval(() => setTick((n) => n + 1), 1000);
