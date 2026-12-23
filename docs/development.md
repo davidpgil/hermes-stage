@@ -5,7 +5,7 @@ This page covers repository layout, tests, release versions, and the hooks.
 ## Repository layout
 
 ```text
-README.md                  New-user guide
+README.md                  How to use and a flowchart; details live in docs/
 docs/                      Documentation
 plugin.yaml                Plugin manifest and version
 stage/entry.mjs            Bootstrap, main loop, and test re-export surface
@@ -141,7 +141,7 @@ The hooks enforce these rules:
 - version consistency across the release surface;
 - a staged README update when code changes are staged;
 - at least one staged documentation update when code changes are staged;
-- required new-user README sections and documentation links;
+- required README sections (`How to use`, `How it works`, mermaid flowchart) and documentation links;
 - documentation coverage for `pass_ack`, blue mentions, and gray tool-call styling.
 
 Do not use `--no-verify` to bypass a violation. Fix the flagged file and stage

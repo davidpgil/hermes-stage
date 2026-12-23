@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.15] - 2026-12-23
+
+### Changed
+
+- The README is how to launch Stage and a flowchart of how it works. Install,
+  keymaps, and limitations live in `docs/`. The pre-commit hook requires
+  `How to use`, `How it works`, and a mermaid fence.
+
 ## [1.21.14] - 2026-12-22
 
 ### Fixed

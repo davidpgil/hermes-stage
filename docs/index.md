@@ -1,7 +1,7 @@
 # Hermes Stage Documentation
 
-Hermes Stage is a terminal room for several Hermes profiles. Start with the
-install path, then read the room model before changing configuration.
+The README is how to launch (`hermes-stage`) and a flowchart of how it works.
+Install, room model, and configuration live in this docs tree.
 
 ## Start here
 

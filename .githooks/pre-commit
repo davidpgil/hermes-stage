@@ -127,12 +127,16 @@ for doc in "${required_docs[@]}"; do
   fi
 done
 
-if ! grep -q '^## Quick start' README.md; then
-  note 'docs ERROR: README.md must keep a new-user Quick start section'
+if ! grep -q '^## How to use' README.md; then
+  note 'docs ERROR: README.md must keep a How to use section'
   fail=1
 fi
-if ! grep -q '^## Documentation' README.md; then
-  note 'docs ERROR: README.md must keep a Documentation section'
+if ! grep -q '^## How it works' README.md; then
+  note 'docs ERROR: README.md must keep a How it works section'
+  fail=1
+fi
+if ! grep -q '```mermaid' README.md; then
+  note 'docs ERROR: README.md must keep a mermaid flowchart'
   fail=1
 fi
 
