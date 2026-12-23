@@ -39,7 +39,13 @@ export function fitTail(text, maxLines, width) {
     lines.push(...wrapDisplayLine(clean, col));
   }
   if (lines.length <= limit) return lines.join('\n');
-  const tail = limit > 1 ? lines.slice(-(limit - 1)) : lines.slice(-1);
+  if (limit === 1) {
+    const last = lines[lines.length - 1] || '';
+    const marker = '…';
+    const budget = Math.max(1, col - stringWidth(marker));
+    return marker + fitText(last, budget);
+  }
+  const tail = lines.slice(-(limit - 1));
   return `…\n${tail.join('\n')}`;
 }
 

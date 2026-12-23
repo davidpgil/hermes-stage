@@ -36,8 +36,9 @@ Stage allowlists its host environment and the Hermes CLI environment. Provider
 secrets do not pass through Stage's environment.
 
 Stage writes the room transcript, dialogue recap, member cursors, and unread
-counts to `$HERMES_HOME/state/hermes-stage-room.json`, or to the path in
-`HERMES_STAGE_ROOM_STATE`. Stage bounds saved text, parts, and paste bodies, and
+counts to a per-thread file `$HERMES_HOME/state/hermes-stage-room-<thread id>.json`
+(the default hall uses `hermes-stage-room-solo-default.json`).
+`HERMES_STAGE_ROOM_STATE` overrides that path. Stage bounds saved text, parts, and paste bodies, and
 the state file has a byte budget.
 
 Stage uses only public npm dependencies: `ink`, `react`, `string-width`, and

@@ -66,8 +66,8 @@ adding a transcript line.
 
 The room driver mirrors the shared Kanban board read-only. `kanban-mirror.mjs`
 polls `task_events` on the default board DB (`<root>/kanban.db`, or
-`HERMES_KANBAN_DB` when pinned) and emits one dim machine row per new event,
-attributed to the task's assignee. The cursor seeds at the latest event id, so a
+`HERMES_KANBAN_DB` when pinned) and emits one dim machine row per
+non-heartbeat event, routed to the assignee's thread and the active thread. The cursor seeds at the latest event id, so a
 restart does not replay board history. The plugin never writes the board; card
 creation and progress go through the `kanban_*` tools or the `hermes kanban`
 CLI. Stage owns no task table, claim, lease, or dispatcher.

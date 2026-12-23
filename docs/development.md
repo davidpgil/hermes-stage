@@ -54,7 +54,19 @@ stage/box-metrics.mjs      Screen-space box measurement with ancestor content of
 stage/clipboard.mjs        OSC 52 and xclip clipboard helpers
 stage/persistence.mjs      Transcript persistence and interrupted-turn marking
 stage/status-refresh.mjs   Idle status-refresh policy
+stage/kanban-mirror.mjs    Read-only board events and worker marks
+stage/room-registry.mjs    Thread ids, room registry, swarm clusters
+stage/summary-chain.mjs    Folded room state head
+stage/stock-commands.mjs   RPC-backed composer commands
+stage/runtime-budget.mjs   Wake limiter and token budget
+stage/prompt-ledger.mjs    Per-turn prompt-size ledger
+stage/profile-settings.mjs Per-profile config.get / skin payload
+stage/group-write.mjs      Group registry write helper
+stage/group-registry.py    Plugin-store writer for group threads
+stage/stage-lock.mjs       Single-process Stage lock
+stage/package-lock.json    Locked JavaScript dependencies
 stage/package.json         JavaScript package metadata
+scripts/reset-stage-room.sh  Clear a local room state file
 scripts/                   Installation, reset, hook, and PR-text helpers
 scripts/hermes-stage       Fast launcher that skips the Hermes CLI plugin loader
 scripts/pr-text-gate.sh    Public-surface check for PR body and comment text

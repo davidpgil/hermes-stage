@@ -6,7 +6,7 @@
  */
 import stringWidth from 'string-width';
 import wrapAnsi from 'wrap-ansi';
-import { wrapDisplayLine, trimTrailingSpaces } from './text-utils.mjs';
+import { wrapDisplayLine, trimTrailingSpaces, compactPreview } from './text-utils.mjs';
 import { hasToolPartInArray, hasDiffPartInArray, ensureFinalText } from './turn-parts.mjs';
 import { showReasoning } from './stage-config.mjs';
 
@@ -119,7 +119,7 @@ export function bubbleLineBudget(b, bubbleWidth, displayText = null, bodyWidth =
   parts.forEach((part, i) => {
     if (part.kind === 'tool') {
       let toolLines = 1;
-      if (part.summary || part.result_text) toolLines += 1;
+      if (compactPreview(part.summary || part.result_text || '')) toolLines += 1;
       if (part.diff) toolLines += diffBudget(part.diff);
       lines += toolLines;
       return;

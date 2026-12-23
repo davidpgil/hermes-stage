@@ -270,7 +270,7 @@ def main() -> int:
                 # connecting and never sending a request line.
                 conn.settimeout(5.0)
                 try:
-                    request = conn.makefile("r").readline()
+                    request = conn.makefile("r").readline(65536)
                     if not request.strip():
                         continue
                     reply = child.mint()

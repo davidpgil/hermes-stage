@@ -18,7 +18,10 @@ import os
 import sqlite3
 import sys
 
-GROUP_CAP = 4
+try:
+    GROUP_CAP = max(2, min(4, int(os.environ.get("HERMES_STAGE_GROUP_CAP") or 4)))
+except ValueError:
+    GROUP_CAP = 4
 
 
 def db_path(home: str) -> str:
@@ -38,9 +41,17 @@ def ensure(conn: sqlite3.Connection) -> None:
     )
     cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(rooms)")}
     if "status" not in cols:
-        conn.execute("ALTER TABLE rooms ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+        try:
+            conn.execute("ALTER TABLE rooms ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+        except sqlite3.OperationalError as exc:
+            if "duplicate column" not in str(exc).lower():
+                raise
     if "updated_at" not in cols:
-        conn.execute("ALTER TABLE rooms ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
+        try:
+            conn.execute("ALTER TABLE rooms ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError as exc:
+            if "duplicate column" not in str(exc).lower():
+                raise
 
 
 def main() -> int:
@@ -65,7 +76,12 @@ def main() -> int:
             if not room_id:
                 print(json.dumps({"ok": False, "error": "id required"}))
                 return 1
-            members = [str(m).strip() for m in (args.get("members") or []) if str(m).strip()]
+            raw_members = args.get("members")
+            if isinstance(raw_members, str):
+                raw_members = [raw_members]
+            elif not isinstance(raw_members, list):
+                raw_members = []
+            members = [str(m).strip() for m in raw_members if str(m).strip()]
             members = [m for m in dict.fromkeys(members) if not m.startswith(".") and ".deleted" not in m][:GROUP_CAP]
             name = str(args.get("name") or room_id).strip()
             status = str(args.get("status") or "active").strip()

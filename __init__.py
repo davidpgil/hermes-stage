@@ -35,7 +35,7 @@ STAGE_ENV_KEEP = {
     "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR",
     "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
     "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
-    "HERMES_INSTALL_DIR", "NODE_PATH", "NODE_OPTIONS", "PYTHONPATH",
+    "HERMES_INSTALL_DIR", "NODE_PATH", "NODE_OPTIONS", "NODE_ENV", "PYTHONPATH",
     "HERMES_STAGE_HERMES_BIN",
 }
 
@@ -177,6 +177,13 @@ def _handler(args) -> int:
 # bounded and carry an explicit truncation marker.
 
 MAX_TOOL_ENTRIES = 50
+
+
+def _safe_int(value, default):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 MAX_TOOL_TEXT_CHARS = 2000
 
 
@@ -259,15 +266,15 @@ def _handle_read_room(args: dict, **kwargs) -> str:
     profile = _active_profile()
     since_seq = args.get("since_seq")
     since_round = args.get("since_round")
-    limit = max(1, min(int(args.get("limit") or 20), MAX_TOOL_ENTRIES))
+    limit = max(1, min(_safe_int(args.get("limit"), 20), MAX_TOOL_ENTRIES))
     flt = str(args.get("filter") or "").strip().lower()
     topic = str(args.get("topic") or "").strip().lower()
     out = []
     for entry in entries:
-        seq = int(entry.get("seq") or 0)
-        if since_seq is not None and seq <= int(since_seq):
+        seq = _safe_int(entry.get("seq"), 0)
+        if since_seq is not None and seq <= _safe_int(since_seq, -1):
             continue
-        if since_round is not None and int(entry.get("round") or 0) < int(since_round):
+        if since_round is not None and _safe_int(entry.get("round"), 0) < _safe_int(since_round, 0):
             continue
         if flt == "mentions":
             addrs = entry.get("addresses")
@@ -291,7 +298,7 @@ def _handle_read_room(args: dict, **kwargs) -> str:
 
 def _handle_search_room(args: dict, **kwargs) -> str:
     query = str(args.get("query") or "").strip().lower()
-    limit = max(1, min(int(args.get("limit") or 20), MAX_TOOL_ENTRIES))
+    limit = max(1, min(_safe_int(args.get("limit"), 20), MAX_TOOL_ENTRIES))
     if not query:
         return json.dumps({"query": "", "entries": [], "truncated": False})
     hits = []
@@ -323,7 +330,7 @@ def _handle_room_state(args: dict, **kwargs) -> str:
 def _handle_list_members(args: dict, **kwargs) -> str:
     """List the install roster on demand (paged); tombstones never resolve."""
     query = str(args.get("query") or "").strip().lower()
-    limit = max(1, min(int(args.get("limit") or 20), MAX_TOOL_ENTRIES))
+    limit = max(1, min(_safe_int(args.get("limit"), 20), MAX_TOOL_ENTRIES))
     root = Path(get_default_hermes_root())
     names = []
     if (root / "config.yaml").exists():
@@ -368,7 +375,7 @@ def _kanban_db_path() -> Path:
 def _handle_board_state(args: dict, **kwargs) -> str:
     room = str(args.get("room") or "").strip() or "solo-default"
     status = str(args.get("status") or "").strip().lower()
-    limit = max(1, min(int(args.get("limit") or 20), MAX_TOOL_ENTRIES))
+    limit = max(1, min(_safe_int(args.get("limit"), 20), MAX_TOOL_ENTRIES))
     path = _kanban_db_path()
     if not path.exists():
         return json.dumps({
@@ -614,7 +621,8 @@ def _handle_stage_fold(raw_args: str, **kwargs) -> str:
 # The Node room driver reads the same store read-only (stage/room-registry.mjs).
 # A profile may propose a room; membership stays explicit.
 
-_ROOM_KIND_CAP = {"coordinator": 8, "work": 6, "bulletin": 8, "group": 4}
+_ROOM_KIND_CAP = {"coordinator": 8, "work": 6, "bulletin": 8}
+_PROPOSE_KINDS = frozenset(_ROOM_KIND_CAP)
 
 
 def _room_db():
@@ -659,8 +667,10 @@ def _handle_stage_rooms(args: dict, **kwargs) -> str:
         if action == "propose":
             room_id = str(args.get("id") or "").strip()
             kind = str(args.get("kind") or "work").strip().lower()
-            if not room_id or kind not in _ROOM_KIND_CAP:
-                return json.dumps({"error": "propose needs id and kind coordinator|work|bulletin|group"})
+            if not room_id or kind not in _PROPOSE_KINDS:
+                return json.dumps({"error": "propose needs id and kind coordinator|work|bulletin"})
+            if room_id.startswith("solo-"):
+                return json.dumps({"error": "room id must not use the solo- thread prefix"})
             name = str(args.get("name") or room_id).strip()
             coordinator = str(args.get("coordinator") or "default").strip() or "default"
             members = [str(m).strip() for m in (args.get("members") or []) if str(m).strip()]

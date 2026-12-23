@@ -61,7 +61,7 @@ export function statusActivity(status, { hasApproval = false, unreadCount = 0, t
     };
   }
   if (raw === 'connecting') {
-    return { glyph: tick % 2 === 0 ? '●' : '', label: 'connecting', color: t.primary || '#FFD700', busy: false };
+    return { glyph: tick % 2 === 0 ? '●  ' : '   ', label: 'connecting', color: t.primary || '#FFD700', busy: false };
   }
   if (raw !== 'ready') {
     return {

@@ -238,6 +238,8 @@ and these environment variables:
   interpreter and import roots for the plugin-owned helpers and capacity broker.
 - `HERMES_STAGE_TURN_TIMEOUT_MS`: member turn deadline in milliseconds (minimum
   60000, default 1800000).
+- `HERMES_STAGE_SESSION_CREATE_TIMEOUT_MS`: `session.create` deadline
+  (minimum 60000, default 180000).
 - `HERMES_STAGE_PROFILE_FEED_MS`: feed poll interval (minimum 5000, default
   15000).
 - `HERMES_STAGE_STATUS_REFRESH_MS`: focused data-row refresh interval.
@@ -322,8 +324,8 @@ as the summary part, between the static header and the volatile delta.
 
 The room driver mirrors the shared Kanban board read-only: `stage/kanban-mirror.mjs`
 polls `task_events` on the default board DB (`<root>/kanban.db`, or
-`HERMES_KANBAN_DB` when pinned) and emits one dim machine row per new event,
-attributed to the task's assignee. The cursor seeds at the latest event id, so a
+`HERMES_KANBAN_DB` when pinned) and emits one dim machine row per
+non-heartbeat event, routed to the assignee's thread and the active thread. The cursor seeds at the latest event id, so a
 restart does not replay board history. The plugin never writes the board; card
 creation and progress go through the `kanban_*` tools or the `hermes kanban` CLI.
 

@@ -5,6 +5,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ROOT, PY, GRANT_CACHE_PATH, RESERVED_SLOTS, RECONNECT_MAX, rpcTimeoutMs } from './stage-config.mjs';
 import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
 
@@ -70,7 +71,7 @@ function runGrant(helper, home, extraArgs) {
 }
 
 export async function getGrant(home) {
-  const helper = `${dirname(new URL(import.meta.url).pathname)}/host-grant.py`;
+  const helper = fileURLToPath(new URL('./host-grant.py', import.meta.url));
   const cached = grantCache.get(home);
   if (cached) {
     try {
@@ -214,7 +215,15 @@ function dialGrant(grant, onEvent, onRequest, onClose, onPhase, readyMs) {
         reject: (error) => { clearTimeout(timer); job.reject(error); },
       });
       inFlight += 1;
-      ws.send(JSON.stringify({ jsonrpc: '2.0', id, method: job.method, params: job.params }));
+      try {
+        ws.send(JSON.stringify({ jsonrpc: '2.0', id, method: job.method, params: job.params }));
+      } catch (err) {
+        pending.delete(id);
+        inFlight = Math.max(0, inFlight - 1);
+        clearTimeout(timer);
+        job.reject(err instanceof Error ? err : new Error(String(err)));
+        pump();
+      }
     };
 
     const pump = () => {

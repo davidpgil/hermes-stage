@@ -597,6 +597,7 @@ function Stage({ redraw } = {}) {
         const stopped = await room.interruptProfile(skillsProfile);
         if (!stopped) {
           room.setNotice('no active turn for this profile');
+          resetComposerAfterSend();
           return;
         }
       } else {
@@ -637,6 +638,8 @@ function Stage({ redraw } = {}) {
       if (ok) {
         resetComposerAfterSend();
         room.setNotice(view === 'stage' ? 'queued for the room' : 'queued for this profile');
+      } else if (typeof prepared.restore === 'function') {
+        prepared.restore();
       }
       return;
     }
@@ -843,6 +846,8 @@ function Stage({ redraw } = {}) {
       if (view === 'stage' && !commandText.startsWith('/') && looksLikeSwarmOffer(expandedText)) {
         room.setNotice('Offer: /stage swarm — named workers on the board; the coordinator synthesizes. Mentions only open a booth.');
       }
+    } else if (typeof prepared.restore === 'function') {
+      prepared.restore();
     }
   }, [room, openPicker, view, skillsProfile, activeProfileRow, resetComposerAfterSend, statusBarMode, queuedImage, queueImage, redraw]);
 

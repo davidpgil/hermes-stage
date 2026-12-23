@@ -79,14 +79,17 @@ def _assignee_in_flight(assignee: str) -> bool:
     db_path = _kanban_db_path()
     if db_path is None:
         return False
+    counts = _in_flight_counts(db_path)
+    if counts is None:
+        return True
     want = str(assignee).lower()
     return sum(
-        n for name, n in _in_flight_counts(db_path).items()
+        n for name, n in counts.items()
         if str(name).lower() == want
     ) >= 1
 
 
-def _in_flight_counts(db_path: Path) -> dict[str, int]:
+def _in_flight_counts(db_path: Path) -> dict[str, int] | None:
     return _load_counts(db_path)
 
 
@@ -94,10 +97,12 @@ def _named_running_count(db_path: Path | None) -> int:
     if db_path is None:
         return 0
     counts = _load_counts(db_path)
+    if counts is None:
+        return 1
     return sum(n for name, n in counts.items() if str(name).lower() != "default")
 
 
-def _load_counts(db_path: Path) -> dict[str, int]:
+def _load_counts(db_path: Path) -> dict[str, int] | None:
     import sqlite3
     counts: dict[str, int] = {}
     try:
@@ -111,7 +116,7 @@ def _load_counts(db_path: Path) -> dict[str, int]:
         finally:
             conn.close()
     except sqlite3.Error:
-        return counts
+        return None
     for assignee, n in rows:
         counts[str(assignee)] = int(n or 0)
     return counts
@@ -133,6 +138,8 @@ def resolve_standin_profile(home: str | None = None) -> str:
     if db_path is None:
         return names[0]
     load = _load_counts(db_path)
+    if not load:
+        return names[0]
     return min(names, key=lambda name: (load.get(name, 0), names.index(name)))
 
 

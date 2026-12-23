@@ -179,7 +179,8 @@ reply or round budget.
   commands the gateway refuses as `slash.exec`: `/new`, `/history`, `/save`,
   `/retry`, `/undo`, `/steer`, `/compress`, `/model`, `/config`, `/rollback`,
   `/agents`, `/bg`, `/btw`, `/branch`, `/timestamps`, `/reload`, `/resume`,
-  and `/cron`. `/cron` lists that profile's jobs; it does not add or delete
+  `/cron`, `/compact`, and `/backup` (plus aliases `/reset`, `/clear`,
+  `/redraw`, `/tasks`, `/fork`, `/ts`, `/s`). `/cron` lists that profile's jobs; it does not add or delete
   them. If the last member submit failed, `/retry` re-submits that payload
   instead of rewinding the last agent turn. The failed warning row is also
   clickable.

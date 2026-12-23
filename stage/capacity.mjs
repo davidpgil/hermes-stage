@@ -18,7 +18,8 @@ export function normalizeEndpoint(api) {
 /** One display gate per model endpoint. */
 export function makeGate(slots, reserved = DEFAULT_RESERVED_SLOTS) {
   const total = Number.isFinite(slots) && slots >= 1 ? slots : 1;
-  const max = Math.max(1, total - Math.max(0, reserved));
+  const held = resolveReserved(reserved);
+  const max = Math.max(1, total - held);
   return { slots: total, max };
 }
 

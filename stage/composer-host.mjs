@@ -278,6 +278,7 @@ export function createComposerStore(depsRef) {
     const entries = deps().getHistoryEntries ? deps().getHistoryEntries() : [];
     if (!entries.length) return;
     if (historyIndex == null) {
+      if (dir > 0) return;
       historyDraft = text;
       historyTokens = tokens.map((token) => ({ ...token }));
       historySpan = span ? { ...span } : null;
@@ -321,6 +322,12 @@ export function createComposerStore(depsRef) {
   const prepareSubmit = () => {
     let displayRaw = text;
     if (!String(displayRaw).trim()) return null;
+    const snapshot = {
+      text,
+      cursor,
+      tokens: tokens.map((token) => ({ ...token })),
+      span: span ? { ...span } : null,
+    };
     if (span) {
       const shifted = shiftSpan(displayRaw, displayRaw, span);
       const collapsed = shifted ? collapsePasteSpan(displayRaw, shifted, tokens) : null;
@@ -331,7 +338,15 @@ export function createComposerStore(depsRef) {
       span = null;
     }
     const live = tokens.filter((token) => displayRaw.includes(token.label));
-    return { displayRaw, tokens: live };
+    return {
+      displayRaw,
+      tokens: live,
+      restore: () => {
+        tokens = snapshot.tokens;
+        span = snapshot.span;
+        commit(snapshot.text, snapshot.cursor);
+      },
+    };
   };
 
   return {

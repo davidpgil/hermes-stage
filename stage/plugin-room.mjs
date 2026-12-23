@@ -80,6 +80,7 @@ export class PluginRoom {
     const bootCursors = Array.isArray(history) && history.length ? {} : memberCursors;
     this.dialogueLog = new RoomDialogueLog({ entries: history, memberCursors: bootCursors, members });
     this.sessions = new Map();
+    this.sessionSubs = new Map();
     this.sessionInflight = new Map();
     this.sessionMembers = new Map();
     this.reasoningSessions = new Set();
@@ -91,7 +92,6 @@ export class PluginRoom {
     this.discussionByEvent = new Map();
     this.bounded = new Map();
     this.runtimes = new Map();
-    this.stoppedThrough = 0;
     this.slashChains = new Map();
     this.turnChains = new Map();
     this.profileSettings = new Map();
@@ -162,6 +162,7 @@ export class PluginRoom {
     this.store.reset();
     this.dialogueLog.resetForReconnect();
     this.sessions.clear();
+    this.sessionSubs.clear();
     this.sessionLastUsed.clear();
     this.sessionInflight.clear();
     this.sessionMembers.clear();
@@ -177,7 +178,6 @@ export class PluginRoom {
     this.discussionByEvent.clear();
     this.bounded.clear();
     this.runtimes.clear();
-    this.stoppedThrough = 0;
     this.slashChains.clear();
     this.turnChains.clear();
     this.catalogCache.clear();
@@ -328,7 +328,7 @@ export class PluginRoom {
       try {
         writeFileSync(foldPath, JSON.stringify(request), { mode: 0o600 });
         const directive = await this.rpc('slash.exec', {
-          command: `stage-fold ${foldPath}`,
+          command: `stage-fold ${JSON.stringify(foldPath)}`,
           session_id: sessionId,
           profile,
         });
@@ -479,11 +479,31 @@ export class PluginRoom {
   _dropSession(profile) {
     const sessionId = this.sessions.get(profile);
     this.sessions.delete(profile);
+    this.sessionSubs.delete(profile);
     this.sessionLastUsed.delete(profile);
     if (sessionId) {
       this.sessionMembers.delete(sessionId);
       this.reasoningSessions.delete(sessionId);
     }
+  }
+
+  rememberSubscription(profile, snap) {
+    const sub = snap && (snap.subscription_id || snap.subscriptionId);
+    if (profile && sub) this.sessionSubs.set(profile, String(sub));
+  }
+
+  async detachSession(profile, endReason = 'replaced') {
+    const sessionId = this.sessions.get(profile);
+    const sub = this.sessionSubs.get(profile);
+    if (!sessionId || !sub) return;
+    try {
+      await this.rpc('session.detach', {
+        session_id: sessionId,
+        subscription_id: sub,
+        end_reason: endReason,
+        profile,
+      });
+    } catch { /* best effort: the next create still proceeds */ }
   }
 
   /**
@@ -571,6 +591,7 @@ export class PluginRoom {
     });
     const sessionId = snap.session_id;
     this.sessions.set(member.profile, sessionId);
+    this.rememberSubscription(member.profile, snap);
     this.touchSession(member.profile);
     this.sessionMembers.set(sessionId, member);
     void this.refreshRuntime(member.profile);
@@ -596,7 +617,9 @@ export class PluginRoom {
   }
 
   async resume(member, sessionId) {
-    return await this.rpc('session.resume', { session_id: sessionId, profile: member.profile });
+    const snap = await this.rpc('session.resume', { session_id: sessionId, profile: member.profile });
+    this.rememberSubscription(member.profile, snap);
+    return snap;
   }
 
   /**
@@ -644,7 +667,6 @@ export class PluginRoom {
   }
 
   async stop(cancelId) {
-    this.stoppedThrough = this.seq;
     for (const disc of new Set([
       ...this.discussions.values(),
       ...this.discussionByEvent.values(),
@@ -971,13 +993,11 @@ export class PluginRoom {
     return { ok: Boolean(ok) };
   }
 
-  async resetMemberSession(member) {
-    const old = this.sessions.get(member.profile);
-    if (old) {
-      try { await this.rpc('session.close', { session_id: old, profile: member.profile }); } catch { /* best effort */ }
-    }
+  async resetMemberSession(member, title = '') {
+    await this.detachSession(member.profile, 'new_session');
     this._dropSession(member.profile);
-    this.memberSessionTitles.set(member.profile, this._mintSessionTitle());
+    const nextTitle = String(title || '').trim() || this._mintSessionTitle();
+    this.memberSessionTitles.set(member.profile, nextTitle);
     await this.ensureSession(member);
     void this.refreshRuntime(member.profile);
     return this._logCommand(member, 'new', '/new', `new session for ${member.profile}`);
@@ -990,7 +1010,7 @@ export class PluginRoom {
     const arg = String((stock && stock.arg) || '');
     const display = `/${(stock && stock.raw) || name}${arg ? ` ${arg}` : ''}`;
     if (name === 'redraw') return { redraw: true, output: 'redraw' };
-    if (name === 'new') return this.resetMemberSession(member);
+    if (name === 'new') return this.resetMemberSession(member, arg);
     if (name === 'timestamps') {
       const current = this.profileSettings.get(member.profile);
       const parsed = parseTimestampArg(arg, current ? current.timestamps !== false : true);
@@ -1095,8 +1115,10 @@ export class PluginRoom {
       });
       const nextId = result && (result.branched_session_id || result.session_id);
       if (nextId) {
+        await this.detachSession(member.profile, 'branch');
         this._dropSession(member.profile);
         this.sessions.set(member.profile, nextId);
+        this.rememberSubscription(member.profile, result);
         this.sessionMembers.set(nextId, member);
         this.touchSession(member.profile);
         void this.refreshRuntime(member.profile);
@@ -1136,15 +1158,17 @@ export class PluginRoom {
       if (!arg) return this._logCommand(member, 'resume', display, 'usage: /resume <session_id>');
       const result = await this.rpc('session.resume', { session_id: arg, profile: member.profile });
       const nextId = (result && result.session_id) || arg;
+      await this.detachSession(member.profile, 'resume');
       this._dropSession(member.profile);
       this.sessions.set(member.profile, nextId);
+      this.rememberSubscription(member.profile, result);
       this.sessionMembers.set(nextId, member);
       this.touchSession(member.profile);
       void this.refreshRuntime(member.profile);
       return this._logCommand(member, 'resume', display, `resumed ${nextId}`);
     }
     if (name === 'reload') {
-      return this._runSlash(member.profile, `reload${arg ? ` ${arg}` : ''}`, display);
+      return this.runSlash(member.profile, `reload${arg ? ` ${arg}` : ''}`, display);
     }
     throw new Error(`unsupported stock command: /${name}`);
   }

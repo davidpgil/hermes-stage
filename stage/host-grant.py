@@ -138,7 +138,7 @@ def broker_request(home: str, timeout: float = 2.0) -> dict | None:
         client.connect(broker_socket(home))
         client.sendall(b'{"purpose":"interactive"}\n')
         with client.makefile("r") as stream:
-            line = stream.readline()
+            line = stream.readline(65536)
         reply = json.loads(line)
         if reply.get("ok") and reply.get("ticket"):
             return reply

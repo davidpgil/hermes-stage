@@ -4,6 +4,29 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.18] - 2026-12-23
+
+### Fixed
+
+- `/new` detaches the old gateway subscription instead of calling a missing
+  `session.close`. `/new <title>` is honoured. `/resume` and `/branch` detach
+  too.
+- Down on a draft no longer recalls history. A failed submit restores a folded
+  paste chip. `/stop` with no live turn clears the composer.
+- Helper paths use `fileURLToPath`. A send on a closing socket cannot crash
+  Stage. Bare `timeout` text is not retried.
+- Room tools clamp a non-numeric limit. Proposed rooms cannot use `solo-` ids
+  or kind `group`. Board-count failures fail closed.
+- Group registry reads `HERMES_STAGE_GROUP_CAP` and ignores a string `members`
+  value. Broker and grant reads cap the request line.
+- `fitTail` with a one-line budget stays one line. Connecting status uses a
+  fixed-width glyph. Whitespace-only tool summaries are not budgeted as a row.
+
+### Changed
+
+- Docs: Kanban heartbeat routing, session-create timeout, stock command list,
+  per-thread state files, and the development layout.
+
 ## [1.21.17] - 2026-12-23
 
 ### Fixed

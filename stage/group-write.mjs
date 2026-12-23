@@ -8,10 +8,10 @@
  * HERMES_STAGE_PY). The helper writes the same SQLite store with busy_timeout.
  */
 import { execFile } from 'node:child_process';
-import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PY } from './stage-config.mjs';
 
-const HELPER = `${dirname(new URL(import.meta.url).pathname)}/group-registry.py`;
+const HELPER = fileURLToPath(new URL('./group-registry.py', import.meta.url));
 
 export function writeGroup(home, op, args = {}) {
   return new Promise((resolve) => {

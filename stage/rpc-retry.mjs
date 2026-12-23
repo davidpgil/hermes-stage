@@ -12,7 +12,7 @@ export const DEFAULT_RETRY_DELAY_MS = 400;
 
 export function isRetryableRpcError(err) {
   const text = String((err && (err.message || err.stderr)) || err || '');
-  return /gateway RPC timeout|gateway socket not open|gateway socket closed|gateway socket error|ECONN|ETIMEDOUT|EAI_AGAIN|timeout/i.test(text);
+  return /gateway RPC timeout|gateway socket not open|gateway socket closed|gateway socket error|ECONN|ETIMEDOUT|EAI_AGAIN/i.test(text);
 }
 
 export async function retryRpc(fn, {
