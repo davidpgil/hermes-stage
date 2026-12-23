@@ -31,7 +31,7 @@ export function wrapDisplayLine(line, width) {
 
 export function fitTail(text, maxLines, width) {
   const limit = Math.max(1, maxLines);
-  const col = Math.max(8, width - 4);
+  const col = Math.max(8, width - 2);
   const lines = [];
   for (const raw of String(text || '').split('\n')) {
     const clean = raw.replace(/[ \t]+$/, '');

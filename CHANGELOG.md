@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.17] - 2026-12-23
+
+### Fixed
+
+- A feed worker that exits without an error event no longer hangs the poll
+  chain. Stream paint wraps at the bubble content width. Group rail clicks
+  follow member order, not the previous row occupant.
+
 ## [1.21.16] - 2026-12-23
 
 ### Fixed

@@ -768,7 +768,10 @@ export function ThreadSidebar({
     }
   }, [selectedBlock, scroll, blocks.length, available]);
   const visible = windowBlocks(scroll);
-  const visibleSignature = visible.map((block) => block.key).join('\u001f');
+  const visibleSignature = visible.map((block) => {
+    const members = (block.members || []).map((member) => member.key).join(',');
+    return members ? `${block.key}:${members}` : block.key;
+  }).join('\u001f');
   const hasAbove = scroll > 0;
   const lastVisibleIdx = visible.length ? blocks.indexOf(visible[visible.length - 1]) : 0;
   const hasBelow = visible.length > 0 && lastVisibleIdx < blocks.length - 1;

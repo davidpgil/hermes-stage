@@ -247,21 +247,30 @@ let feedUsers = 0;
 let feedSeq = 0;
 const feedPending = new Map();
 
+function failPending(err) {
+  for (const wait of feedPending.values()) wait.reject(err);
+  feedPending.clear();
+}
+
 function feedWorkerHandle() {
   if (feedWorker) return feedWorker;
-  feedWorker = new Worker(new URL('./profile-feed-worker.mjs', import.meta.url));
-  feedWorker.on('message', (msg) => {
+  const worker = new Worker(new URL('./profile-feed-worker.mjs', import.meta.url));
+  feedWorker = worker;
+  worker.on('message', (msg) => {
     const wait = feedPending.get(msg && msg.id);
     if (!wait) return;
     feedPending.delete(msg.id);
     wait.resolve(msg.results || []);
   });
-  feedWorker.on('error', (err) => {
-    for (const wait of feedPending.values()) wait.reject(err);
-    feedPending.clear();
-    feedWorker = null;
+  worker.on('error', (err) => {
+    if (feedWorker === worker) feedWorker = null;
+    failPending(err);
   });
-  return feedWorker;
+  worker.on('exit', () => {
+    if (feedWorker === worker) feedWorker = null;
+    failPending(new Error('feed worker exited'));
+  });
+  return worker;
 }
 
 function acquireFeedWorker() {
@@ -272,20 +281,32 @@ function acquireFeedWorker() {
 function releaseFeedWorker() {
   feedUsers = Math.max(0, feedUsers - 1);
   if (feedUsers > 0 || !feedWorker) return;
-  try { feedWorker.postMessage({ type: 'close' }); } catch { /* already gone */ }
-  void feedWorker.terminate();
+  failPending(new Error('feed worker closed'));
+  const worker = feedWorker;
   feedWorker = null;
+  try { worker.postMessage({ type: 'close' }); } catch { /* already gone */ }
+  void worker.terminate();
 }
 
-function queryFeed(jobs) {
+function queryFeed(jobs, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     const id = feedSeq + 1;
     feedSeq = id;
-    feedPending.set(id, { resolve, reject });
+    const timer = setTimeout(() => {
+      if (!feedPending.has(id)) return;
+      feedPending.delete(id);
+      reject(new Error('feed worker timeout'));
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    feedPending.set(id, {
+      resolve: (value) => { clearTimeout(timer); resolve(value); },
+      reject: (err) => { clearTimeout(timer); reject(err); },
+    });
     try {
       feedWorkerHandle().postMessage({ id, jobs });
     } catch (err) {
       feedPending.delete(id);
+      clearTimeout(timer);
       reject(err);
     }
   });
