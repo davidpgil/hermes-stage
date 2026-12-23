@@ -99,9 +99,21 @@ export class CronWatcher {
     this.stopped = false;
   }
 
+  _pruneWoken(now) {
+    for (const key of this.woken) {
+      const at = Number(String(key).split(':').pop());
+      if (Number.isFinite(at) && at < now - this.leadMs - 3600000) this.woken.delete(key);
+    }
+    if (this.woken.size > 512) {
+      const keep = [...this.woken].slice(-256);
+      this.woken = new Set(keep);
+    }
+  }
+
   start() {
     if (this.stopped) return;
     this.refresh();
+    this._pruneWoken(Date.now());
     this.interval = setInterval(() => this.refresh(), this.intervalMs);
     if (this.interval.unref) this.interval.unref();
   }
@@ -113,6 +125,7 @@ export class CronWatcher {
       this.timer = null;
     }
     const now = Date.now();
+    this._pruneWoken(now);
     let best = null;
     for (const profile of this.profiles) {
       const job = nextCronJob(readCronJobs(profile.home), now);

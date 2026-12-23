@@ -530,9 +530,10 @@ export class PluginRoom {
   }
 
   /** Refund a reserved turn whose submit was refused. */
-  refundTurn(tokens, now = Date.now()) {
+  refundTurn(tokens, now = Date.now(), profile = '') {
     const n = Math.max(0, Math.floor(Number(tokens) || 0));
     if (n) this.tokenBudget.refund(n, now);
+    if (profile) this.wakeLimiter.refund(profile, now);
   }
 
   /**
@@ -1091,9 +1092,10 @@ export class PluginRoom {
     if (name === 'agents') {
       let agents = {};
       let processes = {};
-      try { agents = await this.rpc('agents.list', { profile: member.profile }); } catch { agents = {}; }
-      try { processes = await this.rpc('process.list', { session_id: sessionId, profile: member.profile }); } catch { processes = {}; }
-      return this._logCommand(member, 'agents', display, formatAgents(agents, processes));
+      const errors = [];
+      try { agents = await this.rpc('agents.list', { profile: member.profile }); } catch (err) { errors.push(`agents: ${err.message}`); }
+      try { processes = await this.rpc('process.list', { session_id: sessionId, profile: member.profile }); } catch (err) { errors.push(`process: ${err.message}`); }
+      return this._logCommand(member, 'agents', display, formatAgents(agents, processes, errors));
     }
     if (name === 'bg' || name === 'btw') {
       if (!arg) return this._logCommand(member, name, display, `usage: /${name} <prompt>`);

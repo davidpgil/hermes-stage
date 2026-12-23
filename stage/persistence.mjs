@@ -57,7 +57,7 @@ function trimPastes(pastes) {
       ...paste,
       text: chars.length > room ? `${kept}\n… [paste body truncated]` : kept,
     });
-    used += kept.length;
+    used += chars.slice(0, room).length;
   }
   return out.length ? out : undefined;
 }

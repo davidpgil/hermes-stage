@@ -51,9 +51,19 @@ export function roomDbPath(home = '') {
 }
 
 /** Room ids become file-name segments, so keep them to a safe alphabet. */
+export function shortIdHash(value) {
+  let hash = 5381;
+  for (const ch of String(value)) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 export function safeRoomId(id) {
-  const raw = String(id || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-  return raw || DEFAULT_ROOM_ID;
+  const original = String(id || '').trim();
+  if (!original) return DEFAULT_ROOM_ID;
+  const raw = original.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  const base = raw || DEFAULT_ROOM_ID;
+  if (base === original) return base;
+  return `${base}-${shortIdHash(original)}`;
 }
 
 /**
@@ -193,7 +203,9 @@ export function applySwarmClusters(threads, clusters = [], {
       for (const m of members) taken.delete(m.profile);
       continue;
     }
-    const id = `swarm:${String(cluster.key || 'board').replace(/[^a-z0-9_-]+/gi, '-')}`;
+    const key = String(cluster.key || 'board');
+    const slug = key.replace(/[^a-z0-9_-]+/gi, '-') || 'board';
+    const id = slug === key ? `swarm:${slug}` : `swarm:${slug}-${shortIdHash(key)}`;
     groups.push({
       id,
       owner: members[0].profile,
@@ -209,7 +221,10 @@ export function applySwarmClusters(threads, clusters = [], {
   const tail = [];
   for (const thread of list) {
     if (thread.group && !thread.swarm) {
-      tail.push(thread);
+      const members = (thread.members || []).filter((m) => m && !taken.has(m.profile));
+      if (members.length >= 2) {
+        tail.push({ ...thread, members, name: `group · ${members.length}` });
+      }
       continue;
     }
     const profile = thread.owner || (thread.members && thread.members[0] && thread.members[0].profile);

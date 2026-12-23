@@ -23,6 +23,7 @@ if printf '%s\n' "$message" | grep -nEi "$profile_count_re"; then
 fi
 
 local_denylist="$ROOT/.private-sanitize.txt"
+local_handles=()
 if [ -f "$local_denylist" ]; then
   while IFS= read -r name; do
     [ -n "$name" ] || continue
@@ -30,7 +31,19 @@ if [ -f "$local_denylist" ]; then
       note 'public-surface ERROR: local example or private marker found in the commit message'
       fail=1
     fi
+    case "$name" in
+      *[!A-Za-z0-9_-]*) continue ;;
+    esac
+    local_handles+=("@$name")
   done < "$local_denylist"
+fi
+handle_re=''
+if [ "${#local_handles[@]}" -gt 0 ]; then
+  handle_re="$(printf '%s\n' "${local_handles[@]}" | paste -sd'|' -)"
+fi
+if [ -n "$handle_re" ] && printf '%s\n' "$message" | grep -nEi -- "($handle_re)([.:]|[^A-Za-z0-9_-]|$)"; then
+  note 'public-surface ERROR: local profile handle found in the commit message'
+  fail=1
 fi
 
 exit "$fail"

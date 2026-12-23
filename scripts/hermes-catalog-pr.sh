@@ -6,14 +6,14 @@ cd "$(git rev-parse --show-toplevel)"
 VERSION="$(sed -n 's/^version: "\(.*\)"/\1/p' plugin.yaml | head -n 1)"
 UPSTREAM="NousResearch/hermes-agent"
 FORK="${HERMES_STAGE_FORK:-davidpgil/hermes-agent}"
-SHA="$(git rev-parse HEAD)"
 MODE="publish"
-
-case "${1:-}" in
-  --check) MODE="check" ;;
-  --dry-run) MODE="dry-run" ;;
-  -h|--help)
-    cat <<'EOF'
+SHA="$(git rev-parse HEAD)"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --check) MODE="check" ;;
+    --dry-run) MODE="dry-run" ;;
+    -h|--help)
+      cat <<'EOF'
 Usage: scripts/hermes-catalog-pr.sh [--check|--dry-run] [git-sha]
 
 Updates Hermes' plugin-catalog/hermes-stage.yaml to the current plugin version
@@ -23,13 +23,12 @@ The plugin commit must already be pushed to origin/master. Run --check to verify
 the catalog is current without changing anything; run --dry-run to print the
 planned branch and PR without calling GitHub changes.
 EOF
-    exit 0
-    ;;
-esac
-
-if [ "${2:-}" ]; then
-  SHA="$2"
-fi
+      exit 0
+      ;;
+    *) SHA="$1" ;;
+  esac
+  shift
+done
 
 if ! command -v gh >/dev/null 2>&1; then
   echo "gh CLI is required for catalog release." >&2

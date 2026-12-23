@@ -4,6 +4,26 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.19] - 2026-12-23
+
+### Fixed
+
+- Feed: grapheme paste budget, empty-tenant swarm buckets, object payload
+  summaries, board-cursor reset after DB recreate, cron-wake set prune,
+  array feed cursors, invalid hex skin colours, colliding swarm/room ids,
+  and a member appearing in both a group and a swarm.
+- Room core: queued turns clear on `message.start`, shared `task_id`, wake
+  refund on failed submit, timeout interrupt fetches generation.
+- Composer: typing inside a chip maps into the body, paste labels keep `..`
+  in the preview, slash skills rank by usage, catalog errors show, unique
+  completion keys, `/NEW` is stock, history/config clip by grapheme.
+- Pass bubbles keep a stable memo identity. Stream paint no longer replaces
+  the settled transcript array on the animation tick.
+- Hooks fail when GOAL sync is not executable, name a missing version token,
+  and apply the `@handle` gate to commit messages, pre-push, and PR text.
+  Pre-push skips image binaries. `reset-stage-room.sh` clears live thread
+  files. Catalog helper accepts a SHA as `$1`.
+
 ## [1.21.18] - 2026-12-23
 
 ### Fixed

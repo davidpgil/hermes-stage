@@ -79,7 +79,7 @@ export function skinBorderColor(skin) {
     ? skin.colors
     : {};
   const value = String(colors.bubble_border || colors.response_border || '').trim();
-  return /^#[0-9a-fA-F]{3,8}$/.test(value) ? value : '';
+  return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value) ? value : '';
 }
 
 async function mapPool(items, limit, fn) {

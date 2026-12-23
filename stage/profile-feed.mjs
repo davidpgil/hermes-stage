@@ -139,7 +139,10 @@ export function loadFeedState(path) {
     if (value.version !== FEED_STATE_VERSION) {
       return { version: FEED_STATE_VERSION, cursors: {} };
     }
-    return value;
+    const cursors = value.cursors && typeof value.cursors === 'object' && !Array.isArray(value.cursors)
+      ? value.cursors
+      : {};
+    return { version: FEED_STATE_VERSION, cursors };
   } catch {
     return { version: FEED_STATE_VERSION, cursors: {} };
   }
@@ -323,7 +326,9 @@ export function startProfileFeed({
   activeProfiles = null,
 }) {
   const state = loadFeedState(statePath);
-  const cursors = state.cursors && typeof state.cursors === 'object' ? state.cursors : {};
+  const cursors = state.cursors && typeof state.cursors === 'object' && !Array.isArray(state.cursors)
+    ? state.cursors
+    : {};
   let stopped = false;
   let timer = null;
   const reported = new Set();

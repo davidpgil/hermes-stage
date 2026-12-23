@@ -75,8 +75,10 @@ plugin_version="$(sed -n 's/^version: "\(.*\)"/\1/p' plugin.yaml | head -n 1)"
 package_version="$(node -p "require('./stage/package.json').version")"
 lock_version="$(node -p "require('./stage/package-lock.json').version")"
 lock_root_version="$(node -p "require('./stage/package-lock.json').packages[''].version")"
-entry_version="$(grep -o "STAGE_VERSION = '[^']*'" stage/stage-config.mjs | head -n 1 | sed "s/STAGE_VERSION = '//; s/'//")"
-readme_version="$(grep -o 'Current release: \*\*[^*]*\*\*' README.md | head -n 1 | sed 's/Current release: \*\*//; s/\*\*//')"
+entry_line="$(grep -o "STAGE_VERSION = '[^']*'" stage/stage-config.mjs || true)"
+entry_version="$(printf '%s' "$entry_line" | sed "s/STAGE_VERSION = '//; s/'//")"
+readme_line="$(grep -o 'Current release: \*\*[^*]*\*\*' README.md || true)"
+readme_version="$(printf '%s' "$readme_line" | sed 's/Current release: \*\*//; s/\*\*//')"
 
 check_version() {
   local label="$1" value="$2"
@@ -203,8 +205,11 @@ if printf '%s\n' "${staged[@]}" | grep -qE '^stage/[^/]+\.(mjs|py)$'; then
   if [ -z "$goal_sync" ] && [ -f "$ROOT/.private-goal-sync" ]; then
     goal_sync="$(cat "$ROOT/.private-goal-sync")"
   fi
-  if [ -n "$goal_sync" ] && [ -x "$goal_sync" ]; then
-    if ! GOAL_SYNC_REQUIRE_CLEAN=1 STAGE_CODE_DIR="$ROOT/stage" "$goal_sync"; then
+  if [ -n "$goal_sync" ]; then
+    if [ ! -x "$goal_sync" ]; then
+      note "docs ERROR: GOAL sync helper is not executable: $goal_sync"
+      fail=1
+    elif ! GOAL_SYNC_REQUIRE_CLEAN=1 STAGE_CODE_DIR="$ROOT/stage" "$goal_sync"; then
       fail=1
     fi
   fi

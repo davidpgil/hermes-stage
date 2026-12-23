@@ -91,6 +91,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   if (initialSnapshotRef.current === null) initialSnapshotRef.current = loadRoomSnapshot(statePath);
   const [bubbles, setBubbles] = React.useState(() => initialSnapshotRef.current.bubbles);
   const bubblesRef = React.useRef(bubbles);
+  const settledBubblesRef = React.useRef(bubbles);
   const { stdout } = useStdout();
   const stdoutRef = React.useRef(stdout);
   stdoutRef.current = stdout;
@@ -102,6 +103,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       : next;
     bubblesRef.current = trimmed;
     if (paint && tryPaintStableStream(stdoutRef.current, prev, trimmed)) return;
+    settledBubblesRef.current = trimmed;
     setBubbles(trimmed);
   }, []);
 
@@ -1736,7 +1738,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   }, [threadList, statuses, tools, skinRevision, workerMarks]);
 
   return {
-    bubbles: bubblesRef.current, statuses, notice, setNotice, tick, online, submit, approvals, respond,
+    bubbles: settledBubblesRef.current, statuses, notice, setNotice, tick, online, submit, approvals, respond,
     loadSkillCatalog, peekSkillCatalog, submitSkill, runStockCommand, completePath, attachClipboardImage, attachImage,
     hasFailedSubmit, retryFailedSubmit, redirectProfile, interruptProfile, skillsRevision,
     bootPhase, bootAt: bootAtRef.current,

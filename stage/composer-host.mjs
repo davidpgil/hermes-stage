@@ -129,13 +129,17 @@ export function createComposerStore(depsRef) {
       const chip = pasteChips(text, tokens)
         .find((entry) => cursor > entry.at && cursor < entry.at + entry.token.label.length);
       if (chip) {
+        const labelLen = chip.token.label.length;
+        const offset = Math.max(0, Math.min(labelLen, cursor - chip.at));
         const expanded = expandPasteChip(text, chip.at, tokens);
         if (expanded) {
+          const bodyLen = Math.max(0, expanded.span.end - expanded.span.start);
+          const bodyCursor = expanded.span.start + (labelLen <= 0 ? 0 : Math.round((offset / labelLen) * bodyLen));
           pushUndo();
           tokens = expanded.tokens;
-          span = expanded.span;
-          const next = expanded.value.slice(0, expanded.cursor) + value + expanded.value.slice(expanded.cursor);
-          setText(next, expanded.cursor + value.length, false);
+          span = { start: expanded.span.start, end: expanded.span.end + value.length };
+          const next = expanded.value.slice(0, bodyCursor) + value + expanded.value.slice(bodyCursor);
+          setText(next, bodyCursor + value.length, false);
           return;
         }
       }
@@ -389,7 +393,7 @@ export function slashModel(text, {
     ? loadedCatalog.filter((item) => item.text.toLowerCase().startsWith(commandQuery))
     : [];
   const slashMenuItems = menuKind === 'slash'
-    ? (skillCatalogState === 'error' && skillsProfile && !(Array.isArray(skillCatalog) && skillCatalog.length)
+    ? (skillCatalogState === 'error' && skillsProfile && !matchedSlash.length
       ? [{ display: '⚠ commands unavailable', text: '', meta: skillCatalogError || 'Catalog fetch failed', busy: true }]
       : matchedSlash.length
         ? matchedSlash.map((item) => ({
@@ -526,7 +530,7 @@ export function ComposerHost({
           const idx = slashOffset + i;
           const activeItem = idx === slashIndex;
           return h(Box, {
-            key: item.display,
+            key: item.text || `${item.display}:${idx}`,
             backgroundColor: activeItem ? t.completionCurrentBg : undefined,
             flexDirection: 'row',
             width: '100%',

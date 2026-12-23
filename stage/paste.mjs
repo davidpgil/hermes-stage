@@ -30,24 +30,32 @@ export function stripTrailingPasteNewlines(value) {
   return String(value ?? '').replace(/[\r\n]+$/, '');
 }
 
+export function edgePreviewParts(s, head = 16, tail = 28) {
+  const one = String(s == null ? '' : s).replace(WS_RE, ' ').trim().replace(/\]\]/g, '] ]');
+  if (!one) return { head: '', tail: '', full: '' };
+  const chars = graphemes(one);
+  if (chars.length <= head + tail + 4) return { head: one, tail: '', full: one };
+  return {
+    head: chars.slice(0, head).join('').trimEnd(),
+    tail: chars.slice(-tail).join('').trimStart(),
+    full: one,
+  };
+}
+
 /** Single-line head/tail preview used inside the chip label. */
 export function edgePreview(s, head = 16, tail = 28) {
-  const one = String(s == null ? '' : s).replace(WS_RE, ' ').trim().replace(/\]\]/g, '] ]');
-  if (!one) return '';
-  const chars = graphemes(one);
-  if (chars.length <= head + tail + 4) return one;
-  return `${chars.slice(0, head).join('').trimEnd()}.. ${chars.slice(-tail).join('').trimStart()}`;
+  const parts = edgePreviewParts(s, head, tail);
+  return parts.tail ? `${parts.head}.. ${parts.tail}` : parts.full;
 }
 
 /** `[[ <preview> N lines ]]` chip label for a collapsed paste. */
 export function pasteTokenLabel(text, lineCount) {
-  const preview = edgePreview(text);
+  const preview = edgePreviewParts(text);
   const chip = `${lineCount} lines`;
-  if (!preview) return `[[ ${chip} ]]`;
-  const [head = preview, tail = ''] = preview.split('.. ', 2);
-  return tail
-    ? `[[ ${head.trimEnd()}.. ${chip} .. ${tail.trimStart()} ]]`
-    : `[[ ${preview} ${chip} ]]`;
+  if (!preview.full) return `[[ ${chip} ]]`;
+  return preview.tail
+    ? `[[ ${preview.head}.. ${chip} .. ${preview.tail} ]]`
+    : `[[ ${preview.full} ${chip} ]]`;
 }
 
 export function shouldCollapsePaste(text, lineCount) {

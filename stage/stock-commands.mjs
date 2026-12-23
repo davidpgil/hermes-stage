@@ -1,6 +1,7 @@
 /** Stock Hermes composer commands Stage runs itself (slash.exec refuses them). */
 
 import { splitSlashCommand } from './commands.mjs';
+import { sliceGraphemes } from './paste.mjs';
 export { STAGE_GATEWAY_COMMANDS } from './commands.mjs';
 
 const RPC_NAMES = new Set([
@@ -20,8 +21,9 @@ const ALIASES = {
 /** Parse a stock composer command that needs a Stage RPC, or null. */
 export function parseStockComposerCommand(text) {
   const { name, arg } = splitSlashCommand(text);
-  if (!name || !RPC_NAMES.has(name)) return null;
-  return { name: ALIASES[name] || name, arg, raw: name };
+  const key = String(name || '').toLowerCase();
+  if (!key || !RPC_NAMES.has(key)) return null;
+  return { name: ALIASES[key] || key, arg, raw: name };
 }
 
 export function historyText(content) {
@@ -43,12 +45,12 @@ export function formatHistory(result, preview = 400, maxMessages = 50, maxChars 
   const body = slice.map((message, index) => {
     const role = message.role === 'user' ? 'You' : message.role === 'assistant' ? 'Hermes' : (message.role || 'row');
     const text = historyText(message.text != null ? message.text : message.content);
-    const clipped = text.length > preview ? `${text.slice(0, preview).trimEnd()}…` : (text || '(empty)');
+    const clipped = text.length > preview ? `${sliceGraphemes(text, preview).trimEnd()}…` : (text || '(empty)');
     return `[${role} ${index + 1 + omitted}]\n${clipped}`;
   }).join('\n\n');
   const prefix = omitted > 0 ? `(${omitted} earlier messages omitted)\n\n` : '';
   const text = `${prefix}${body}`;
-  return text.length > maxChars ? `${text.slice(0, maxChars).trimEnd()}…` : text;
+  return text.length > maxChars ? `${sliceGraphemes(text, maxChars).trimEnd()}…` : text;
 }
 
 export function formatConfig(result) {
@@ -71,7 +73,7 @@ export function formatConfig(result) {
   };
   walk(config, '');
   const text = lines.join('\n');
-  return text.length > 8000 ? `${text.slice(0, 8000).trimEnd()}…` : (text || '{}');
+  return text.length > 8000 ? `${sliceGraphemes(text, 8000).trimEnd()}…` : (text || '{}');
 }
 
 export function formatCheckpoints(result) {
@@ -89,7 +91,7 @@ export function formatCheckpoints(result) {
   ].join('\n');
 }
 
-export function formatAgents(agents, processes) {
+export function formatAgents(agents, processes, errors = []) {
   const agentRows = Array.isArray(agents && agents.processes) ? agents.processes : [];
   const procRows = Array.isArray(processes && processes.processes) ? processes.processes
     : (Array.isArray(processes) ? processes : []);
@@ -107,6 +109,7 @@ export function formatAgents(agents, processes) {
       lines.push(`- ${row.session_id || row.pid || '?'} ${row.status || ''} ${row.command || ''}`.trim());
     }
   }
+  if (!lines.length && errors.length) return errors.join('\n');
   return lines.length ? lines.join('\n') : 'no active agents';
 }
 

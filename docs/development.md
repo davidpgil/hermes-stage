@@ -66,7 +66,7 @@ stage/group-registry.py    Plugin-store writer for group threads
 stage/stage-lock.mjs       Single-process Stage lock
 stage/package-lock.json    Locked JavaScript dependencies
 stage/package.json         JavaScript package metadata
-scripts/reset-stage-room.sh  Clear a local room state file
+scripts/reset-stage-room.sh  Clear live `hermes-stage-room*.json` thread files
 scripts/                   Installation, reset, hook, and PR-text helpers
 scripts/hermes-stage       Fast launcher that skips the Hermes CLI plugin loader
 scripts/pr-text-gate.sh    Public-surface check for PR body and comment text

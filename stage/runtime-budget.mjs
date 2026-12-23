@@ -35,6 +35,13 @@ export class WakeLimiter {
     this.hits.set(profile, list);
   }
 
+  refund(profile, now = Date.now()) {
+    const list = this._prune(profile, now);
+    if (list.length) list.pop();
+    if (!list.length) this.hits.delete(profile);
+    else this.hits.set(profile, list);
+  }
+
   count(profile, now = Date.now()) {
     return this._prune(profile, now).length;
   }

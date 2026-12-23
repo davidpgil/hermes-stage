@@ -203,5 +203,8 @@ export function slashCatalogItems(catalog) {
       usage: skill ? Number(skill.usage) || 0 : 0,
     });
   }
-  return [...STAGE_SLASH_COMMANDS, ...out];
+  const commands = out.filter((item) => item.kind !== 'skill');
+  const skillRows = out.filter((item) => item.kind === 'skill')
+    .sort((a, b) => (b.usage - a.usage) || a.text.localeCompare(b.text));
+  return [...STAGE_SLASH_COMMANDS, ...commands, ...skillRows];
 }

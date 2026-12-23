@@ -113,7 +113,7 @@ function payloadSummary(raw) {
   if (payload.status) bits.push(`-> ${payload.status}`);
   if (payload.assignee) bits.push(`@${payload.assignee}`);
   const note = payload.comment || payload.text || payload.body || payload.message || payload.output;
-  if (note) bits.push(String(note).replace(/\s+/g, ' ').trim().slice(0, 120));
+  if (typeof note === 'string' && note.trim()) bits.push(note.replace(/\s+/g, ' ').trim().slice(0, 120));
   return bits.join(' ');
 }
 
@@ -185,8 +185,8 @@ export function readSwarmClusters(dbPath) {
     const byTenant = new Map();
     for (const row of rows) {
       const assignee = String(row.assignee || '').trim();
-      const tenant = String(row.tenant || '').trim() || 'board';
-      if (!assignee) continue;
+      const tenant = String(row.tenant || '').trim();
+      if (!assignee || !tenant) continue;
       if (!byTenant.has(tenant)) byTenant.set(tenant, []);
       const list = byTenant.get(tenant);
       if (!list.includes(assignee)) list.push(assignee);
@@ -311,7 +311,8 @@ export function startKanbanMirror({ dbPath, roster = [], addBubble, intervalMs =
     let db;
     try {
       db = openKanbanDb(dbPath);
-      if (!cursor) cursor = latestKanbanEventId(db);
+      const latest = latestKanbanEventId(db);
+      if (!cursor || latest < cursor) cursor = latest;
       const events = kanbanEventsOn(db, cursor, room);
       for (const event of events) {
         cursor = Math.max(cursor, Number(event.id) || 0);

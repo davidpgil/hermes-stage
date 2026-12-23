@@ -19,7 +19,7 @@ import { headText } from './summary-chain.mjs';
 function failSubmit(room, {
   turnId, member, disc, roundIndex, admission, error,
 }) {
-  if (admission && admission.tokens) room.refundTurn(admission.tokens);
+  if (admission && admission.tokens) room.refundTurn(admission.tokens, Date.now(), member && member.profile);
   room.active.delete(turnId);
   if (typeof room.rememberFailedSubmit === 'function') {
     room.rememberFailedSubmit(member, disc, roundIndex);
@@ -104,6 +104,7 @@ export function handleEvent(room, params) {
     const type = String(params.type || '');
     if (type === 'message.start') {
       row.streamed = true;
+      row.queued = false;
       row.progressAt = Date.now();
       appendStream(room, row, 'message.start', {});
       return;
@@ -286,7 +287,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     }
     row.sessionId = sessionId;
     if (row.cancelled) {
-      room.refundTurn(admission.tokens);
+      room.refundTurn(admission.tokens, Date.now(), member.profile);
       room.active.delete(turnId);
       room._append('turn.cancelled', {
         turn_id: turnId,
@@ -311,7 +312,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       });
     }
     if (row.cancelled) {
-      room.refundTurn(admission.tokens);
+      room.refundTurn(admission.tokens, Date.now(), member.profile);
       room.active.delete(turnId);
       room._append('turn.cancelled', {
         turn_id: turnId,
@@ -400,6 +401,13 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       }
       if (Date.now() >= deadline) {
         row.error = `turn timed out after ${Math.round(room.turnTimeoutMs / 60000)} min`;
+        if (!Number.isFinite(generationOf(row.generation))) {
+          try {
+            const snap = await room.resume(member, sessionId);
+            const gen = snap && (snap.execution_generation ?? snap.executionGeneration);
+            if (Number.isFinite(generationOf(gen))) row.generation = gen;
+          } catch { /* interrupt without generation is still attempted */ }
+        }
         const generation = generationOf(row.generation);
         const interruptParams = { session_id: sessionId, profile: member.profile };
         if (Number.isFinite(generation)) interruptParams.execution_generation = generation;
@@ -501,13 +509,14 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       disc.recent.push({ speaker: member.handle || member.profile, text });
       for (const p of cited) disc.cited.add(p);
     }
+    const taskId = `task-${room.seq}`;
     room._append('message.member', {
       turn_id: turnId,
       discussion_event_id: disc.eventId,
       member_id: member.member_id,
       member_index: room.memberIndex(member),
       round_index: roundIndex,
-      task_id: `task-${room.seq}`,
+      task_id: taskId,
       text,
       parts: row.parts,
       passed,
@@ -533,7 +542,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       member_id: member.member_id,
       member_index: room.memberIndex(member),
       round_index: roundIndex,
-      task_id: `task-${room.seq}`,
+      task_id: taskId,
       passed,
       message_event_id: null,
       thread_id: disc.threadId,

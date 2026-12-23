@@ -92,13 +92,20 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
   }
 }
 
+const threadCache = new Map();
+
 /** Append one bubble to a thread file without touching the live room log. */
 export function appendRoomBubble(bubble, path = ROOM_STATE_PATH) {
   if (!path || !bubble || !bubble.id) return false;
-  const snap = loadRoomSnapshot(path);
+  let snap = threadCache.get(path);
+  if (!snap) {
+    snap = loadRoomSnapshot(path);
+    threadCache.set(path, snap);
+  }
   if (snap.bubbles.some((row) => row && row.id === bubble.id)) return false;
+  snap.bubbles = [...snap.bubbles, bubble];
   saveRoomState(
-    [...snap.bubbles, bubble],
+    snap.bubbles,
     { dialogue: snap.dialogue, memberCursors: snap.memberCursors, unread: snap.unread },
     path,
   );
@@ -245,6 +252,8 @@ export function lensBubbles(all, view, { threadId } = {}) {
  * STAGE already shows the same body. Bot-to-bot DMs stay a feed rewrite, not
  * this projection.
  */
+const standByCache = new WeakMap();
+
 export function displayBubble(b, _view) {
   if (!b) return b;
   const n = String(b.text || '').trim();
@@ -254,12 +263,16 @@ export function displayBubble(b, _view) {
   if (standBy) {
     const flavor = passFlavor({ parts: b.parts, passAck: b.passAck });
     if (b.text === flavor && b.machine === true) return b;
-    return {
+    const cached = standByCache.get(b);
+    if (cached && cached.text === flavor) return cached;
+    const next = {
       ...b,
       text: flavor,
       machine: true,
       parts: [{ kind: 'text', text: flavor }],
     };
+    standByCache.set(b, next);
+    return next;
   }
   return b;
 }

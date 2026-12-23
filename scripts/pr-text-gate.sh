@@ -37,6 +37,7 @@ if printf '%s\n' "$text" | grep -qEi "$profile_count_re"; then
 fi
 
 local_denylist="$ROOT/.private-sanitize.txt"
+local_handles=()
 if [ -f "$local_denylist" ]; then
   while IFS= read -r name; do
     [ -n "$name" ] || continue
@@ -44,7 +45,19 @@ if [ -f "$local_denylist" ]; then
       note "public-surface ERROR: local example or private marker found in $label"
       fail=1
     fi
+    case "$name" in
+      *[!A-Za-z0-9_-]*) continue ;;
+    esac
+    local_handles+=("@$name")
   done < "$local_denylist"
+fi
+handle_re=''
+if [ "${#local_handles[@]}" -gt 0 ]; then
+  handle_re="$(printf '%s\n' "${local_handles[@]}" | paste -sd'|' -)"
+fi
+if [ -n "$handle_re" ] && printf '%s\n' "$text" | grep -qEi -- "($handle_re)([.:]|[^A-Za-z0-9_-]|$)"; then
+  note "public-surface ERROR: local profile handle found in $label"
+  fail=1
 fi
 
 exit "$fail"
