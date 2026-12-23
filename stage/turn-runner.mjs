@@ -254,7 +254,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
       return false;
     }
     if (room.speakCap) room.speakCap.begin();
-    let speakOk = false;
+    let speakOk = null;
     try {
     const row = {
       turnId, member, sessionId: null, status: 'running', startedAt: now(), cancelled: false,
@@ -278,6 +278,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     try {
       sessionId = await retryRpc(() => room.ensureSession(member), { attempts: 4, delayMs: 1000 });
     } catch (err) {
+      speakOk = false;
       return failSubmit(room, {
         turnId, member, disc, roundIndex, admission,
         error: `could not create session — ${err.message}`,
@@ -303,6 +304,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     try {
       opening = await retryRpc(() => room.resume(member, sessionId), { attempts: 4, delayMs: 1000 });
     } catch (err) {
+      speakOk = false;
       return failSubmit(room, {
         turnId, member, disc, roundIndex, admission,
         error: `could not resume session — ${err.message}`,
@@ -334,6 +336,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
         profile: member.profile,
       }), { attempts: 4, delayMs: 1000 });
     } catch (err) {
+      speakOk = false;
       return failSubmit(room, {
         turnId, member, disc, roundIndex, admission,
         error: `prompt failed: ${err.message}`,
@@ -453,10 +456,14 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
               const result = current.result || {};
               const finalText = (result.result && result.result.final_response)
                 ?? result.final_response ?? '';
+              const outcome = String(current.outcome || '');
+              let status = 'complete';
+              if (outcome === 'cancelled' || outcome === 'interrupted') status = 'interrupted';
+              else if (outcome === 'failed' || outcome === 'error') status = 'error';
               finalizeRow(room, row, {
                 text: finalText,
-                status: current.outcome === 'cancelled' ? 'interrupted' : 'complete',
-                outcome: current.outcome,
+                status,
+                outcome,
               });
             }
           } catch {
@@ -470,6 +477,7 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     room.active.delete(turnId);
     if (row.admissionId) room.byAdmission.delete(row.admissionId);
     if (row.error) {
+      speakOk = false;
       room.dropApprovalsForSession(sessionId);
       room._append('turn.failed', {
         turn_id: turnId,

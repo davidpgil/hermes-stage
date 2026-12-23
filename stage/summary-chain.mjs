@@ -18,7 +18,8 @@ export const FOLD_MAX_ENTRIES = 12;
 
 export function emptyHead() {
   return {
-    as_of_round: 0,
+    as_of_round: -1,
+    as_of_seq: 0,
     decisions: [],
     owners: [],
     open_questions: [],
@@ -46,7 +47,9 @@ export function normalizeHead(raw) {
   const head = emptyHead();
   if (!raw || typeof raw !== 'object') return head;
   const round = Number(raw.as_of_round);
-  if (Number.isFinite(round) && round >= 0) head.as_of_round = Math.floor(round);
+  if (Number.isFinite(round) && round >= -1) head.as_of_round = Math.floor(round);
+  const seq = Number(raw.as_of_seq);
+  if (Number.isFinite(seq) && seq >= 0) head.as_of_seq = Math.floor(seq);
   for (const key of HEAD_KEYS) head[key] = stringList(raw[key]);
   return head;
 }
@@ -86,7 +89,8 @@ export function capHead(head) {
 /** Fold when K rounds passed since the last fold or M entries accumulated. */
 export function shouldFold({ round, head, entriesSinceFold }) {
   const h = normalizeHead(head);
-  if (Number(round) - h.as_of_round >= FOLD_EVERY_ROUNDS) return true;
+  const last = h.as_of_round < 0 ? 0 : h.as_of_round;
+  if (Number(round) - last >= FOLD_EVERY_ROUNDS) return true;
   return Number(entriesSinceFold) >= FOLD_MAX_ENTRIES;
 }
 
@@ -113,6 +117,7 @@ export function mergeFoldResult(head, result, round) {
   const next = normalizeHead(result);
   const merged = emptyHead();
   merged.as_of_round = Math.max(prev.as_of_round, Number(round) || 0, next.as_of_round);
+  merged.as_of_seq = Math.max(prev.as_of_seq || 0, next.as_of_seq || 0);
   for (const key of HEAD_KEYS) merged[key] = stringList([...prev[key], ...next[key]]);
   return capHead(merged);
 }

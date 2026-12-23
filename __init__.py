@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -206,11 +207,20 @@ def _thread_id_for_profile(profile: str) -> str:
     return f"solo-{profile}"
 
 
+def _safe_room_id(value: str) -> str:
+    raw = re.sub(r"[^a-z0-9_-]+", "-", str(value or "").strip().lower()).strip("-")
+    return raw or "stage"
+
+
 def _room_state_path() -> Path:
     """The caller's thread state file (solo-<profile> or its active group thread)."""
     profile = _active_profile()
     thread = _thread_id_for_profile(profile)
-    return Path(get_hermes_home()) / "state" / f"hermes-stage-room-{thread}.json"
+    safe = _safe_room_id(thread)
+    home = Path(get_hermes_home())
+    if safe == "stage":
+        return home / "state" / "hermes-stage-room.json"
+    return home / "state" / f"hermes-stage-room-{safe}.json"
 
 
 def _load_room_state() -> dict:
@@ -544,7 +554,26 @@ def _handle_stage_fold(raw_args: str, **kwargs) -> str:
     if not path:
         return json.dumps({"error": "missing request path"})
     try:
-        request = json.loads(Path(path).read_text(encoding="utf-8"))
+        resolved = Path(path).resolve()
+    except Exception as exc:
+        return json.dumps({"error": f"cannot read request: {exc}"})
+    if ".." in Path(path).parts:
+        return json.dumps({"error": "invalid request path"})
+    state_dir = (Path(get_hermes_home()) / "state").resolve()
+    try:
+        resolved.relative_to(state_dir)
+    except ValueError:
+        return json.dumps({"error": "fold path must be in state/"})
+    if not resolved.name.startswith("hermes-stage-fold-request"):
+        return json.dumps({"error": "fold path must be a fold request"})
+    try:
+        raw = resolved.read_text(encoding="utf-8")
+    except Exception as exc:
+        return json.dumps({"error": f"cannot read request: {exc}"})
+    if len(raw) > 200_000:
+        return json.dumps({"error": "fold request too large"})
+    try:
+        request = json.loads(raw)
     except Exception as exc:
         return json.dumps({"error": f"cannot read request: {exc}"})
     head = request.get("head") if isinstance(request, dict) else None

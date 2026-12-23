@@ -33,6 +33,7 @@ from pathlib import Path
 
 IDLE_SECONDS = 3600
 READ_TIMEOUT = 10.0
+HELLO_TIMEOUT = 90.0
 SOCKET_NAME = "hs-ticket.sock"
 LOCK_NAME = "hs-ticket.lock"
 
@@ -51,19 +52,49 @@ def cli_env(home: str) -> dict[str, str]:
     return env
 
 
+class LineReader:
+    """Split lines from a raw fd so a buffered extra line cannot stall select."""
+
+    def __init__(self, fd: int):
+        self.fd = fd
+        self.buf = b""
+
+    def readline(self, timeout: float = READ_TIMEOUT) -> str | None:
+        while b"\n" not in self.buf:
+            try:
+                ready, _, _ = select.select([self.fd], [], [], timeout)
+            except (OSError, ValueError):
+                return None
+            if not ready:
+                return None
+            try:
+                chunk = os.read(self.fd, 4096)
+            except OSError:
+                return None
+            if not chunk:
+                if not self.buf:
+                    return ""
+                line, self.buf = self.buf, b""
+                return line.decode("utf-8", "replace")
+            self.buf += chunk
+        line, self.buf = self.buf.split(b"\n", 1)
+        return line.decode("utf-8", "replace") + "\n"
+
+
 def read_line_bounded(stream, timeout: float = READ_TIMEOUT) -> str | None:
     """Read one line without allowing a wedged gateway child to block forever."""
-    try:
-        fd = stream.fileno()
-    except (AttributeError, OSError):
-        return None
-    try:
-        ready, _, _ = select.select([fd], [], [], timeout)
-    except (OSError, ValueError):
-        return None
-    if not ready:
-        return None
-    return stream.readline()
+    reader = getattr(stream, "_stage_line_reader", None)
+    if reader is None:
+        try:
+            fd = stream.fileno()
+        except (AttributeError, OSError):
+            return None
+        reader = LineReader(fd)
+        try:
+            stream._stage_line_reader = reader
+        except Exception:
+            pass
+    return reader.readline(timeout)
 
 
 class TicketChild:
@@ -86,13 +117,13 @@ class TicketChild:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            text=True,
+            bufsize=0,
             env=cli_env(self.home),
         )
         self.instance = ""
         assert self.proc.stdout is not None
         while True:
-            line = read_line_bounded(self.proc.stdout)
+            line = read_line_bounded(self.proc.stdout, HELLO_TIMEOUT)
             if line is None:
                 raise RuntimeError("timeout waiting for gateway ticket hello")
             if not line:
@@ -120,7 +151,7 @@ class TicketChild:
                     self.start()
                 self.counter += 1
                 assert self.proc is not None and self.proc.stdin is not None and self.proc.stdout is not None
-                self.proc.stdin.write(json.dumps({"id": self.counter, "purpose": "interactive"}) + "\n")
+                self.proc.stdin.write((json.dumps({"id": self.counter, "purpose": "interactive"}) + "\n").encode("utf-8"))
                 self.proc.stdin.flush()
                 while True:
                     line = read_line_bounded(self.proc.stdout)

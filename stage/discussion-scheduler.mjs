@@ -13,6 +13,7 @@ export function finishDiscussion(room, disc) {
 
 export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0 } = {}) {
     if (!disc) return;
+    try {
     if (disc.cancelled) {
       room._append('room.activity', {
         discussion_event_id: disc.eventId,
@@ -119,4 +120,15 @@ export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0
       thread_id: disc.threadId,
     });
     finishDiscussion(room, disc);
+    } catch (err) {
+      room._append('room.activity', {
+        discussion_event_id: disc.eventId,
+        status: 'failed',
+        reason_code: 'discussion_failed',
+        thread_id: disc.threadId,
+        error: String((err && err.message) || err || 'discussion failed'),
+      });
+      finishDiscussion(room, disc);
+      throw err;
+    }
   }

@@ -4,6 +4,32 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.16] - 2026-12-23
+
+### Fixed
+
+- The one-process lock uses an exclusive create, so two launches cannot both
+  win.
+- `HERMES_STAGE_RECONNECT_MAX=0` disables reconnect.
+- A refused turn refunds its token reservation. Cancelled turns free a SpeakCap
+  slot without halving the cap.
+- Alias cycles stop after five hops. Skill and send slash turns drop their
+  synthetic discussion when they finish.
+- Receipt fallback maps failed and interrupted outcomes instead of treating
+  them as complete. `/continue` reuses the outbound discussion queue.
+- A thrown discussion is removed from the room maps.
+- The summary fold includes round 0 and user messages (seq cursor).
+- `/bg` and `/btw` keep a pasted body. Ctrl+U at cursor 0 is a no-op. Path
+  completion opens on a path-like token. `/history` caps its output. Menu Back
+  and `@mention` no longer wipe the draft.
+- Kanban CLI guards match positional assign, quoted values, abbreviated flags,
+  and `kanban --board <slug> swarm`. Live-tree writes include relative paths
+  and `execute_code`.
+- Python room tools use the same room-id sanitization as the Node host. The
+  fold command only reads fold-request files in `state/`.
+- The ticket broker reads child lines from a raw buffer and waits up to 90s
+  for a cold hello.
+
 ## [1.21.15] - 2026-12-23
 
 ### Changed

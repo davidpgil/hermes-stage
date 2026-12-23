@@ -21,17 +21,24 @@ export const PROFILE_RANK = PROFILE_ORDER ? new Map(PROFILE_ORDER.map((n, i) => 
 // bubbles only when the persisted file exceeds MAX_STATE_BYTES.
 export const MAX_STATE_MESSAGES = 0;
 
+function envNumber(name, fallback) {
+  const raw = process.env[name];
+  if (raw == null || String(raw).trim() === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export const RPC_TIMEOUT_MS = 60000;
 export const SESSION_CREATE_TIMEOUT_MS = Math.max(
   RPC_TIMEOUT_MS,
-  Number(process.env.HERMES_STAGE_SESSION_CREATE_TIMEOUT_MS) || 180000,
+  envNumber('HERMES_STAGE_SESSION_CREATE_TIMEOUT_MS', 180000),
 );
 
 export function rpcTimeoutMs(method) {
   return method === 'session.create' ? SESSION_CREATE_TIMEOUT_MS : RPC_TIMEOUT_MS;
 }
 export const RESERVED_SLOTS = resolveReserved(process.env.HERMES_STAGE_RESERVED_SLOTS);
-export const RECONNECT_MAX = Math.max(0, Number(process.env.HERMES_STAGE_RECONNECT_MAX) || DEFAULT_MAX_ATTEMPTS);
+export const RECONNECT_MAX = Math.max(0, envNumber('HERMES_STAGE_RECONNECT_MAX', DEFAULT_MAX_ATTEMPTS));
 export const CAPACITY_TTL_MS = 30000;
 export const CATALOG_TTL_MS = 30 * 60 * 1000;
 export const BUSY_TTL_MS = 3000;
@@ -53,14 +60,7 @@ export const MAX_ROOM_MEMBERS = Math.max(2, Math.min(8, Number(process.env.HERME
 // The room id this launch serves; the registry (plugin_db) holds its explicit
 // membership. Unset keeps the single default room.
 export const ROOM_ID = String(process.env.HERMES_STAGE_ROOM || 'stage').trim() || 'stage';
-export const STAGE_VERSION = '1.21.15';
-
-function envNumber(name, fallback) {
-  const raw = process.env[name];
-  if (raw == null || String(raw).trim() === '') return fallback;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : fallback;
-}
+export const STAGE_VERSION = '1.21.16';
 
 // Runtime scaling: idle session eviction, per-profile wake rate limit, and a
 // rolling hourly token budget per room. The budget is the plugin's own

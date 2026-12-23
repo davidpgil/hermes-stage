@@ -35,16 +35,14 @@ exact hex color as that profile's chat-bubble edge, keyed by the profile id so t
 rail and the bubble cannot drift apart. The whole button paints
 `#262626` with a gold border when active. Inactive buttons, scroll markers, and
 the rail column leave the background unset, so they use the terminal surface.
-`STAGE` is a true tab: a solid primary-color fill with black text that starts at
-the screen's left edge and ends where the old room button ended, with no rounded
-border and no avatar block. A one-row spacer separates it from the profile
-buttons. Profile buttons indent two columns and are narrower, with aligned right
+The rail lists threads, not a STAGE tab. Escape from a profile lens returns
+to the hall. Clicking a rail button opens that profile's thread. Profile
+buttons indent two columns and are narrower, with aligned right
 edges and touching buttons. Three columns of padding separate the rail from the
 transcript on a normal terminal.
 
 Clicking a rail button activates that profile. The rail scrolls in whole buttons
-with `▲` and `▼` markers when the roster is taller than the frame. `STAGE` stays
-fixed at the top.
+with `▲` and `▼` markers when the roster is taller than the frame.
 
 Every profile is its own thread. The rail lists threads by recency of real
 speech and unread pings. Machine rows and board events do not count, so
@@ -275,8 +273,9 @@ and drops optional tails and the right-hand title or cwd when the width cannot
 fit them.
 
 The data row and active rail button use a solid yellow orb while a member is
-busy. A dispatched Kanban worker shows a bee on its rail button and stays
-awake while the card is running, ready, or queued. Claimed, spawned, and
+busy. A dispatched Kanban worker shows a bee on its rail button while the
+card is running or ready, and a clipboard mark when the card is a delegated
+child. The worker stays awake while that card is open. Claimed, spawned, and
 completed board events land in that worker's thread as dim `⚙ kanban` rows.
 Heartbeat events stay off the transcript. A queued profile uses a green spinner; a connecting profile uses a blinking
 yellow orb. Awake profiles use a grey filled orb, and sleeping profiles use an

@@ -2,7 +2,9 @@
  * One Stage process per Hermes home. A second launch exits instead of
  * opening another gateway socket.
  */
-import { mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import {
+  mkdirSync, readFileSync, unlinkSync, openSync, closeSync, writeSync, constants,
+} from 'node:fs';
 import { dirname } from 'node:path';
 
 export function stageLockPath(home) {
@@ -21,19 +23,45 @@ export function pidAlive(pid) {
   }
 }
 
+function lockedError(pid) {
+  const err = new Error(
+    pid
+      ? `Hermes Stage is already running (pid ${pid}). One process only.`
+      : 'Hermes Stage is already running. One process only.',
+  );
+  err.code = 'STAGE_LOCKED';
+  if (pid) err.pid = pid;
+  return err;
+}
+
+function stealIfStale(path, pid) {
+  let existing = '';
+  try { existing = readFileSync(path, 'utf8').trim(); } catch { return true; }
+  const prev = Number(existing);
+  if (pidAlive(prev) && prev !== pid) throw lockedError(prev);
+  try { unlinkSync(path); } catch { /* a peer already stole it */ }
+  return true;
+}
+
 export function acquireStageLock(path, pid = process.pid) {
   if (!path || process.env.HERMES_STAGE_ALLOW_MULTI === '1') return () => {};
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  let existing = '';
-  try { existing = readFileSync(path, 'utf8').trim(); } catch { existing = ''; }
-  const prev = Number(existing);
-  if (pidAlive(prev) && prev !== pid) {
-    const err = new Error(`Hermes Stage is already running (pid ${prev}). One process only.`);
-    err.code = 'STAGE_LOCKED';
-    err.pid = prev;
-    throw err;
+  let fd;
+  for (let i = 0; i < 4; i += 1) {
+    try {
+      fd = openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+      break;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      stealIfStale(path, pid);
+    }
   }
-  writeFileSync(path, `${pid}\n`, { mode: 0o600 });
+  if (fd == null) throw lockedError();
+  try {
+    writeSync(fd, Buffer.from(`${pid}\n`));
+  } finally {
+    closeSync(fd);
+  }
   let released = false;
   return () => {
     if (released) return;

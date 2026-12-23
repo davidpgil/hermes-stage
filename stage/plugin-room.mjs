@@ -23,7 +23,7 @@ import {
 } from './room-protocol.mjs';
 import { RoomEventStore } from './room-event-store.mjs';
 import { RoomDialogueLog } from './room-dialogue.mjs';
-import { runDiscussion } from './discussion-scheduler.mjs';
+import { runDiscussion, finishDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
 import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens, sliceGraphemes } from './paste.mjs';
 import { showReasoning, CATALOG_TTL_MS, promptSizeEnabled, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, addressFilterEnabled, SESSION_IDLE_MS, SESSION_CAP, WAKE_RATE_MAX, WAKE_RATE_WINDOW_MS, ROOM_TOKENS_PER_HOUR, SPEAK_CAP_MIN, SPEAK_CAP_MAX, SPEAK_CAP_START } from './stage-config.mjs';
@@ -203,7 +203,11 @@ export class PluginRoom {
     const disc = this.outbound.shift();
     if (!disc) return;
     this.outboundBusy = true;
-    this.runDiscussion(disc).catch((err) => {
+    const startRound = disc.startRound || 0;
+    const startIndex = disc.startIndex || 0;
+    disc.startRound = 0;
+    disc.startIndex = 0;
+    this.runDiscussion(disc, { startRound, startIndex }).catch((err) => {
       this._append('member.unavailable', {
         error: `Discussion failed: ${err.message}`,
         reason_code: 'discussion_failed',
@@ -312,7 +316,8 @@ export class PluginRoom {
     const foldPath = this.foldRequestPath;
     if (this.foldInflight || !addressFilterEnabled() || !foldPath) return null;
     const head = this.summaryHead || emptyHead();
-    const entries = this.dialogueLog.entries.filter((entry) => Number(entry.round || 0) > head.as_of_round);
+    const lastSeq = Number(head.as_of_seq) || 0;
+    const entries = this.dialogueLog.entries.filter((entry) => Number(entry.seq) > lastSeq);
     if (!force && !shouldFold({ round: roundIndex, head, entriesSinceFold: entries.length })) return null;
     const profile = [...this.sessions.keys()].find((p) => this.sessions.get(p));
     const sessionId = profile ? this.sessions.get(profile) : null;
@@ -331,6 +336,8 @@ export class PluginRoom {
         const parsed = JSON.parse(String(output || '{}'));
         if (parsed && !parsed.error) {
           this.summaryHead = mergeFoldResult(head, parsed, roundIndex);
+          const foldedSeq = entries.reduce((max, entry) => Math.max(max, Number(entry.seq) || 0), lastSeq);
+          this.summaryHead.as_of_seq = Math.max(Number(this.summaryHead.as_of_seq) || 0, foldedSeq);
           this._notify();
         }
       } catch {
@@ -505,7 +512,7 @@ export class PluginRoom {
   /** Refund a reserved turn whose submit was refused. */
   refundTurn(tokens, now = Date.now()) {
     const n = Math.max(0, Math.floor(Number(tokens) || 0));
-    if (n) this.tokenBudget.spend(-n, now);
+    if (n) this.tokenBudget.refund(n, now);
   }
 
   /**
@@ -677,6 +684,8 @@ export class PluginRoom {
     disc.messages = 0;
     disc.pausedRound = 0;
     disc.pausedIndex = 0;
+    disc.startRound = resumeRound;
+    disc.startIndex = resumeIndex;
     this.bounded.delete(eventId);
     this._append('room.activity', {
       status: 'continued',
@@ -684,12 +693,7 @@ export class PluginRoom {
       discussion_event_id: eventId,
       thread_id: disc.threadId,
     });
-    this.runDiscussion(disc, { startRound: resumeRound, startIndex: resumeIndex }).catch((err) => {
-      this._append('member.unavailable', {
-        error: `Discussion resume failed: ${err.message}`,
-        reason_code: 'discussion_resume_failed',
-      });
-    });
+    this.enqueueDiscussion(disc);
     return { resumed: true, eventId, round: resumeRound, index: resumeIndex };
   }
 
@@ -820,17 +824,16 @@ export class PluginRoom {
     throw new Error(`/${command}: no reply from the gateway`);
   }
 
-  async _runSlash(profile, command, display) {
+  async _runSlash(profile, command, display, hops = 0) {
     const member = this.members.find((m) => m.profile === profile);
     if (!member) throw new Error(`unknown profile: ${profile}`);
     const sessionId = await this.ensureSession(member);
     const directive = await this._slashDirective(member, sessionId, command);
     if (!directive) throw new Error(`/${command}: no reply from the gateway`);
     if (directive.type === 'alias' && String(directive.target || '').trim()) {
-      const hops = Number(directive._hops || 0);
       if (hops >= 5) throw new Error(`/${command}: alias loop`);
       const target = String(directive.target).trim().replace(/^\//, '');
-      return this._runSlash(profile, target, `/${target}`);
+      return this._runSlash(profile, target, `/${target}`, hops + 1);
     }
     if (directive.type === 'prefill' && String(directive.message || '').trim()) {
       return { prefill: directive.message, notice: String(directive.notice || '').trim(), directive };
@@ -861,6 +864,8 @@ export class PluginRoom {
           error: `Skill turn failed: ${err.message}`,
           reason_code: 'skill_turn_failed',
         });
+      } finally {
+        finishDiscussion(this, disc);
       }
       return { event: userEvent, skill: directive };
     }
@@ -903,6 +908,8 @@ export class PluginRoom {
           error: `Command turn failed: ${err.message}`,
           reason_code: 'command_turn_failed',
         });
+      } finally {
+        finishDiscussion(this, disc);
       }
       return { event: userEvent, send: directive };
     }

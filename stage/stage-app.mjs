@@ -518,7 +518,6 @@ function Stage({ redraw } = {}) {
     setPickerIndex(defaultPickerIndex());
     setPickerOpen(true);
     setSlashOpen(false);
-    draft.setText('', 0);
     return true;
   }, [pickerOptions.length, defaultPickerIndex]);
 
@@ -711,7 +710,13 @@ function Stage({ redraw } = {}) {
       if (ok) resetComposerAfterSend();
       return;
     }
-    const stockCommand = parseStockComposerCommand(commandText);
+    const stockCommand = (() => {
+      const fromDisplay = parseStockComposerCommand(commandText);
+      if (fromDisplay && (fromDisplay.name === 'bg' || fromDisplay.name === 'btw') && !fromDisplay.arg) {
+        return parseStockComposerCommand(expandedText.replace(/\s+/g, ' ').trim()) || fromDisplay;
+      }
+      return fromDisplay;
+    })();
     const retryName = splitSlashCommand(commandText).name;
     if (retryName === 'retry' && skillsProfile && typeof room.hasFailedSubmit === 'function' && room.hasFailedSubmit(skillsProfile)) {
       const result = await room.retryFailedSubmit(skillsProfile);
@@ -980,7 +985,8 @@ function Stage({ redraw } = {}) {
   const acceptSlashItem = React.useCallback((item) => {
     if (!item || item.busy) return false;
     if (item.isBack) {
-      draft.setText('', 0);
+      const next = replaceComposerToken(draft.text, draft.cursor, '');
+      draft.setText(next.text, next.cursor);
       setSlashOpen(false);
       setSlashIndex(0);
       return true;
@@ -1285,7 +1291,7 @@ function Stage({ redraw } = {}) {
     }
 
     const nextToken = composerToken(base.slice(0, cursor) + value, cursor + value.length);
-    if (isPathWord(nextToken) && tokenStart) {
+    if (isPathWord(nextToken)) {
       draft.setText(base.slice(0, cursor) + value + base.slice(cursor), cursor + value.length, true);
       setSlashOpen(!hasSpace);
       setSlashIndex(0);

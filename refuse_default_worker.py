@@ -7,8 +7,12 @@ from pathlib import Path
 from typing import Any
 
 _CLI_DEFAULT = re.compile(
-    r"((?:--assignee|--verifier|--synthesizer)(?:=|\s+))default\b"
-    r"|(--worker(?:=|\s+))default:",
+    r"((?:--assignee|--assign|--verifier|--verif|--synthesizer|--synth)(?:=|\s+))[\"']?default[\"']?\b"
+    r"|(--worker(?:=|\s+))[\"']?default:",
+    re.I,
+)
+_POS_ASSIGN = re.compile(
+    r"\bkanban\s+(?:assign|reassign)\s+\S+\s+[\"']?default[\"']?\b",
     re.I,
 )
 
@@ -22,13 +26,14 @@ _WRITE_TOOLS = frozenset({
     "write_file", "str_replace", "patch", "edit_file", "edit",
 })
 _GIT_MUTATE = re.compile(
-    r"\bgit(?:\s+\S+){0,12}\s+(commit|push|merge|rebase|cherry-pick)\b",
+    r"\bgit(?:\s+\S+){0,16}\s+(commit|push|merge|rebase|cherry-pick|reset|checkout|stash|apply|am|clean|tag)\b",
     re.I,
 )
 _LIVE_TREE = re.compile(r"hermes-stage", re.I)
-_SWARM_CLI = re.compile(r"\bkanban\s+swarm\b", re.I)
-_VERIFIER_FLAG = re.compile(r"--verifier\b", re.I)
-_SYNTH_DEFAULT = re.compile(r"--synthesizer(?:=|\s+)default\b", re.I)
+_SWARM_CLI = re.compile(r"\bkanban(?:\s+--board(?:\s+|=)\S+)?\s+swarm\b", re.I)
+_VERIFIER_FLAG = re.compile(r"--verif(?:ier)?\b", re.I)
+_SYNTH_DEFAULT = re.compile(r"--synth(?:esizer)?(?:=|\s+)[\"']?default[\"']?\b", re.I)
+_PLUGIN_ROOT = Path(__file__).resolve().parent
 
 
 def _is_default_profile(value: Any) -> bool:
@@ -131,6 +136,24 @@ def resolve_standin_profile(home: str | None = None) -> str:
     return min(names, key=lambda name: (load.get(name, 0), names.index(name)))
 
 
+def _touches_live_tree(path: str, cwd: str = "") -> bool:
+    raw = str(path or "").strip()
+    if not raw:
+        return False
+    if _LIVE_TREE.search(raw):
+        return True
+    try:
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            base = Path(cwd) if cwd else Path.cwd()
+            candidate = base / candidate
+        resolved = Path(os.path.realpath(candidate))
+        root = Path(os.path.realpath(_PLUGIN_ROOT))
+        return resolved == root or root in resolved.parents
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
 def _rewrite_cli(cmd: str, standin: str) -> str:
     def repl(match: re.Match[str]) -> str:
         if match.group(1):
@@ -178,7 +201,8 @@ def block_dispatched_default(tool_name: str = "", args: Any = None, **_: Any) ->
             }
     if name in _WRITE_TOOLS:
         path = str(payload.get("path") or payload.get("file") or payload.get("file_path") or "")
-        if _LIVE_TREE.search(path) and _named_running_count(_kanban_db_path()) > 0:
+        cwd = str(payload.get("cwd") or payload.get("workdir") or "")
+        if _touches_live_tree(path, cwd) and _named_running_count(_kanban_db_path()) > 0:
             return {
                 "action": "block",
                 "message": (
@@ -190,6 +214,26 @@ def block_dispatched_default(tool_name: str = "", args: Any = None, **_: Any) ->
         fields = ("command", "cmd", "code", "script")
         cmd = " ".join(str(payload.get(k) or "") for k in fields)
         low = cmd.lower()
+        if _POS_ASSIGN.search(cmd):
+            if not standin:
+                return {
+                    "action": "block",
+                    "message": (
+                        "Hermes Stage refused this call: cannot dispatch 'default' as a "
+                        "Kanban worker, and no stand-in profile is configured. Set "
+                        "HERMES_STAGE_WORKER_STANDIN to a named profile."
+                    ),
+                }
+            rewritten = re.sub(
+                r"(\bkanban\s+(?:assign|reassign)\s+\S+\s+)[\"']?default[\"']?\b",
+                rf"\1{standin}",
+                cmd,
+                count=1,
+                flags=re.I,
+            )
+            for k in fields:
+                if payload.get(k):
+                    return {"action": "modify", "args": {k: rewritten}}
         if _SWARM_CLI.search(cmd) and _VERIFIER_FLAG.search(cmd):
             return {
                 "action": "block",
@@ -221,12 +265,23 @@ def block_dispatched_default(tool_name: str = "", args: Any = None, **_: Any) ->
             for k in fields:
                 if payload.get(k):
                     return {"action": "modify", "args": {k: rewritten}}
-        if _GIT_MUTATE.search(cmd) and _LIVE_TREE.search(cmd) and _named_running_count(_kanban_db_path()) > 0:
+        cwd = str(payload.get("cwd") or payload.get("workdir") or "")
+        if _GIT_MUTATE.search(cmd) and (
+            _LIVE_TREE.search(cmd) or _touches_live_tree(cwd, cwd)
+        ) and _named_running_count(_kanban_db_path()) > 0:
             return {
                 "action": "block",
                 "message": (
                     "Hermes Stage refused this git write: Kanban workers are running. "
                     "Do not commit the tree they are reading until those cards finish."
+                ),
+            }
+        if name == "execute_code" and _LIVE_TREE.search(cmd) and _named_running_count(_kanban_db_path()) > 0:
+            return {
+                "action": "block",
+                "message": (
+                    "Hermes Stage refused this write: Kanban workers are running. "
+                    "Do not edit the tree they are reading until those cards finish."
                 ),
             }
     return None

@@ -35,15 +35,20 @@ export function historyText(content) {
   return '';
 }
 
-export function formatHistory(result, preview = 400) {
+export function formatHistory(result, preview = 400, maxMessages = 50, maxChars = 8000) {
   const messages = Array.isArray(result && result.messages) ? result.messages : [];
   if (!messages.length) return 'no conversation';
-  return messages.map((message, index) => {
+  const slice = messages.slice(-maxMessages);
+  const omitted = messages.length - slice.length;
+  const body = slice.map((message, index) => {
     const role = message.role === 'user' ? 'You' : message.role === 'assistant' ? 'Hermes' : (message.role || 'row');
-    const body = historyText(message.text != null ? message.text : message.content);
-    const clipped = body.length > preview ? `${body.slice(0, preview).trimEnd()}…` : (body || '(empty)');
-    return `[${role} ${index + 1}]\n${clipped}`;
+    const text = historyText(message.text != null ? message.text : message.content);
+    const clipped = text.length > preview ? `${text.slice(0, preview).trimEnd()}…` : (text || '(empty)');
+    return `[${role} ${index + 1 + omitted}]\n${clipped}`;
   }).join('\n\n');
+  const prefix = omitted > 0 ? `(${omitted} earlier messages omitted)\n\n` : '';
+  const text = `${prefix}${body}`;
+  return text.length > maxChars ? `${text.slice(0, maxChars).trimEnd()}…` : text;
 }
 
 export function formatConfig(result) {

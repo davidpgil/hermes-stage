@@ -95,7 +95,8 @@ FIFO and the Kanban board bounds work processes.
   `hermes-stage --activity` sets it.
 
 Every profile is a thread (`solo-<profile>`). A mention edge extends the owner's
-thread into a group (up to 8) that shares one transcript; the thread id stays
+thread into a group (up to `HERMES_STAGE_GROUP_CAP`, default 4) that shares one
+transcript; the thread id stays
 the owner's solo id. The group registry reuses the plugin store (`rooms` kind
 `group`, status `active`/`archived`); the Node driver writes it through
 `stage/group-registry.py`. The rail lists the threads; a group thread renders a
@@ -242,7 +243,7 @@ and these environment variables:
 - `HERMES_STAGE_STATUS_REFRESH_MS`: focused data-row refresh interval.
 - `HERMES_STAGE_SCROLL_SPEED`: base wheel rows per event.
 - `HERMES_STAGE_RESERVED_SLOTS`: slots held back from the capacity label.
-- `HERMES_STAGE_RECONNECT_MAX`: reconnect attempt ceiling.
+- `HERMES_STAGE_RECONNECT_MAX`: reconnect attempt ceiling. `0` disables reconnect.
 - `HERMES_STAGE_RPC_INFLIGHT`: gateway RPC concurrency window (default 8).
 - `HERMES_STAGE_SHOW_REASONING`: set `0`/`off`/`false`/`no` to hide reasoning
   for every profile; unset follows each profile's `display.show_reasoning`.
@@ -251,8 +252,9 @@ and these environment variables:
   write the prompt-ledger JSONL log; unset keeps the panel hidden.
 - `HERMES_STAGE_BOARD`: set `1` to show the room-tagged Kanban board panel
   (read-only); `hermes-stage --board` sets it.
-- `HERMES_STAGE_ADDRESS_FILTER`: set `1` to deliver only the entries addressed
-  to a member; unset keeps the bounded peer delta.
+- `HERMES_STAGE_ADDRESS_FILTER`: unset (the default) delivers only the entries
+  addressed to a member. Set `0`/`off`/`false`/`no` to keep the bounded peer
+  delta.
 - `HERMES_STAGE_MAX_MEMBERS`: room membership cap (default 8, clamped 2 to 8).
   A single room never carries the whole install roster in its header; the rest
   of the roster is available through the `list_members` tool.
@@ -282,9 +284,10 @@ shows a separate debug row beside the data row and appends each entry to
 
 ## Addressed-delta mode
 
-`HERMES_STAGE_ADDRESS_FILTER=1` narrows member delivery to the entries addressed
-to that member: a direct `@mention`, or a peer reply that cites the member's
-handle. The catchup window ends at the last addressed entry, so the cursor
+Addressed-delta mode is the default. Unset `HERMES_STAGE_ADDRESS_FILTER` narrows
+member delivery to the entries addressed to that member: a direct `@mention`, or
+a peer reply that cites the member's handle. The catchup window ends at the last
+addressed entry, so the cursor
 advances only through delivered entries. Entries with no `addresses` field
 (written before this mode existed) stay addressed to everyone, so flipping the
 flag never blinds a member to old history.
@@ -324,9 +327,11 @@ attributed to the task's assignee. The cursor seeds at the latest event id, so a
 restart does not replay board history. The plugin never writes the board; card
 creation and progress go through the `kanban_*` tools or the `hermes kanban` CLI.
 
-The Python plugin host registers `read_room`, `search_room`, and `room_state`
-(toolset `hermes-stage`). They read the persisted room state at
-`state/hermes-stage-room.json` under the active profile home. Results are bounded
+The Python plugin host registers `read_room`, `search_room`, `room_state`,
+`list_members`, `stage_rooms`, and `board_state` (toolset `hermes-stage`). The
+room tools read the caller's thread state file under the active profile home
+(`state/hermes-stage-room-<thread id>.json`; the default room keeps
+`state/hermes-stage-room.json`). Results are bounded
 and carry an explicit truncation marker.
 
 ## Room membership and the roster tax

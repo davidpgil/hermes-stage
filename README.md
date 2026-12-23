@@ -15,7 +15,7 @@ Do not run `hermes stage`. That two-word form is not a plugin-host command.
 - Space enters the room when the gateway is ready.
 - Type a message and press Enter. A bare `STAGE` line goes to the last speaker (or the default profile if nobody has spoken).
 - Address a profile with `@name`. There is no broadcast token.
-- Click a rail button to open that profile's thread. Click `STAGE` for the hall.
+- Click a rail button to open that profile's thread. Escape returns to the hall.
 - `/quit` exits and drops the gateway socket.
 
 Optional roster filter:
@@ -40,7 +40,7 @@ flowchart LR
 
 Stage is an Ink host. Member turns run through the gateway. The room file is local. Durable work lives on the Kanban board, not in the transcript.
 
-Current release: **1.21.15**
+Current release: **1.21.16**
 
 [Changelog](CHANGELOG.md) · [docs/index.md](docs/index.md) · [Getting started](docs/getting-started.md) · [Using Stage](docs/using-stage.md) · [Configuration](docs/configuration.md) · [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Security](docs/security.md)
 

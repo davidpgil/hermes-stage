@@ -87,10 +87,17 @@ export class HourlyTokenBudget {
   }
 
   spend(tokens, now = Date.now()) {
+    const n = Math.floor(Number(tokens) || 0);
+    if (!n) return 0;
+    const slot = this._slot(now);
+    this.slots[slot] = Math.max(0, this.slots[slot] + n);
+    return n;
+  }
+
+  refund(tokens, now = Date.now()) {
     const n = Math.max(0, Math.floor(Number(tokens) || 0));
     if (!n) return 0;
-    this.slots[this._slot(now)] += n;
-    return n;
+    return this.spend(-n, now);
   }
 }
 

@@ -41,6 +41,7 @@ export function lineNav(text, cursor, dir) {
 
 export function killToLineStart(value, cursor) {
   const s = String(value || '');
+  if (cursor <= 0) return { value: s, cursor: 0 };
   const start = s.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1;
   const from = start === cursor && cursor > 0 ? start - 1 : start;
   return { value: s.slice(0, from) + s.slice(cursor), cursor: from };
