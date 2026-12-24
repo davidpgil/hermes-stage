@@ -287,7 +287,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
               : machine
                 ? (stamp ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, stamp) : null)
                 : h(Text, { color: t.label, bold: true, wrap: 'truncate-end' },
-                  `${b.icon ? `${b.icon}  ` : ''}${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`)),
+                  `${t.toolPrefix} ${b.speaker}${b.interrupted ? '  · interrupted' : ''}${stamp ? ` · ${stamp}` : ''}`)),
           h(Box, { ref: copyRef, width: 4, height: 1, flexShrink: 0, justifyContent: 'flex-end' },
             h(Text, {
               color: copied ? (t.ok || '#4caf50') : t.muted,

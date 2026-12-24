@@ -1611,6 +1611,7 @@ function Stage({ redraw } = {}) {
         flexShrink: 1,
         flexDirection: 'column',
         overflowY: 'hidden',
+        overflowX: 'hidden',
         contentOffsetY,
         justifyContent: 'flex-start',
       },

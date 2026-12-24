@@ -425,7 +425,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         } else {
           appendBubble({
             id: `ev-${ev.event_id}`, speaker: m.name, color: m.color, borderColor: m.borderColor,
-            text: payload.passed ? '(pass)' : text, done: true, at, role: 'bot', icon: m.icon,
+            text: payload.passed ? '(pass)' : text, done: true, at, role: 'bot', icon: '',
             timestamps: m.timestamps,
             parts: finalPayload.parts, asksPeer: payload.asks_peer === true || mentionsAny(text, m.name),
             peerTargets: Array.isArray(payload.peer_targets) ? payload.peer_targets : [],

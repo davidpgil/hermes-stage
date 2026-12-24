@@ -326,7 +326,7 @@ export function makeTurnBubble(turnId, member, at = Date.now()) {
     done: false,
     at,
     role: 'bot',
-    icon: member.icon || '',
+    icon: '',
     timestamps: member.timestamps,
     parts: [],
     asksPeer: false,

@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.23] - 2026-12-24
+
+### Fixed
+
+- The right rail no longer shifts on a dialogue bubble's header row. A wide
+  profile icon in the bubble header rendered one cell wider than the layout
+  expected and pushed the timeline and scrollbar right. Member bubbles no longer
+  carry the launch-skin icon, and the transcript viewport clips horizontal
+  overflow so content cannot push the right rail.
+
 ## [1.21.22] - 2026-12-24
 
 ### Fixed

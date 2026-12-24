@@ -358,7 +358,9 @@ full-width centered row with no frame or speaker label. Completed bubbles always
 render their full frame; there is no collapse toggle. Completed and in-progress
 bubbles share one `at` epoch order, so a streaming reply keeps its turn timestamp.
 Bubble headers carry a local `YYYY-MM-DD HH:MM` stamp; ambient rows carry it on
-the tag line.
+the tag line. A bubble header does not render the profile icon; the launch-skin
+icon belongs to the status board's primary row. The transcript viewport clips
+horizontal overflow, so a wide glyph in a header cannot push the right rail.
 
 Terminal mouse tracking is always on, so rail buttons and approval choices are
 clickable. Native drag selection is not available. Per-bubble `⧉` copy works;

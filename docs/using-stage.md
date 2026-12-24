@@ -245,7 +245,10 @@ scrolls the tree window. Plain `▲` and `▼` markers show overflow beyond the
 visible rail.
 
 The same right-rail layout is reserved in profile lenses, so the scrollbar column
-does not move when switching views. Ordinary refreshes are incremental. Ink
+does not move when switching views. The transcript viewport clips horizontal
+overflow, so a wide character in a bubble header cannot push the timeline or
+scrollbar. Bubble headers do not carry the profile icon; only the status board's
+primary row does. Ordinary refreshes are incremental. Ink
 clears on a shrinking terminal or a lost row, and Stage recalculates on resize.
 
 ## Approvals
