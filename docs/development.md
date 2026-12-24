@@ -58,7 +58,7 @@ stage/clipboard.mjs        OSC 52 and xclip clipboard helpers
 stage/persistence.mjs      Transcript persistence and interrupted-turn marking
 stage/status-refresh.mjs   Idle status-refresh policy
 stage/kanban-mirror.mjs    Read-only board events and worker marks
-stage/room-registry.mjs    Thread ids, room registry, swarm clusters
+stage/room-registry.mjs    Thread ids, room registry, rail targets
 stage/summary-chain.mjs    Folded room state head
 stage/stock-commands.mjs   RPC-backed composer commands
 stage/runtime-budget.mjs   Wake limiter and token budget

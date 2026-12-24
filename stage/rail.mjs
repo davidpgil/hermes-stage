@@ -724,7 +724,7 @@ export function ThreadSidebar({
         kind: 'group',
         key: threadKey,
         threadId: thread.id,
-        label: thread.swarm ? `swarm · ${members.length}` : `group · ${members.length}`,
+        label: `group · ${members.length}`,
         active: isActive && view === 'stage',
         pending: cursor === threadKey,
         members,

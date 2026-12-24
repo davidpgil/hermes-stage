@@ -51,11 +51,7 @@ export function railTargetsFor(threads) {
     map.set(`thread:${t.id}`, { roomId: t.id, lens: soloLens });
     if (t.group) {
       for (const m of t.members || []) {
-        const roomId = t.swarm && m.profile ? threadIdFor(m.profile) : t.id;
-        map.set(`member:${t.id}:${m.name}`, { roomId, lens: t.swarm ? 'stage' : m.name });
-      }
-      if (t.swarm && t.members && t.members[0] && t.members[0].profile) {
-        map.set(`thread:${t.id}`, { roomId: threadIdFor(t.members[0].profile), lens: 'stage' });
+        map.set(`member:${t.id}:${m.name}`, { roomId: t.id, lens: m.name });
       }
     }
   }
@@ -197,64 +193,6 @@ export function threadsModel({
     });
   }
   return list;
-}
-
-/**
- * Fold named workers who share a board tenant into a rail swarm group.
- * Each member keeps their own thread id; the group is visual only.
- */
-export function applySwarmClusters(threads, clusters = [], {
-  memberRow, activeThreadId = '', activeMembers = [], cap = ROOM_CAP.group,
-} = {}) {
-  const list = Array.isArray(threads) ? threads : [];
-  if (!Array.isArray(clusters) || !clusters.length) return list;
-  const activeById = new Map((activeMembers || []).map((m) => [m.profile, m]));
-  const taken = new Set();
-  const groups = [];
-  const limit = Math.max(2, Number(cap) || ROOM_CAP.group);
-  for (const cluster of clusters) {
-    const members = [];
-    for (const profile of cluster.assignees || []) {
-      if (members.length >= limit) break;
-      const row = activeById.get(profile) || (typeof memberRow === 'function' ? memberRow(profile) : null);
-      if (!row || !row.profile) continue;
-      members.push(row);
-      taken.add(row.profile);
-    }
-    if (members.length < 2) {
-      for (const m of members) taken.delete(m.profile);
-      continue;
-    }
-    const key = String(cluster.key || 'board');
-    const slug = key.replace(/[^a-z0-9_-]+/gi, '-') || 'board';
-    const id = slug === key ? `swarm:${slug}` : `swarm:${slug}-${shortIdHash(key)}`;
-    groups.push({
-      id,
-      owner: members[0].profile,
-      name: `swarm · ${members.length}`,
-      group: true,
-      swarm: true,
-      active: members.some((m) => threadIdFor(m.profile) === activeThreadId),
-      members,
-    });
-  }
-  if (!groups.length) return list;
-  const head = [];
-  const tail = [];
-  for (const thread of list) {
-    if (thread.group && !thread.swarm) {
-      const members = (thread.members || []).filter((m) => m && !taken.has(m.profile));
-      if (members.length >= 2) {
-        tail.push({ ...thread, members, name: `group · ${members.length}` });
-      }
-      continue;
-    }
-    const profile = thread.owner || (thread.members && thread.members[0] && thread.members[0].profile);
-    if (taken.has(profile)) continue;
-    if (!thread.group && (profile === 'default' || String(thread.id || '').endsWith('-default'))) head.push(thread);
-    else tail.push(thread);
-  }
-  return [...head, ...groups, ...tail];
 }
 
 export function defaultRoom() {

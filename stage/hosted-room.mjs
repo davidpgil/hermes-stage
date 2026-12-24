@@ -12,7 +12,7 @@ import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PEND
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
 import { startProfileFeed, recoverRoomReply } from './profile-feed.mjs';
-import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, kanbanRoute, kanbanHistoryFor, readSwarmClusters, KANBAN_MIRROR_MS, countNamedRunning } from './kanban-mirror.mjs';
+import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, kanbanRoute, kanbanHistoryFor, KANBAN_MIRROR_MS, countNamedRunning } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
@@ -21,7 +21,7 @@ import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestam
 import { loadRoomSnapshot, persistRoomState, appendRoomBubble, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, MAX_STATE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
-import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, threadsModel, applySwarmClusters } from './room-registry.mjs';
+import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, threadsModel } from './room-registry.mjs';
 import { resolveMentions } from './room-protocol.mjs';
 import { writeGroup } from './group-write.mjs';
 import { orderThreadsByRecency, bubbleSpeechAt, bubbleNotifyAt } from './rail.mjs';
@@ -134,7 +134,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const [statuses, setStatuses] = React.useState({});
   const [notice, setNotice] = React.useState('');
   const [workerMarks, setWorkerMarks] = React.useState({});
-  const [swarmClusters, setSwarmClusters] = React.useState([]);
   const flashNotice = useTransientNotice(setNotice);
   const [tick, setTick] = React.useState(0);
   const [online, setOnline] = React.useState(false);
@@ -839,7 +838,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           }
         }
         setWorkerMarks(next);
-        setSwarmClusters(readSwarmClusters(dbPath));
         if (!swarmLoadWarnedRef.current && countNamedRunning(dbPath) > 0) {
           swarmLoadWarnedRef.current = true;
           setNotice('Kanban workers are running on this gateway. Keep one Stage process; do not edit their tree.');
@@ -1828,11 +1826,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       activeMembers,
       memberRow,
     });
-    const clustered = applySwarmClusters(base, swarmClusters, {
-      memberRow, activeThreadId, activeMembers,
-    });
-    return orderThreadsByRecency(clustered, bubbles, notifiedAt, threadMaps.lastAt);
-  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, swarmClusters, threadMaps, notifiedAt]);
+    return orderThreadsByRecency(base, bubbles, notifiedAt, threadMaps.lastAt);
+  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, threadMaps, notifiedAt]);
 
   // Activity model for the all-profile panel: one row per install profile with
   // its status, current tool, and group thread (empty when solo).

@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.24] - 2026-12-24
+
+### Changed
+
+- Swarm members render as solo rail buttons with the bee glyph. The `swarm · N`
+  group header and joined member box are removed, so a swarm no longer looks
+  like a booth. The bee mark still comes from `readWorkerMarks`.
+
 ## [1.21.23] - 2026-12-24
 
 ### Fixed
@@ -179,6 +187,8 @@ All notable changes to Hermes Stage are documented here. The format follows
   Machine and board rows do not count as speech recency.
 - Named workers who share an open board tenant render as a `swarm · N` block.
   Clicking a member still opens that member's own thread.
+  Corrected in 1.21.24: swarm members render as solo buttons with the bee glyph,
+  not a group block.
 
 ## [1.21.11] - 2026-12-22
 
