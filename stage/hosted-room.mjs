@@ -11,7 +11,7 @@ import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
 import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PENDING_GRACE_MS, pendingCronProfiles } from './cron-watch.mjs';
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
-import { startProfileFeed } from './profile-feed.mjs';
+import { startProfileFeed, recoverRoomReply } from './profile-feed.mjs';
 import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, kanbanRoute, kanbanHistoryFor, readSwarmClusters, KANBAN_MIRROR_MS, countNamedRunning } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
@@ -24,7 +24,7 @@ import { DEFAULT_HOME, MAX_STATE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDG
 import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, threadsModel, applySwarmClusters } from './room-registry.mjs';
 import { resolveMentions } from './room-protocol.mjs';
 import { writeGroup } from './group-write.mjs';
-import { orderThreadsByRecency } from './rail.mjs';
+import { orderThreadsByRecency, bubbleSpeechAt, bubbleNotifyAt } from './rail.mjs';
 import { needsAnimationTick } from './status.mjs';
 
 // A cron report keeps its profile visible briefly after the report lands; the
@@ -84,6 +84,30 @@ export function useTransientNotice(setNotice, defaultMs = 3000) {
   }, [setNotice, defaultMs]);
 }
 
+/**
+ * Read every thread's persisted unread counts and latest speech time so the
+ * rail can float notifications from inactive threads in received order.
+ */
+function loadThreadMaps(profiles, basePath) {
+  const unread = {};
+  const lastAt = {};
+  const unreadAt = {};
+  for (const p of Array.isArray(profiles) ? profiles : []) {
+    if (!p || !p.name) continue;
+    const snap = loadRoomSnapshot(roomStatePathFor(threadIdFor(p.name), basePath));
+    for (const [name, count] of Object.entries(snap.unread || {})) {
+      if (count > 0) unread[name] = count;
+    }
+    for (const bubble of snap.bubbles || []) {
+      const at = bubbleSpeechAt(bubble);
+      if (at != null && (!lastAt[bubble.speaker] || at > lastAt[bubble.speaker])) lastAt[bubble.speaker] = at;
+      const notify = bubbleNotifyAt(bubble);
+      if (notify != null && (!unreadAt[bubble.speaker] || notify > unreadAt[bubble.speaker])) unreadAt[bubble.speaker] = notify;
+    }
+  }
+  return { unread, lastAt, unreadAt };
+}
+
 export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_ID) {
   const resolvedThreadId = roomId && roomId !== DEFAULT_ROOM_ID ? roomId : threadIdFor('default');
   const statePath = roomStatePathFor(resolvedThreadId, ROOM_STATE_PATH);
@@ -119,6 +143,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const [runtimes, setRuntimes] = React.useState({});
   const [liveMetrics, setLiveMetrics] = React.useState({});
   const [unread, setUnread] = React.useState(() => initialSnapshotRef.current.unread || {});
+  const [threadMaps, setThreadMaps] = React.useState({ unread: {}, lastAt: {}, unreadAt: {} });
   const [queues, setQueues] = React.useState({});
   const [skillsRevision, setSkillsRevision] = React.useState(0);
   const [roster, setRoster] = React.useState([]);
@@ -694,6 +719,39 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
 
   const rosterKey = roster.map((r) => r.profile).join('|');
 
+  // Keep the rail's cross-thread notification map current: the active thread's
+  // live unread counts and speech times replace its persisted entries.
+  React.useEffect(() => {
+    const names = (roster || []).map((r) => r.name).filter(Boolean);
+    setThreadMaps((prev) => {
+      const nextUnread = { ...prev.unread };
+      for (const name of names) delete nextUnread[name];
+      for (const [name, count] of Object.entries(unread || {})) {
+        if (count > 0) nextUnread[name] = count;
+      }
+      return { ...prev, unread: nextUnread };
+    });
+  }, [unread, roster]);
+
+  React.useEffect(() => {
+    const names = (roster || []).map((r) => r.name).filter(Boolean);
+    setThreadMaps((prev) => {
+      const nextLast = { ...prev.lastAt };
+      const nextUnreadAt = { ...prev.unreadAt };
+      for (const name of names) {
+        delete nextLast[name];
+        delete nextUnreadAt[name];
+      }
+      for (const bubble of bubbles || []) {
+        const at = bubbleSpeechAt(bubble);
+        if (at != null && (!nextLast[bubble.speaker] || at > nextLast[bubble.speaker])) nextLast[bubble.speaker] = at;
+        const notify = bubbleNotifyAt(bubble);
+        if (notify != null && (!nextUnreadAt[bubble.speaker] || notify > nextUnreadAt[bubble.speaker])) nextUnreadAt[bubble.speaker] = notify;
+      }
+      return { ...prev, lastAt: nextLast, unreadAt: nextUnreadAt };
+    });
+  }, [bubbles, roster]);
+
   const addFeedBubble = React.useCallback((bubble) => {
     const row = rosterRef.current.find((r) => r.name === bubble.speaker);
     const stamped = row
@@ -1255,6 +1313,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       const profs = await raw.rpc('profiles.list', { include_sessions: false });
       const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
       profilesRef.current = rows;
+      setThreadMaps(loadThreadMaps(rows, ROOM_STATE_PATH));
       connRef.current = { rpc: raw.rpc, online: true };
       reconnectAttempt = 0;
       setOnline(true);
@@ -1382,8 +1441,17 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       loaded.sort((a, b) => (Number(a && a.at) || 0) - (Number(b && b.at) || 0));
     }
     setLog(loaded);
-    setUnread(snapshot.unread || {});
-    unreadRef.current = snapshot.unread || {};
+    const snapshotUnread = snapshot.unread || {};
+    const currentView = viewRef.current;
+    if (currentView && currentView !== 'stage') {
+      const nextUnread = { ...snapshotUnread };
+      delete nextUnread[currentView];
+      setUnread(nextUnread);
+      unreadRef.current = nextUnread;
+    } else {
+      setUnread(snapshotUnread);
+      unreadRef.current = snapshotUnread;
+    }
     setRoster([]);
     setStatuses({});
     setThinking({});
@@ -1481,9 +1549,48 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           member.passAck = skinPassAck(skin) || '*nods*';
         }
         const initial = initialSnapshotRef.current || {};
+        const recovered = [];
+        for (const bubble of loaded) {
+          if (!bubble || bubble.interrupted !== true || bubble.done !== true) continue;
+          if (String(bubble.text || '').trim()) continue;
+          if (Array.isArray(bubble.parts) && bubble.parts.length) continue;
+          const member = members.find((m) => m.name === bubble.speaker);
+          if (!member) continue;
+          const profileRow = profilesRef.current.find((p) => p.name === member.profile);
+          const dbPath = profileRow && profileRow.path ? `${profileRow.path}/state.db` : '';
+          const userEntry = (Array.isArray(initial.dialogue) ? initial.dialogue : [])
+            .filter((e) => e && e.kind === 'user' && Number(e.at) * 1000 <= Number(bubble.at || 0))
+            .pop();
+          const userText = userEntry ? String(userEntry.text || '') : '';
+          const reply = recoverRoomReply(dbPath, { roomId: threadId, userText });
+          if (!reply) continue;
+          bubble.text = reply.text;
+          bubble.parts = [{ kind: 'text', text: reply.text }];
+          bubble.done = true;
+          bubble.streaming = false;
+          bubble.interrupted = false;
+          bubble.at = reply.at;
+          recovered.push({ member, reply });
+        }
+        if (recovered.length) setLog([...loaded]);
         const history = Array.isArray(initial.dialogue) && initial.dialogue.length
-          ? initial.dialogue
+          ? [...initial.dialogue]
           : dialogueFromBubbles(bubblesRef.current, members);
+        let seq = history.reduce((max, e) => Math.max(max, Number(e && e.seq) || 0), 0);
+        for (const { member, reply } of recovered) {
+          seq += 1;
+          history.push({
+            seq,
+            kind: 'member',
+            speaker: member.name,
+            profile: member.profile,
+            text: reply.text,
+            at: reply.at / 1000,
+            addresses: [],
+            round: 0,
+            trigger: 'recovered',
+          });
+        }
         const client = new PluginRoom(rpc, members, {
           roomId: threadId,
           name: roomName,
@@ -1714,8 +1821,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     const clustered = applySwarmClusters(base, swarmClusters, {
       memberRow, activeThreadId, activeMembers,
     });
-    return orderThreadsByRecency(clustered, bubbles, unread);
-  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, swarmClusters]);
+    return orderThreadsByRecency(clustered, bubbles, threadMaps.unread, threadMaps.lastAt, threadMaps.unreadAt);
+  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, swarmClusters, threadMaps]);
 
   // Activity model for the all-profile panel: one row per install profile with
   // its status, current tool, and group thread (empty when solo).
@@ -1746,6 +1853,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     profileSkins: profileSkinsRef.current, skinRevision,
     bots: botsRef.current, tools, thinking, unread, clearUnread,
+    threadUnread: threadMaps.unread, threadLastAt: threadMaps.lastAt,
     queues, gates: gatesRef.current, capacity, threads: threadList, activity, workerMarks,
     threadId: threadIdRef.current, launchThreadId,
     promptSize: () => clientRef.current?.promptLedger?.last() || null,

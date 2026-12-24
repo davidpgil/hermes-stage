@@ -196,6 +196,23 @@ if [ -n "$previous_plugin_version" ] && [ "$plugin_version" != "$previous_plugin
   fi
 fi
 
+# Markdown curation: project docs stay bounded and readable. Oversized files
+# and giant single-line dumps fail the release gate.
+md_staged=()
+for path in "${staged[@]}"; do
+  case "$path" in
+    *.md) md_staged+=("$path") ;;
+  esac
+done
+if [ "${#md_staged[@]}" -gt 0 ]; then
+  if [ ! -x scripts/check-markdown-curation.sh ]; then
+    note 'markdown curation ERROR: scripts/check-markdown-curation.sh must exist and be executable'
+    fail=1
+  elif ! scripts/check-markdown-curation.sh "${md_staged[@]}"; then
+    fail=1
+  fi
+fi
+
 # Code changes must keep the private design source current, version-matched, and
 # committed in its own repository — not merely newer than the code. Public clones
 # have no private design tree, so the guard is local-only: set HERMES_STAGE_GOAL_SYNC,

@@ -64,9 +64,23 @@ export function nextTabScroll(current, delta, count) {
   return Math.max(0, Math.min(count - 1, current + delta));
 }
 
-function bubbleSpeechAt(bubble) {
+export function bubbleSpeechAt(bubble) {
   if (!bubble || !bubble.speaker || bubble.speaker === 'You') return null;
   if (bubble.machine || bubble.auto || bubble.kanbanKind) return null;
+  const raw = bubble.at;
+  let at = null;
+  if (typeof raw === 'number') at = raw;
+  else if (typeof raw === 'string' && raw) {
+    const numeric = Number(raw);
+    at = Number.isFinite(numeric) ? numeric : Date.parse(raw);
+  }
+  return Number.isFinite(at) ? at : null;
+}
+
+/** Notification time: automation rows count, machine/kanban rows do not. */
+export function bubbleNotifyAt(bubble) {
+  if (!bubble || !bubble.speaker || bubble.speaker === 'You') return null;
+  if (bubble.machine || bubble.kanbanKind) return null;
   const raw = bubble.at;
   let at = null;
   if (typeof raw === 'number') at = raw;
@@ -622,24 +636,45 @@ export function nextThreadCursor(keys, current, dir) {
  * unread members or recent speech sorts to the top, and inside a group thread
  * the member with the most recent ping sorts to the top of the group.
  */
-export function orderThreadsByRecency(threads, bubbles = [], unread = {}) {
+export function orderThreadsByRecency(threads, bubbles = [], unread = {}, lastAt = null, unreadAt = null) {
   const last = new Map();
-  for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
-    const at = bubbleSpeechAt(bubble);
-    if (at == null) continue;
-    if (!last.has(bubble.speaker) || at > last.get(bubble.speaker)) last.set(bubble.speaker, at);
+  if (lastAt && typeof lastAt === 'object') {
+    for (const [name, value] of Object.entries(lastAt)) {
+      const at = Number(value);
+      if (Number.isFinite(at)) last.set(name, at);
+    }
+  } else {
+    for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
+      const at = bubbleSpeechAt(bubble);
+      if (at == null) continue;
+      if (!last.has(bubble.speaker) || at > last.get(bubble.speaker)) last.set(bubble.speaker, at);
+    }
+  }
+  const unreadTime = new Map();
+  if (unreadAt && typeof unreadAt === 'object') {
+    for (const [name, value] of Object.entries(unreadAt)) {
+      const at = Number(value);
+      if (Number.isFinite(at)) unreadTime.set(name, at);
+    }
+  } else {
+    for (const [name, at] of last) unreadTime.set(name, at);
   }
   const unreadCount = (name) => (unread && typeof unread === 'object' ? Number(unread[name] || 0) || 0 : 0);
   const ordered = (Array.isArray(threads) ? threads : []).map((thread, index) => {
     const members = thread.group ? orderTabsByLastSpeech(thread.members, bubbles, unread) : thread.members;
     let best = -1;
+    let unreadBest = -1;
     let unreadHit = 0;
     for (const member of members || []) {
       const at = last.get(member.name);
       if (at != null && at > best) best = at;
-      if (unreadCount(member.name) > 0) unreadHit = 1;
+      if (unreadCount(member.name) > 0) {
+        unreadHit = 1;
+        const uat = unreadTime.get(member.name);
+        if (uat != null && uat > unreadBest) unreadBest = uat;
+      }
     }
-    return { thread: { ...thread, members }, index, unreadHit, at: best };
+    return { thread: { ...thread, members }, index, unreadHit, at: unreadHit ? unreadBest : best };
   });
   ordered.sort((a, b) => (b.unreadHit - a.unreadHit) || (b.at - a.at) || (a.index - b.index));
   return ordered.map((entry) => entry.thread);
@@ -671,7 +706,7 @@ export function ThreadSidebar({
       const members = thread.members.map((member) => {
         const key = `member:${thread.id}:${member.name}`;
         const st = isActive ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
-        const count = isActive ? (unread[member.name] || 0) : 0;
+        const count = unread[member.name] || 0;
         const work = workerMarks[member.profile] || workerMarks[member.name] || '';
         return {
           key,
@@ -703,7 +738,7 @@ export function ThreadSidebar({
       const member = thread.members[0];
       if (!member) continue;
       const st = isActive ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
-      const count = isActive ? (unread[member.name] || 0) : 0;
+      const count = unread[member.name] || 0;
       const work = workerMarks[member.profile] || workerMarks[member.name] || '';
       blocks.push({
         kind: 'solo',

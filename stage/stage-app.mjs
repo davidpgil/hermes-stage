@@ -23,7 +23,7 @@ import { buildTheme, displayBubble, lensBubbles, resolveUserTargets, approvalsFo
 import { BootFrame, StageTitleScreen } from './stage-chrome.mjs';
 import { useHostedRoom } from './hosted-room.mjs';
 import { STAGE_VERSION, promptSizeEnabled, boardEnabled, activityEnabled, ROOM_ID } from './stage-config.mjs';
-import { resolveRailActivation, threadIdFor } from './room-registry.mjs';
+import { resolveRailActivation, railTargetsFor } from './room-registry.mjs';
 
 const h = React.createElement;
 
@@ -182,8 +182,8 @@ function Stage({ redraw } = {}) {
   // Tab order is a render-time projection: unread tabs float to the top in
   // notification time order, then the profile that spoke most recently.
   // The frozen room roster itself is not reordered.
-  const orderedRoster = memoFrom(orderedRosterRef, [room.roster, room.bubbles, room.unread], () =>
-    orderTabsByLastSpeech(room.roster, room.bubbles, room.unread));
+  const orderedRoster = memoFrom(orderedRosterRef, [room.roster, room.bubbles, room.threadUnread], () =>
+    orderTabsByLastSpeech(room.roster, room.bubbles, room.threadUnread));
   // A profile's bubble edge uses the same accent color as its rail avatar block.
   const speakerColors = memoFrom(speakerColorsRef, [room.roster, room.profileSkins, room.skinRevision], () => profileColorMap(room.roster, room.profileSkins));
   // Every seated profile keeps a rail button, including a sleeping one, so its
@@ -194,22 +194,7 @@ function Stage({ redraw } = {}) {
   const railThreads = room.threads || [];
   const railKeys = threadCursorKeys(railThreads);
   const railKeySignature = railKeys.join('|');
-  const railTargets = React.useMemo(() => {
-    const map = new Map();
-    for (const t of railThreads) {
-      map.set(`thread:${t.id}`, { roomId: t.id, lens: 'stage' });
-      if (t.group) {
-        for (const m of t.members || []) {
-          const roomId = t.swarm && m.profile ? threadIdFor(m.profile) : t.id;
-          map.set(`member:${t.id}:${m.name}`, { roomId, lens: t.swarm ? 'stage' : m.name });
-        }
-        if (t.swarm && t.members && t.members[0] && t.members[0].profile) {
-          map.set(`thread:${t.id}`, { roomId: threadIdFor(t.members[0].profile), lens: 'stage' });
-        }
-      }
-    }
-    return map;
-  }, [railThreads]);
+  const railTargets = React.useMemo(() => railTargetsFor(railThreads), [railThreads]);
   const [tabCursor, setTabCursor] = React.useState(`thread:${ROOM_ID}`);
   const tabCursorRef = React.useRef(`thread:${ROOM_ID}`);
   tabCursorRef.current = tabCursor;
@@ -1752,7 +1737,7 @@ function Stage({ redraw } = {}) {
         activeThreadId: activeThread,
         view,
         cursor: tabCursor,
-        unread: room.unread,
+        unread: room.threadUnread,
         statuses: room.statuses,
         t,
         columns,

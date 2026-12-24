@@ -40,6 +40,28 @@ export function resolveRailActivation(target, { activeThread } = {}) {
   return { action: 'thread', roomId: target.roomId, lens: target.lens };
 }
 
+/**
+ * Rail click targets. A solo profile button opens that profile's lens so its
+ * unread marker clears; a group header opens the group's STAGE view.
+ */
+export function railTargetsFor(threads) {
+  const map = new Map();
+  for (const t of Array.isArray(threads) ? threads : []) {
+    const soloLens = !t.group && t.members && t.members[0] ? t.members[0].name : 'stage';
+    map.set(`thread:${t.id}`, { roomId: t.id, lens: soloLens });
+    if (t.group) {
+      for (const m of t.members || []) {
+        const roomId = t.swarm && m.profile ? threadIdFor(m.profile) : t.id;
+        map.set(`member:${t.id}:${m.name}`, { roomId, lens: t.swarm ? 'stage' : m.name });
+      }
+      if (t.swarm && t.members && t.members[0] && t.members[0].profile) {
+        map.set(`thread:${t.id}`, { roomId: threadIdFor(t.members[0].profile), lens: 'stage' });
+      }
+    }
+  }
+  return map;
+}
+
 export function isThreadId(threadId) {
   return String(threadId || '').startsWith(SOLO_PREFIX);
 }

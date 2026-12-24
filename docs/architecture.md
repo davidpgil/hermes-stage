@@ -41,7 +41,10 @@ the bounded dialogue recap, the member cursors, and the unread counts in
 `state/hermes-stage-room.json`. Unread counts are restored on relaunch, so a
 profile's unread marker stays until its lens is opened. The 64 MB budget counts
 UTF-8 bytes and reserves the dialogue recap, cursors, and unread counts before
-trimming bubbles.
+trimming bubbles. On relaunch, an interrupted empty member bubble is filled from
+the final assistant message in the hidden `Group: <room> · <launch>` session, so
+a reply that finished after Stage closed returns to the transcript and the
+restored dialogue.
 
 For each profile the driver creates a session with `session.create {profile}`,
 submits prompts with `prompt.submit {profile}`, and reads the completed turn with
@@ -138,7 +141,8 @@ and mirrored feed bubbles do not count as speech for that attribution.
 The lens excludes bot replies from other profiles.
 
 Stage projects the rail at render time. Unread tabs float to the top in
-notification time order (newest first). After that, last-speech order applies:
+notification time order (newest first), including unread threads outside the
+active room. After that, last-speech order applies:
 the most recent speaker is topmost. The frozen room roster order does not change. The active
 button paints its whole three-row frame with `#262626` and a gold border.
 Inactive buttons and the rail column leave the background unset so they match the
@@ -234,9 +238,7 @@ summary head carries the folded state. A group quiet for
 `HERMES_STAGE_GROUP_QUIET_MS` (default 10 min) is archived and its joined
 members return to their own threads. `ThreadSidebar` renders the rail: solo profile buttons touching vertically, and
 for a group thread a one-row `group · N` header followed by its member buttons
-joined in one box. `orderThreadsByRecency` sorts the rail by the most recent
-ping or notification (unread first, then last speech) and sorts a group's
-members the same way. The hook keeps one gateway connection across thread
+joined in one box. `orderThreadsByRecency` sorts the rail by the most recent ping or notification (unread first, then last speech) across all threads, using each thread's persisted unread count and notification time, and sorts a group's members the same way. The hook keeps one gateway connection across thread
 switches: a switch rebuilds only the room driver, so it never mints a new
 ticket. The `--activity` panel lists every install profile with its status,
 current tool, and group.

@@ -70,6 +70,7 @@ stage/stage-lock.mjs       Single-process Stage lock
 stage/package-lock.json    Locked JavaScript dependencies
 stage/package.json         JavaScript package metadata
 scripts/reset-stage-room.sh  Clear live `hermes-stage-room*.json` thread files
+scripts/check-markdown-curation.sh  Markdown size and line-length gate
 scripts/                   Installation, reset, hook, and PR-text helpers
 scripts/hermes-stage       Fast launcher that skips the Hermes CLI plugin loader
 scripts/pr-text-gate.sh    Public-surface check for PR body and comment text
@@ -157,7 +158,11 @@ The hooks enforce these rules:
 - a staged README update when code changes are staged;
 - at least one staged documentation update when code changes are staged;
 - required README sections (`How to use`, `How it works`, mermaid flowchart) and documentation links;
-- documentation coverage for `pass_ack`, blue mentions, and gray tool-call styling.
+- documentation coverage for `pass_ack`, blue mentions, and gray tool-call styling;
+- markdown curation: staged `*.md` files must stay within their size budgets
+  (`README.md` 20 KiB, `docs/*.md` 48 KiB, `CHANGELOG.md` 256 KiB) and carry no
+  line longer than 1000 characters. The private design document has its own
+  32 KiB budget in the private goal-sync helper.
 
 Do not use `--no-verify` to bypass a violation. Fix the flagged file and stage
 the documentation update.
@@ -202,7 +207,7 @@ documented here.
 ## Release checklist
 
 1. Update code and tests.
-2. Update README and docs.
+2. Update README and docs; keep markdown curated (the pre-commit gate enforces size and line limits).
 3. Bump the version in all release surfaces.
 4. Run the test battery with all environment-gated settings.
 5. Commit and let the pre-commit hook pass.

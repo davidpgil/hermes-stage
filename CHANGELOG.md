@@ -4,6 +4,24 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.21] - 2026-12-24
+
+### Fixed
+
+- Rail notifications from inactive threads float to the top in received order.
+  The rail reads each thread's persisted unread counts and notification times
+  instead of only the active room's state, so opening a thread no longer
+  promotes its unread marker to the top. Opening a thread clears its unread
+  marker. A solo profile button opens that profile's lens, so clicking it
+  clears the unread marker.
+- Markdown curation is a release gate: `scripts/check-markdown-curation.sh`
+  checks staged `*.md` files for size budgets and giant single-line dumps, and
+  the private design document has its own budget in the private goal-sync helper.
+- A member reply that finishes after Stage closes is recovered from the hidden
+  `Group: <room> · <launch>` session into the room state on relaunch. The
+  interrupted empty bubble is filled with the final assistant message and the
+  reply enters the restored dialogue.
+
 ## [1.21.20] - 2026-12-23
 
 ### Fixed
