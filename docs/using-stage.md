@@ -56,7 +56,7 @@ one transcript; the rail renders a group thread as a one-row `group · N` header
 followed by its member buttons joined in one box. Named workers who share an
 open board tenant render as a `swarm · N` block; clicking a member still opens
 that member's own thread. A member click uses the current member order, so a
-speech or unread reorder does not leave the previous occupant on that row. Solo profile buttons touch
+notification or speech reorder does not leave the previous occupant on that row. Solo profile buttons touch
 vertically. Clicking a member button opens that member's lens in the current
 thread. Clicking a solo profile button opens that profile's thread. A group
 header opens the group thread. A group quiet for `HERMES_STAGE_GROUP_QUIET_MS` archives and its members return
