@@ -91,7 +91,7 @@ export function bubbleNotifyAt(bubble) {
   return Number.isFinite(at) ? at : null;
 }
 
-export function orderTabsByLastSpeech(roster, bubbles, unread = {}) {
+export function orderTabsByLastSpeech(roster, bubbles, notifiedAt = null) {
   const rows = Array.isArray(roster) ? roster : [];
   const last = new Map();
   for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
@@ -99,25 +99,21 @@ export function orderTabsByLastSpeech(roster, bubbles, unread = {}) {
     if (at == null) continue;
     if (!last.has(bubble.speaker) || at > last.get(bubble.speaker)) last.set(bubble.speaker, at);
   }
-  const unreadCount = (name) => {
-    if (!unread || typeof unread !== 'object') return 0;
-    const n = Number(unread[name] || 0);
-    return Number.isFinite(n) && n > 0 ? n : 0;
+  const notifiedTime = (name) => {
+    if (!notifiedAt || typeof notifiedAt !== 'object') return null;
+    const at = Number(notifiedAt[name]);
+    return Number.isFinite(at) ? at : null;
   };
   const entries = rows.map((row, index) => ({
     row,
     index,
     at: last.get(row.name) ?? null,
-    unread: unreadCount(row.name) > 0,
+    notified: notifiedTime(row.name),
   }));
   entries.sort((a, b) => {
-    if (a.unread !== b.unread) return a.unread ? -1 : 1;
-    if (a.unread && b.unread) {
-      const ua = a.at === null ? 0 : a.at;
-      const ub = b.at === null ? 0 : b.at;
-      if (ua !== ub) return ub - ua;
-      return a.index - b.index;
-    }
+    const an = a.notified === null ? -Infinity : a.notified;
+    const bn = b.notified === null ? -Infinity : b.notified;
+    if (an !== bn) return bn - an;
     if (a.at === b.at) return a.index - b.index;
     if (a.at === null) return 1;
     if (b.at === null) return -1;
@@ -632,11 +628,12 @@ export function nextThreadCursor(keys, current, dir) {
  * asleep. The whole list scrolls in whole buttons.
  */
 /**
- * Order the thread rail by the most recent ping or notification: a thread with
- * unread members or recent speech sorts to the top, and inside a group thread
- * the member with the most recent ping sorts to the top of the group.
+ * Order the thread rail by notification arrival: a thread with a landed
+ * notification sorts above threads without one, and inside a group thread the
+ * member with the most recent notification sorts to the top. Clearing a badge
+ * does not remove the notification rank, so a click does not resort the rail.
  */
-export function orderThreadsByRecency(threads, bubbles = [], unread = {}, lastAt = null, unreadAt = null) {
+export function orderThreadsByRecency(threads, bubbles = [], notifiedAt = null, lastAt = null) {
   const last = new Map();
   if (lastAt && typeof lastAt === 'object') {
     for (const [name, value] of Object.entries(lastAt)) {
@@ -650,33 +647,32 @@ export function orderThreadsByRecency(threads, bubbles = [], unread = {}, lastAt
       if (!last.has(bubble.speaker) || at > last.get(bubble.speaker)) last.set(bubble.speaker, at);
     }
   }
-  const unreadTime = new Map();
-  if (unreadAt && typeof unreadAt === 'object') {
-    for (const [name, value] of Object.entries(unreadAt)) {
-      const at = Number(value);
-      if (Number.isFinite(at)) unreadTime.set(name, at);
-    }
-  } else {
-    for (const [name, at] of last) unreadTime.set(name, at);
-  }
-  const unreadCount = (name) => (unread && typeof unread === 'object' ? Number(unread[name] || 0) || 0 : 0);
+  const notifiedTime = (name) => {
+    if (!notifiedAt || typeof notifiedAt !== 'object') return null;
+    const at = Number(notifiedAt[name]);
+    return Number.isFinite(at) ? at : null;
+  };
   const ordered = (Array.isArray(threads) ? threads : []).map((thread, index) => {
-    const members = thread.group ? orderTabsByLastSpeech(thread.members, bubbles, unread) : thread.members;
-    let best = -1;
-    let unreadBest = -1;
-    let unreadHit = 0;
+    const members = thread.group ? orderTabsByLastSpeech(thread.members, bubbles, notifiedAt) : thread.members;
+    let best = null;
+    let notifiedBest = null;
     for (const member of members || []) {
       const at = last.get(member.name);
-      if (at != null && at > best) best = at;
-      if (unreadCount(member.name) > 0) {
-        unreadHit = 1;
-        const uat = unreadTime.get(member.name);
-        if (uat != null && uat > unreadBest) unreadBest = uat;
-      }
+      if (at != null && (best === null || at > best)) best = at;
+      const nt = notifiedTime(member.name);
+      if (nt != null && (notifiedBest === null || nt > notifiedBest)) notifiedBest = nt;
     }
-    return { thread: { ...thread, members }, index, unreadHit, at: unreadHit ? unreadBest : best };
+    return { thread: { ...thread, members }, index, notified: notifiedBest, at: best };
   });
-  ordered.sort((a, b) => (b.unreadHit - a.unreadHit) || (b.at - a.at) || (a.index - b.index));
+  ordered.sort((a, b) => {
+    const an = a.notified === null ? -Infinity : a.notified;
+    const bn = b.notified === null ? -Infinity : b.notified;
+    if (an !== bn) return bn - an;
+    if (a.at === b.at) return a.index - b.index;
+    if (a.at === null) return 1;
+    if (b.at === null) return -1;
+    return b.at - a.at;
+  });
   return ordered.map((entry) => entry.thread);
 }
 

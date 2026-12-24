@@ -143,6 +143,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const [runtimes, setRuntimes] = React.useState({});
   const [liveMetrics, setLiveMetrics] = React.useState({});
   const [unread, setUnread] = React.useState(() => initialSnapshotRef.current.unread || {});
+  const [notifiedAt, setNotifiedAt] = React.useState({});
   const [threadMaps, setThreadMaps] = React.useState({ unread: {}, lastAt: {}, unreadAt: {} });
   const [queues, setQueues] = React.useState({});
   const [skillsRevision, setSkillsRevision] = React.useState(0);
@@ -447,6 +448,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           markAwake(m.profile);
           if (viewRef.current !== m.name && payload.passed !== true) {
             setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
+            setNotifiedAt((prev) => ({ ...prev, [m.name]: at }));
           }
         }
         continue;
@@ -475,6 +477,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
             markAwake(m.profile);
             if (viewRef.current !== m.name) {
               setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
+              setNotifiedAt((prev) => ({ ...prev, [m.name]: at }));
             }
           }
         }
@@ -763,6 +766,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const markFeedUnread = React.useCallback((name) => {
     if (!name || viewRef.current === name) return;
     setUnread((prev) => ({ ...prev, [name]: (prev[name] || 0) + 1 }));
+    setNotifiedAt((prev) => ({ ...prev, [name]: Date.now() }));
   }, [viewRef, setUnread]);
 
   // Restore the profile-side layers the hosted room does not carry: public Bot
@@ -1313,7 +1317,13 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       const profs = await raw.rpc('profiles.list', { include_sessions: false });
       const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
       profilesRef.current = rows;
-      setThreadMaps(loadThreadMaps(rows, ROOM_STATE_PATH));
+      const maps = loadThreadMaps(rows, ROOM_STATE_PATH);
+      setThreadMaps(maps);
+      const seeded = {};
+      for (const [name, count] of Object.entries(maps.unread || {})) {
+        if (Number(count) > 0) seeded[name] = maps.unreadAt[name] ?? maps.lastAt[name] ?? Date.now();
+      }
+      setNotifiedAt(seeded);
       connRef.current = { rpc: raw.rpc, online: true };
       reconnectAttempt = 0;
       setOnline(true);
@@ -1821,8 +1831,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     const clustered = applySwarmClusters(base, swarmClusters, {
       memberRow, activeThreadId, activeMembers,
     });
-    return orderThreadsByRecency(clustered, bubbles, threadMaps.unread, threadMaps.lastAt, threadMaps.unreadAt);
-  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, swarmClusters, threadMaps]);
+    return orderThreadsByRecency(clustered, bubbles, notifiedAt, threadMaps.lastAt);
+  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, swarmClusters, threadMaps, notifiedAt]);
 
   // Activity model for the all-profile panel: one row per install profile with
   // its status, current tool, and group thread (empty when solo).
@@ -1852,7 +1862,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     profileSkins: profileSkinsRef.current, skinRevision,
-    bots: botsRef.current, tools, thinking, unread, clearUnread,
+    bots: botsRef.current, tools, thinking, unread, clearUnread, notifiedAt,
     threadUnread: threadMaps.unread, threadLastAt: threadMaps.lastAt,
     queues, gates: gatesRef.current, capacity, threads: threadList, activity, workerMarks,
     threadId: threadIdRef.current, launchThreadId,

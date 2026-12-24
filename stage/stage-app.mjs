@@ -179,11 +179,12 @@ function Stage({ redraw } = {}) {
     }, 0);
     return () => clearTimeout(timer);
   }, [view, activeProfileRow && activeProfileRow.profile]);
-  // Tab order is a render-time projection: unread tabs float to the top in
+  // Tab order is a render-time projection: notified tabs float to the top in
   // notification time order, then the profile that spoke most recently.
-  // The frozen room roster itself is not reordered.
-  const orderedRoster = memoFrom(orderedRosterRef, [room.roster, room.bubbles, room.threadUnread], () =>
-    orderTabsByLastSpeech(room.roster, room.bubbles, room.threadUnread));
+  // Clearing a badge does not remove the notification rank, so a click does not
+  // resort the rail. The frozen room roster itself is not reordered.
+  const orderedRoster = memoFrom(orderedRosterRef, [room.roster, room.bubbles, room.notifiedAt], () =>
+    orderTabsByLastSpeech(room.roster, room.bubbles, room.notifiedAt));
   // A profile's bubble edge uses the same accent color as its rail avatar block.
   const speakerColors = memoFrom(speakerColorsRef, [room.roster, room.profileSkins, room.skinRevision], () => profileColorMap(room.roster, room.profileSkins));
   // Every seated profile keeps a rail button, including a sleeping one, so its

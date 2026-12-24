@@ -18,12 +18,13 @@ the animated dots indicator, before session creation/resume or the first token
 arrives. A failed or cancelled turn removes the pending bubble and records the
 error.
 
-The left rail reorders at render time. Profiles with unread notifications float
+The left rail reorders at render time. Profiles with a landed notification float
 to the top in the order those notifications arrived (newest first), including
 threads that are not currently open. After that, the member that spoke most
 recently is topmost. Members that have not spoken keep their frozen roster order
 behind the spoken ones. The room roster itself never changes order. Opening a
-thread clears its unread marker. Every seated profile
+thread clears its unread marker but keeps its notification rank, so the rail
+does not resort when you click a profile. Every seated profile
 keeps its rail button while asleep, so its lens and historical dialogue bubbles
 stay visible. A sleeping button renders the dim empty-circle state; selecting it
 shows that profile's history without waking it. `STAGE` shows every stored bubble.
@@ -46,9 +47,9 @@ Clicking a rail button activates that profile. A solo profile button opens that
 profile's lens and clears its unread marker. The rail scrolls in whole buttons
 with `▲` and `▼` markers when the roster is taller than the frame.
 
-Every profile is its own thread. The rail lists threads by recency of real
-speech and unread pings. Machine rows and board events do not count, so
-opening a worker thread does not jump that button to the top. A mention
+Every profile is its own thread. The rail lists threads by notification arrival
+and real speech. Machine rows and board events do not count, so opening a worker
+thread does not jump that button to the top. A mention
 edge (a message naming a profile outside the thread, or a member reply citing a
 peer) pulls profiles into the owner's thread as a group of up to 4 that shares
 one transcript; the rail renders a group thread as a one-row `group · N` header
@@ -75,7 +76,9 @@ Sleeping is a UI state only. The gateway and cron jobs still run.
 Unread counts persist with the room state, so a profile's unread marker survives
 a Stage restart until you open that profile's lens. The rail reads the persisted
 unread counts and notification times from every thread's state file, so a
-notification in an inactive thread still floats to the top in received order. A
+notification in an inactive thread still floats to the top in received order. The
+notification rank is seeded from those persisted counts at launch; opening a lens
+clears the marker without changing the rank. A
 member reply that finishes after Stage closes is recovered from the hidden
 `Group: <room> · <launch>` session on relaunch and fills the interrupted bubble.
 

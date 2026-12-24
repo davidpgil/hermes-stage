@@ -140,9 +140,10 @@ them; before anyone has spoken, they appear in every lens. Passes, machine rows,
 and mirrored feed bubbles do not count as speech for that attribution.
 The lens excludes bot replies from other profiles.
 
-Stage projects the rail at render time. Unread tabs float to the top in
-notification time order (newest first), including unread threads outside the
-active room. After that, last-speech order applies:
+Stage projects the rail at render time. Notified tabs float to the top in
+notification time order (newest first), including threads outside the active
+room. Clearing a badge does not remove the notification rank, so a click does
+not resort the rail. After that, last-speech order applies:
 the most recent speaker is topmost. The frozen room roster order does not change. The active
 button paints its whole three-row frame with `#262626` and a gold border.
 Inactive buttons and the rail column leave the background unset so they match the
@@ -238,7 +239,7 @@ summary head carries the folded state. A group quiet for
 `HERMES_STAGE_GROUP_QUIET_MS` (default 10 min) is archived and its joined
 members return to their own threads. `ThreadSidebar` renders the rail: solo profile buttons touching vertically, and
 for a group thread a one-row `group · N` header followed by its member buttons
-joined in one box. `orderThreadsByRecency` sorts the rail by the most recent ping or notification (unread first, then last speech) across all threads, using each thread's persisted unread count and notification time, and sorts a group's members the same way. The hook keeps one gateway connection across thread
+joined in one box. `orderThreadsByRecency` sorts the rail by notification arrival (notified threads first, then last speech) across all threads, using each thread's notification rank and last speech time, and sorts a group's members the same way. The notification rank is seeded from persisted unread counts at launch and is not cleared by opening a thread, so a click does not resort the rail. The hook keeps one gateway connection across thread
 switches: a switch rebuilds only the room driver, so it never mints a new
 ticket. The `--activity` panel lists every install profile with its status,
 current tool, and group.

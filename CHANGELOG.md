@@ -4,6 +4,16 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.22] - 2026-12-24
+
+### Fixed
+
+- Opening a profile lens no longer resorts the rail. The rail order is driven by
+  a notification rank that is written when a notification lands and is not
+  cleared when the badge clears, so a click keeps the profile in place while a
+  new notification still stacks to the top. The rank is seeded from persisted
+  unread counts at launch.
+
 ## [1.21.21] - 2026-12-24
 
 ### Fixed
