@@ -34,7 +34,7 @@ stage/status.mjs           Status-board source resolution
 stage/rpc-retry.mjs        Retry policy for idempotent RPC reads
 stage/cron-watch.mjs       Non-LLM cron due-time watcher
 stage/presence.mjs         Awake and sleep hold state
-stage/profile-feed.mjs     Public profile speech, cron, and notification feed
+stage/profile-feed.mjs     Public profile speech, cron, notification feed, and delegated leaves
 stage/profile-feed-worker.mjs  Off-thread SQLite reader; keeps one connection per database
 stage/ticket-broker.py      Warm host-scoped gateway ticket broker
 stage/room-members.mjs     Frozen roster member-list helpers
@@ -44,7 +44,7 @@ stage/text-utils.mjs       Width, truncation, wrapping, and contrast helpers
 stage/click-area.mjs       Shared Ink click-area measurement hook
 stage/tool-labels.mjs      Tool-name and activity labels
 stage/rail.mjs             Profile rail, tab order, and indicators
-stage/status-board.mjs     Panel bar and focused-profile data row
+stage/status-board.mjs     Panel bar, focused-profile data row, and leaf panel
 stage/composer.mjs         Composer editing helpers and composer view
 stage/composer-host.mjs    Composer draft store and the host that paints it
 stage/paste.mjs            Large-paste chip labels, span edits, and token expansion

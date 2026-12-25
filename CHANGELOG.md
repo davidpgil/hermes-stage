@@ -4,6 +4,21 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.25] - 2026-12-24
+
+### Added
+
+- Delegated leaves are visible under the delegating profile. A profile with live
+  `delegate_task` children carries the leaf glyph and a one-row leaf sub-row for
+  each child. Clicking a leaf opens a read-only reasoning panel sourced from the
+  parent profile's `state.db` subagent session. The leaf is a session, not a
+  profile, and it is not a prompt target.
+
+### Changed
+
+- The board's `delegate` mark is removed. A delegated Kanban card is a delegated
+  profile, not a delegation leaf, and it no longer gets a special icon.
+
 ## [1.21.24] - 2026-12-24
 
 ### Changed

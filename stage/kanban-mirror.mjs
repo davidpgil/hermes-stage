@@ -141,7 +141,6 @@ export function readWorkerMarks(dbPath) {
     db = openKanbanDb(dbPath);
     const rows = db.prepare(`
       SELECT t.assignee AS assignee, t.tenant AS tenant, t.title AS title, t.status AS status,
-        (SELECT COUNT(*) FROM task_links WHERE child_id = t.id) AS parents,
         (SELECT COUNT(*) FROM task_links WHERE parent_id IN
           (SELECT parent_id FROM task_links WHERE child_id = t.id)) AS siblings
       FROM tasks t
@@ -156,7 +155,7 @@ export function readWorkerMarks(dbPath) {
       const status = String(row.status || '');
       const swarm = status === 'running'
         && (Number(row.siblings || 0) >= 2 || /swarm/i.test(tenant) || /swarm/i.test(title));
-      const kind = swarm ? 'swarm' : (Number(row.parents || 0) > 0 ? 'delegate' : '');
+      const kind = swarm ? 'swarm' : '';
       if (!kind) continue;
       if (marks[assignee] !== 'swarm') marks[assignee] = kind;
       const lower = assignee.toLowerCase();

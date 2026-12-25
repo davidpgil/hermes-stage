@@ -10,7 +10,7 @@ import { parseStockComposerCommand } from './stock-commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
-import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, ActivityPanel } from './status-board.mjs';
+import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, ActivityPanel, LeafPanel } from './status-board.mjs';
 import { wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, COMPOSER_MAX_LINES } from './composer.mjs';
 import { ComposerHost, createComposerStore, slashModel } from './composer-host.mjs';
 import { expandTokens, stripPasteChips } from './paste.mjs';
@@ -118,6 +118,7 @@ function Stage({ redraw } = {}) {
   const { stdin } = useStdin();
   const { columns, rows } = useWindowSize();
   const [view, setView] = React.useState('stage');
+  const [leafTarget, setLeafTarget] = React.useState(null);
   const [activeRoomId, setActiveRoomId] = React.useState(ROOM_ID);
   const [titleScreenOpen, setTitleScreenOpen] = React.useState(true);
   const pendingTitleEnterRef = React.useRef(false);
@@ -129,6 +130,7 @@ function Stage({ redraw } = {}) {
   const lastLensRef = React.useRef('');
   viewRef.current = view;
   const roomRef = React.useRef(null);
+  const leafMessagesRef = React.useRef(null);
   const visibleProfilesRef = React.useRef(new Set());
   const orderedRosterRef = React.useRef(null);
   const speakerColorsRef = React.useRef(null);
@@ -908,17 +910,29 @@ function Stage({ redraw } = {}) {
     tabCursorRef.current = key;
   }, [activeThread, switchView]);
 
+  const openLeaf = React.useCallback((leaf, key) => {
+    setLeafTarget(leaf);
+    setView('leaf');
+    setScrollUp(0);
+    setTabCursor(key);
+    tabCursorRef.current = key;
+  }, []);
+
   const activateRailKey = React.useCallback((key) => {
     const target = railTargets.get(key);
     if (!target) return;
     const next = resolveRailActivation(target, { activeThread, roster: room.roster });
     if (!next) return;
+    if (next.action === 'leaf') {
+      openLeaf(next.leaf, key);
+      return;
+    }
     if (next.action === 'lens') {
       switchView(next.lens);
       return;
     }
     switchRoom(next.roomId, next.lens);
-  }, [railTargets, activeThread, room.roster, switchRoom, switchView]);
+  }, [railTargets, activeThread, room.roster, switchRoom, switchView, openLeaf]);
 
   React.useEffect(() => {
     if (pendingLensRef.current) return;
@@ -1451,6 +1465,19 @@ function Stage({ redraw } = {}) {
   });
   const contentViewportHeight = viewportHeight;
   const bannerHeight = 0;
+  const leafMessages = view === 'leaf' && leafTarget
+    ? memoFrom(leafMessagesRef, [leafTarget.profile, leafTarget.sessionId], () =>
+      room.readLeaf(leafTarget.profile, leafTarget.sessionId))
+    : [];
+  const leafPanel = view === 'leaf' && leafTarget
+    ? h(LeafPanel, {
+      leaf: leafTarget,
+      messages: leafMessages,
+      t,
+      columns: bodyWidth,
+      maxRows: Math.max(4, contentViewportHeight - 4),
+    })
+    : null;
 
   // Bubble heights are cached per bubble object and re-derived only when the
   // layout inputs change. The virtual window limits drawing; this keeps the
@@ -1596,7 +1623,7 @@ function Stage({ redraw } = {}) {
         `↓ ${hiddenNewer} newer · PgDn${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)
       : h(Box, { key: 'scroll-space', height: 1, flexShrink: 0 },
         h(Text, { wrap: 'truncate-end' }, '\u00A0'.repeat(Math.max(1, bodyWidth)))),
-    h(Box, {
+    view === 'leaf' ? leafPanel : h(Box, {
       key: 'transcript-row',
       height: contentViewportHeight,
       flexShrink: 0,
@@ -1703,7 +1730,7 @@ function Stage({ redraw } = {}) {
           h(Text, { key: i, color: ch === '┃' ? t.primary : t.muted }, ch))) : null) : null,
     room.notice ? h(Box, {}, h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, `${room.notice}${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
     queuedImageVisible ? h(Box, {}, h(Text, { color: t.accent, wrap: 'truncate-end' }, `\u{1F4CE} ${queuedImage.name} queued (${queuedImage.count}) - sends with next message${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
-    h(ComposerHost, {
+    view === 'leaf' ? null : h(ComposerHost, {
       store: draft,
       bodyWidth,
       maxLines: composerMaxLines,

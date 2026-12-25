@@ -154,6 +154,13 @@ transcript.
 
 The status glyph sits at the far left of each button, before the colored avatar.
 
+A profile with live `delegate_task` children carries the leaf glyph and a one-row
+leaf sub-row for each child. `readDelegations` reads the parent profile's
+`state.db` `async_delegations` and `resumable_subagents`; `readLeafMessages`
+reads the subagent session messages. The leaf is a session, not a profile and
+not a board card. The board's `delegate` mark is removed; a delegated Kanban
+card is a delegated profile, not a leaf.
+
 With several rooms in the registry, `MultiRoomSidebar` (`stage/rail.mjs`) renders
 one tab per room followed by that room's member buttons, top to bottom. The
 active room's members come from the live roster (status and unread apply); an

@@ -1,6 +1,6 @@
 {
   "name": "hermes-stage",
-  "version": "1.21.24",
+  "version": "1.21.25",
   "private": true,
   "type": "module",
   "description": "Hermes Stage - multi-speaker Ink chat host over the canonical Hermes gateway",

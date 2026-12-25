@@ -264,6 +264,96 @@ export function recoverRoomReply(dbPath, { roomId, userText }) {
   }
 }
 
+/**
+ * Live `delegate_task` leaves for one profile. The parent profile's state.db
+ * keeps the durable delegation ledger and the subagent records. The leaf's
+ * reasoning is in the subagent session messages, not in the board.
+ */
+export function readDelegations(dbPath) {
+  if (!dbPath || !existsSync(dbPath)) return { active: false, leaves: [] };
+  let db = null;
+  try {
+    db = openFeedDb(dbPath);
+    const delegations = db.prepare(`
+      SELECT delegation_id, state, task_json
+      FROM async_delegations
+      WHERE state IN ('running','stalling','finalizing')
+    `).all();
+    if (!delegations.length) return { active: false, leaves: [] };
+    const subagents = db.prepare(`
+      SELECT subagent_id, state, record_json
+      FROM resumable_subagents
+    `).all();
+    const byDelegation = new Map();
+    for (const row of subagents) {
+      let rec = null;
+      try { rec = JSON.parse(row.record_json || '{}'); } catch { continue; }
+      const id = rec.delegation_id || '';
+      if (!id) continue;
+      if (!byDelegation.has(id)) byDelegation.set(id, []);
+      byDelegation.get(id).push({
+        subagentId: row.subagent_id || rec.subagent_id || '',
+        sessionId: rec.session_id || '',
+        goal: rec.goal || '',
+        outcome: rec.outcome || '',
+      });
+    }
+    const leaves = [];
+    for (const d of delegations) {
+      const rows = byDelegation.get(d.delegation_id) || [];
+      if (!rows.length) {
+        let task = {};
+        try { task = JSON.parse(d.task_json || '{}'); } catch { /* ignore */ }
+        leaves.push({
+          delegationId: d.delegation_id,
+          state: d.state,
+          subagentId: '',
+          sessionId: '',
+          goal: task.goal || '',
+          outcome: '',
+        });
+        continue;
+      }
+      for (const row of rows) {
+        leaves.push({
+          delegationId: d.delegation_id,
+          state: d.state,
+          subagentId: row.subagentId,
+          sessionId: row.sessionId,
+          goal: row.goal,
+          outcome: row.outcome,
+        });
+      }
+    }
+    return { active: leaves.length > 0, leaves };
+  } catch {
+    return { active: false, leaves: [] };
+  } finally {
+    try { db?.close(); } catch { /* the next read retries */ }
+  }
+}
+
+/** Read-only messages for one subagent session, including reasoning. */
+export function readLeafMessages(dbPath, sessionId, limit = 80) {
+  if (!dbPath || !sessionId) return [];
+  let db = null;
+  try {
+    db = openFeedDb(dbPath);
+    return db.prepare(`
+      SELECT role, content, reasoning_content, tool_name, tool_calls, timestamp, display_kind
+      FROM messages
+      WHERE session_id = ?
+        AND (display_kind IS NULL OR display_kind NOT IN ('hidden','failed_turn'))
+      ORDER BY timestamp ASC, id ASC
+      LIMIT ?
+    `).all(sessionId, limit);
+  } catch {
+    return [];
+  } finally {
+    try { db?.close(); } catch { /* the next read retries */ }
+  }
+}
+
 export function makeFeedBubble({ speaker, icon, text, machine, tag = null, at, id }) {
   return {
     id,

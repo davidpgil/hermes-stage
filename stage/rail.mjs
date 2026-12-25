@@ -130,8 +130,8 @@ export function tabIndicator({ status = 'ready', count = 0, needsApproval = fals
   const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
   if (needsApproval) return { glyph: '!', color: '#2ecc71', dim: false };
   if (count > 0) return { glyph: '●', color: '#5aa9ff', dim: false };
+  if (work === 'delegator') return { glyph: '🍃', color: t.primary || '#FFD700', dim: false };
   if (work === 'swarm') return { glyph: '🐝', color: t.primary || '#FFD700', dim: false };
-  if (work === 'delegate') return { glyph: '📋', color: t.accent || '#f22c3b', dim: false };
   if (status === 'not-ready') return { glyph: '○', color: 'gray', dim: false };
   if (status === 'error' || status === 'offline') {
     return { glyph: '●', color: t.error, dim: status === 'offline' };
@@ -607,6 +607,10 @@ export function threadCursorKeys(threads) {
       for (const member of thread.members || []) {
         if (member && member.name) keys.push(`member:${thread.id}:${member.name}`);
       }
+    } else {
+      for (const leaf of thread.leaves || []) {
+        keys.push(`leaf:${thread.id}:${leaf.delegationId}:${leaf.subagentId}`);
+      }
     }
   }
   return keys;
@@ -736,6 +740,7 @@ export function ThreadSidebar({
       const st = isActive ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
       const count = unread[member.name] || 0;
       const work = workerMarks[member.profile] || workerMarks[member.name] || '';
+      const leaves = Array.isArray(thread.leaves) ? thread.leaves : [];
       blocks.push({
         kind: 'solo',
         key: threadKey,
@@ -750,7 +755,8 @@ export function ThreadSidebar({
           status: st, count, needsApproval: isActive && approvalNames.has(member.name), tick, t,
           work,
         }),
-        rows: THREAD_BUTTON_ROWS,
+        rows: THREAD_BUTTON_ROWS + leaves.length,
+        leaves,
       });
     }
   }
@@ -801,7 +807,8 @@ export function ThreadSidebar({
   const visible = windowBlocks(scroll);
   const visibleSignature = visible.map((block) => {
     const members = (block.members || []).map((member) => member.key).join(',');
-    return members ? `${block.key}:${members}` : block.key;
+    const leaves = (block.leaves || []).map((leaf) => `${leaf.delegationId}:${leaf.subagentId}`).join(',');
+    return members ? `${block.key}:${members}` : (leaves ? `${block.key}:${leaves}` : block.key);
   }).join('\u001f');
   const hasAbove = scroll > 0;
   const lastVisibleIdx = visible.length ? blocks.indexOf(visible[visible.length - 1]) : 0;
@@ -813,6 +820,14 @@ export function ThreadSidebar({
     if (block.kind === 'solo') {
       clickRows.push({ key: block.key, start: clickY, rows: THREAD_BUTTON_ROWS });
       clickY += THREAD_BUTTON_ROWS;
+      for (const leaf of block.leaves || []) {
+        clickRows.push({
+          key: `leaf:${block.threadId}:${leaf.delegationId}:${leaf.subagentId}`,
+          start: clickY,
+          rows: 1,
+        });
+        clickY += 1;
+      }
     } else {
       clickRows.push({ key: block.key, start: clickY, rows: GROUP_HEADER_ROWS });
       clickY += GROUP_HEADER_ROWS;
@@ -880,7 +895,7 @@ export function ThreadSidebar({
       ? (t.primary || '#FFD700')
       : block.pending ? (t.accent || '#f22c3b') : block.asleep ? '#2f2f2f' : '#3f3f3f';
     const fg = block.active ? t.text : block.pending ? (t.primary || '#FFD700') : block.asleep ? 'gray' : t.text;
-    return React.createElement(Box, {
+    const button = React.createElement(Box, {
       key: `sidebar-${block.key}`,
       width: buttonWidth,
       marginLeft: metrics.inset,
@@ -895,6 +910,23 @@ export function ThreadSidebar({
       React.createElement(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
       React.createElement(Text, { color: block.color }, '██'),
       React.createElement(Text, { color: fg, bold: block.active || block.pending, underline: block.pending, dimColor: block.asleep }, ` ${label}`));
+    const leafWidth = Math.max(3, buttonWidth - 5);
+    const leafRows = (block.leaves || []).map((leaf, i) => {
+      const leafKey = `leaf:${block.threadId}:${leaf.delegationId}:${leaf.subagentId}`;
+      const pending = cursor === leafKey;
+      const leafLabel = fitText(leaf.goal || leaf.subagentId || 'leaf', leafWidth).padEnd(leafWidth, ' ');
+      return React.createElement(Box, {
+        key: `leaf-${block.key}-${i}`,
+        width: buttonWidth,
+        marginLeft: metrics.inset,
+        flexShrink: 0,
+        height: 1,
+        flexDirection: 'row',
+      },
+        React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.muted, dimColor: !pending }, '  🍃 '),
+        React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.text, bold: pending, underline: pending, wrap: 'truncate-end' }, leafLabel));
+    });
+    return [button, ...leafRows];
   };
   const renderGroupBox = (block) => {
     const buttonWidth = metrics.memberWidth;
@@ -936,6 +968,6 @@ export function ThreadSidebar({
     paddingRight: metrics.gap,
   },
     hasAbove ? markerRow('▲', scroll, 'sidebar-above') : null,
-    ...visible.flatMap((block) => (block.kind === 'group' ? [renderGroupHeader(block), renderGroupBox(block)] : [renderSolo(block)])),
+    ...visible.flatMap((block) => (block.kind === 'group' ? [renderGroupHeader(block), renderGroupBox(block)] : renderSolo(block))),
     hasBelow ? markerRow('▼', blocks.length - 1 - lastVisibleIdx, 'sidebar-below') : null);
 }

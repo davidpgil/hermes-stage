@@ -459,7 +459,7 @@ export function ActivityPanel({ activity, t, columns, maxRows = 8 }) {
   const shown = rows.slice(0, maxRows);
   const more = rows.length - shown.length;
   const lines = shown.map((row) => {
-    const glyph = row.work === 'swarm' ? '🐝' : row.work === 'delegate' ? '📋'
+    const glyph = row.work === 'swarm' ? '🐝' : row.work === 'delegator' ? '🍃'
       : row.status === 'streaming…' || row.status === 'running' ? '●' : row.status === 'ready' ? '○' : '·';
     const tool = row.tool ? ` · ${row.tool}` : '';
     const group = row.group ? ` · ${row.group}` : '';
@@ -470,4 +470,42 @@ export function ActivityPanel({ activity, t, columns, maxRows = 8 }) {
     ...lines.map((line, i) => React.createElement(Text, {
       key: i, color: t.muted, wrap: 'truncate-end',
     }, line)));
+}
+
+/**
+ * Read-only reasoning panel for one delegated leaf. The leaf is a subagent
+ * session under the delegating profile, not a profile and not a board card.
+ */
+export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
+  if (!leaf) return null;
+  const width = Math.max(10, columns - 2);
+  const rows = [];
+  rows.push(React.createElement(Text, {
+    color: t.primary, bold: true, wrap: 'truncate-end',
+  }, `🍃 ${leaf.goal || leaf.subagentId || 'delegation leaf'}`));
+  rows.push(React.createElement(Text, {
+    color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, `${leaf.state || ''} · ${leaf.subagentId || ''} · ${leaf.sessionId || ''}`));
+  const list = Array.isArray(messages) ? messages.slice(0, maxRows) : [];
+  for (const m of list) {
+    if (m.reasoning_content) {
+      rows.push(React.createElement(Text, {
+        color: t.muted, dimColor: true, wrap: 'wrap',
+      }, `💭 ${String(m.reasoning_content)}`));
+    }
+    if (m.content) {
+      rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, String(m.content)));
+    }
+    if (m.tool_name) {
+      rows.push(React.createElement(Text, {
+        color: t.muted, dimColor: true, wrap: 'truncate-end',
+      }, `⚙ ${m.tool_name}`));
+    }
+  }
+  if (!list.length) {
+    rows.push(React.createElement(Text, { color: t.muted, dimColor: true }, 'no leaf messages'));
+  }
+  return React.createElement(Box, {
+    width, flexDirection: 'column', flexShrink: 0, borderStyle: 'round', borderColor: t.border, paddingX: 1,
+  }, ...rows);
 }

@@ -36,6 +36,7 @@ export function threadOwner(threadId) {
  */
 export function resolveRailActivation(target, { activeThread } = {}) {
   if (!target) return null;
+  if (target.leaf) return { action: 'leaf', roomId: target.roomId, leaf: target.leaf };
   if (target.roomId === activeThread) return { action: 'lens', lens: target.lens };
   return { action: 'thread', roomId: target.roomId, lens: target.lens };
 }
@@ -52,6 +53,12 @@ export function railTargetsFor(threads) {
     if (t.group) {
       for (const m of t.members || []) {
         map.set(`member:${t.id}:${m.name}`, { roomId: t.id, lens: m.name });
+      }
+    } else {
+      for (const leaf of t.leaves || []) {
+        map.set(`leaf:${t.id}:${leaf.delegationId}:${leaf.subagentId}`, {
+          roomId: t.id, lens: 'leaf', leaf,
+        });
       }
     }
   }

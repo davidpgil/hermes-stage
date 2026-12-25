@@ -55,7 +55,12 @@ peer) pulls profiles into the owner's thread as a group of up to 4 that shares
 one transcript; the rail renders a group thread as a one-row `group · N` header
 followed by its member buttons joined in one box. Named workers who share an
 open board tenant render as solo buttons with the bee glyph; clicking a worker
-opens that worker's own thread. A member click uses the current member order, so a
+opens that worker's own thread. A profile with live `delegate_task` children
+carries the leaf glyph and a one-row leaf sub-row for each child. The leaf is a
+session under that profile, not a profile button. Clicking a leaf opens a
+read-only reasoning panel sourced from the parent profile's `state.db` subagent
+session. The leaf is not a prompt target; steering requires the parent session's
+`delegate_task(action='steer')`. A member click uses the current member order, so a
 notification or speech reorder does not leave the previous occupant on that row. Solo profile buttons touch
 vertically. Clicking a member button opens that member's lens in the current
 thread. Clicking a solo profile button opens that profile's thread. A group
