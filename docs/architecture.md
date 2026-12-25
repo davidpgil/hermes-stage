@@ -163,7 +163,7 @@ card is a delegated profile, not a leaf. `readDelegationHistory` keeps the
 durable ledger, so completed and failed leaves stay reachable through a
 `history · N` sub-row. `readWorkerExecutions` and `readWorkerMessages` expose
 the bee-marked profile's worker session reasoning through a `worker · <kind>`
-sub-row. `readDelegatedProfiles` maps the board's `task_links` parent assignee
+sub-row; the sub-row appears only for a bee-marked profile. `readDelegatedProfiles` maps the board's `task_links` parent assignee
 to child cards, and a `↳ <child>` sub-row opens the child profile's thread.
 A leaf whose `parent_session_id` matches another leaf's session is indented
 under that leaf; nested leaves are rare because `delegation.max_spawn_depth`

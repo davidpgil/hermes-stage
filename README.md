@@ -16,6 +16,7 @@ Do not run `hermes stage`. That two-word form is not a plugin-host command.
 - Type a message and press Enter. A bare `STAGE` line goes to the last speaker (or the default profile if nobody has spoken).
 - Address a profile with `@name`. There is no broadcast token.
 - Click a rail button to open that profile's thread. Escape returns to the hall.
+- Click a leaf sub-row to open its reasoning panel; the leaf composer asks the parent profile to steer it.
 - `/quit` exits and drops the gateway socket.
 
 Optional roster filter:

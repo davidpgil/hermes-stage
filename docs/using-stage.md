@@ -65,7 +65,8 @@ parent profile's Stage session, and the parent model must call
 `delegate_task(action='steer')`. The request is indirect and not guaranteed.
 A `history · N` sub-row opens a clickable panel of recent completed and failed
 leaves from the durable delegation ledger. A `worker · <kind>` sub-row opens a
-read-only panel of the bee-marked profile's worker session reasoning. A
+read-only panel of the bee-marked profile's worker session reasoning; the
+sub-row appears only for a bee-marked profile. A
 `↳ <child>` sub-row opens the child profile's thread for a delegated Kanban
 card. A nested leaf, whose `parent_session_id` matches another leaf's session,
 is indented under that leaf; nested leaves are rare because

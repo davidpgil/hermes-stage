@@ -18,7 +18,8 @@ All notable changes to Hermes Stage are documented here. The format follows
   sub-row opens a clickable `LeafHistoryPanel` of recent leaves.
 - Swarm worker reasoning. `readWorkerExecutions` and `readWorkerMessages` read
   the assignee profile's `worker_executions` and worker session messages, and a
-  `worker · <kind>` sub-row opens a read-only `WorkerPanel`.
+  `worker · <kind>` sub-row opens a read-only `WorkerPanel`. The sub-row appears
+  only for a bee-marked profile.
 - Delegated profile sub-rows. `readDelegatedProfiles` maps the board's
   `task_links` parent assignee to child cards, and a `↳ <child>` sub-row opens
   the child profile's thread.

@@ -1857,13 +1857,15 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       const profile = thread.owner || (thread.members && thread.members[0] && thread.members[0].profile);
       const leaves = (leavesByProfile[profile] || []).map((leaf) => ({ ...leaf, profile }));
       const history = historyByProfile[profile] || [];
-      const workers = workersByProfile[profile] || [];
+      const bee = workerMarks[profile] === 'swarm'
+        || workerMarks[thread.members[0] && thread.members[0].name] === 'swarm';
+      const workers = bee ? (workersByProfile[profile] || []) : [];
       const delegated = delegatedByProfile[profile] || [];
       if (!leaves.length && !history.length && !workers.length && !delegated.length) return thread;
       return { ...thread, leaves, history, workers, delegated };
     });
     return orderThreadsByRecency(withLeaves, bubbles, notifiedAt, threadMaps.lastAt);
-  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, threadMaps, notifiedAt, leavesByProfile, historyByProfile, workersByProfile, delegatedByProfile]);
+  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, threadMaps, notifiedAt, leavesByProfile, historyByProfile, workersByProfile, delegatedByProfile, workerMarks]);
 
   const readLeaf = React.useCallback((profile, sessionId) => {
     const row = profilesRef.current.find((p) => p.name === profile);
