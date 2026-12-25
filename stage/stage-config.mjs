@@ -60,7 +60,7 @@ export const MAX_ROOM_MEMBERS = Math.max(2, Math.min(8, Number(process.env.HERME
 // The room id this launch serves; the registry (plugin_db) holds its explicit
 // membership. Unset keeps the single default room.
 export const ROOM_ID = String(process.env.HERMES_STAGE_ROOM || 'stage').trim() || 'stage';
-export const STAGE_VERSION = '1.21.25';
+export const STAGE_VERSION = '1.22.0';
 
 // Runtime scaling: idle session eviction, per-profile wake rate limit, and a
 // rolling hourly token budget per room. The budget is the plugin's own

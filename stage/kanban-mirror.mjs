@@ -190,6 +190,47 @@ export function countNamedRunning(dbPath) {
 }
 
 /**
+ * Delegated profiles: parent card assignee -> child cards from task_links.
+ * The board's parent link is the truth; a child card is a delegated profile,
+ * not a delegation leaf.
+ */
+export function readDelegatedProfiles(dbPath) {
+  const map = {};
+  if (!dbPath || !existsSync(dbPath)) return map;
+  let db;
+  try {
+    db = openKanbanDb(dbPath);
+    const rows = db.prepare(`
+      SELECT p.assignee AS parent, c.id AS child_id, c.assignee AS child,
+             c.title AS title, c.status AS status
+      FROM task_links AS l
+      JOIN tasks AS p ON p.id = l.parent_id
+      JOIN tasks AS c ON c.id = l.child_id
+      WHERE p.assignee IS NOT NULL AND p.assignee != ''
+        AND c.assignee IS NOT NULL AND c.assignee != ''
+        AND lower(p.assignee) != lower(c.assignee)
+      ORDER BY p.assignee, c.id
+    `).all();
+    for (const row of rows) {
+      const parent = String(row.parent || '').trim();
+      if (!parent) continue;
+      if (!map[parent]) map[parent] = [];
+      map[parent].push({
+        cardId: String(row.child_id || ''),
+        profile: String(row.child || '').trim(),
+        title: String(row.title || ''),
+        status: String(row.status || ''),
+      });
+    }
+  } catch {
+    return map;
+  } finally {
+    try { db?.close(); } catch { /* next poll retries */ }
+  }
+  return map;
+}
+
+/**
  * Threads that should receive this board event. The assignee's own thread
  * always gets the row. The active thread also gets it so a profile lens in
  * the current room can show that worker's feed. Heartbeats never become

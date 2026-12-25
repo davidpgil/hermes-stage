@@ -87,6 +87,8 @@ export const STAGE_SLASH_COMMANDS = [
   { text: '/quit', meta: 'Exit Stage', kind: 'local' },
   { text: '/stop', meta: 'Interrupt the focused profile', kind: 'local' },
   { text: '/stage swarm', meta: 'Offer: named workers on the board, coordinator synthesizes', kind: 'local' },
+  { text: '/stage rooms', meta: 'List rooms; /stage rooms <id> switches room', kind: 'local' },
+  { text: '/board comment', meta: 'Ask the coordinator to comment on a card', kind: 'local' },
 ];
 
 /** Registry commands the Stage client runs itself; the gateway's slash.exec refuses them. */
@@ -153,9 +155,24 @@ export function parseQueueCommand(text) {
 /** `/stage rooms` lists the registry rooms; `/stage compact` folds the head now. */
 export function parseStageCommand(text) {
   const trimmed = String(text || '').trim();
-  const match = trimmed.match(/^\/stage(?:\s+(\S+))?$/i);
+  const match = trimmed.match(/^\/stage(?:\s+(\S+))?(?:\s+([\s\S]*))?$/i);
   if (!match) return null;
-  return { arg: (match[1] || '').toLowerCase() };
+  return { arg: (match[1] || '').toLowerCase(), rest: (match[2] || '').trim() };
+}
+
+/** Deterministic steer payload for a delegated leaf. The parent model must call delegate_task(action='steer'). */
+export function steerLeafPayload(leaf, text) {
+  const delegationId = String(leaf && leaf.delegationId || '').trim();
+  const subagentId = String(leaf && leaf.subagentId || '').trim();
+  return `Steer leaf ${delegationId}/${subagentId}: ${String(text || '').trim()}`;
+}
+
+/** `/board comment <task_id> <text>` asks the coordinator to call stage_comment. */
+export function parseBoardCommand(text) {
+  const trimmed = String(text || '').trim();
+  const match = trimmed.match(/^\/board(?:\s+(\S+))?(?:\s+([\s\S]*))?$/i);
+  if (!match) return null;
+  return { action: (match[1] || '').toLowerCase(), rest: (match[2] || '').trim() };
 }
 
 /** Long or stepped user text is a swarm/kanban offer, not an auto-create. */

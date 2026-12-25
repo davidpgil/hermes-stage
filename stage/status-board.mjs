@@ -4,6 +4,7 @@ import { Box, Text } from 'ink';
 import stringWidth from 'string-width';
 import { fitText } from './text-utils.mjs';
 import { activeToolLabel } from './tool-labels.mjs';
+import { useClickArea } from './click-area.mjs';
 
 export function StagePanelBar({ focusedName, total, view, t, columns, version }) {
   const width = Math.max(10, columns - 2);
@@ -435,16 +436,22 @@ export function PromptSizePanel({ entry, t, columns }) {
     React.createElement(Text, { color: t.muted, wrap: 'truncate-end' }, text));
 }
 
-/** Debug-only board panel: room-tagged card counts plus the first open card. */
-export function BoardPanel({ board, t, columns }) {
+/** Debug-only board panel: room-tagged card counts plus open cards and a comment hint. */
+export function BoardPanel({ board, t, columns, maxRows = 5 }) {
   if (!board) return null;
   const width = Math.max(10, columns - 2);
   const counts = board.counts || {};
   const parts = Object.entries(counts).map(([status, n]) => `${status} ${n}`).join(' · ');
-  const next = Array.isArray(board.cards) && board.cards.length ? board.cards[0] : null;
-  const text = `board · ${parts || 'empty'}${next ? ` · ${next.id} ${next.status} ${next.title}` : ''}`;
-  return React.createElement(Box, { width, height: 1, flexShrink: 0 },
-    React.createElement(Text, { color: t.muted, wrap: 'truncate-end' }, text));
+  const cards = Array.isArray(board.cards) ? board.cards.slice(0, maxRows) : [];
+  const lines = [`board · ${parts || 'empty'}`];
+  for (const card of cards) {
+    lines.push(`  ${card.id} ${card.status} @${card.assignee} ${card.title}`);
+  }
+  lines.push('comment: /board comment <task_id> <text>');
+  return React.createElement(Box, { flexDirection: 'column', width, flexShrink: 0 },
+    ...lines.map((line, i) => React.createElement(Text, {
+      key: i, color: t.muted, wrap: 'truncate-end',
+    }, line)));
 }
 
 /**
@@ -475,17 +482,22 @@ export function ActivityPanel({ activity, t, columns, maxRows = 8 }) {
 /**
  * Read-only reasoning panel for one delegated leaf. The leaf is a subagent
  * session under the delegating profile, not a profile and not a board card.
+ * The composer below it asks the parent profile to steer the leaf.
  */
 export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
   if (!leaf) return null;
   const width = Math.max(10, columns - 2);
   const rows = [];
+  const indent = leaf.nested ? '  ' : '';
   rows.push(React.createElement(Text, {
     color: t.primary, bold: true, wrap: 'truncate-end',
-  }, `🍃 ${leaf.goal || leaf.subagentId || 'delegation leaf'}`));
+  }, `${indent}🍃 ${leaf.goal || leaf.subagentId || 'delegation leaf'}`));
   rows.push(React.createElement(Text, {
     color: t.muted, dimColor: true, wrap: 'truncate-end',
-  }, `${leaf.state || ''} · ${leaf.subagentId || ''} · ${leaf.sessionId || ''}`));
+  }, `${indent}${leaf.state || ''} · ${leaf.subagentId || ''} · ${leaf.sessionId || ''}`));
+  rows.push(React.createElement(Text, {
+    color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, 'ask parent to steer: type below and press Enter'));
   const list = Array.isArray(messages) ? messages.slice(0, maxRows) : [];
   for (const m of list) {
     if (m.reasoning_content) {
@@ -504,6 +516,83 @@ export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
   }
   if (!list.length) {
     rows.push(React.createElement(Text, { color: t.muted, dimColor: true }, 'no leaf messages'));
+  }
+  return React.createElement(Box, {
+    width, flexDirection: 'column', flexShrink: 0, borderStyle: 'round', borderColor: t.border, paddingX: 1,
+  }, ...rows);
+}
+
+/**
+ * Recent delegation history for one delegator. Rows are clickable: selecting a
+ * row opens that leaf's panel. The history is the durable ledger, so completed
+ * and failed leaves stay reachable after their live state clears.
+ */
+export function LeafHistoryPanel({ leaves, t, columns, maxRows = 12, onSelect, registerClickArea }) {
+  const list = Array.isArray(leaves) ? leaves.slice(0, maxRows) : [];
+  const width = Math.max(10, columns - 2);
+  const ref = React.useRef(null);
+  const rows = list.map((leaf, i) => {
+    const indent = leaf.nested ? '  ' : '';
+    const state = leaf.state || 'unknown';
+    const goal = leaf.goal || leaf.subagentId || 'leaf';
+    return React.createElement(Text, {
+      key: `history-${i}`, color: t.text, wrap: 'truncate-end',
+    }, `${indent}🍃 ${goal} · ${state} · ${leaf.subagentId || ''}`);
+  });
+  useClickArea(ref, {
+    key: 'leaf-history',
+    kind: 'panel',
+    registerClickArea,
+    build: () => ({
+      rows: list.map((leaf, i) => ({ start: i + 3, rows: 1, index: i })),
+      onSelect: (index) => onSelect?.(list[index]),
+    }),
+    deps: [list.length],
+  });
+  return React.createElement(Box, {
+    ref, width, flexDirection: 'column', flexShrink: 0,
+    borderStyle: 'round', borderColor: t.border, paddingX: 1,
+  },
+    React.createElement(Text, { color: t.primary, bold: true, wrap: 'truncate-end' },
+      `⧗ leaf history · ${list.length}`),
+    React.createElement(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
+      'click a row to open the leaf panel'),
+    ...rows,
+    list.length ? null : React.createElement(Text, { color: t.muted, dimColor: true }, 'no delegation history'));
+}
+
+/**
+ * Read-only worker panel for one bee-marked profile. The worker session is the
+ * admission worker's execution, not a delegation leaf and not a board card.
+ */
+export function WorkerPanel({ worker, messages, t, columns, maxRows = 12 }) {
+  if (!worker) return null;
+  const width = Math.max(10, columns - 2);
+  const rows = [];
+  rows.push(React.createElement(Text, {
+    color: t.primary, bold: true, wrap: 'truncate-end',
+  }, `🐝 worker · ${worker.kind || 'compute'} · ${worker.status || ''}`));
+  rows.push(React.createElement(Text, {
+    color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, `${worker.executionId || ''} · ${worker.sessionId || ''}`));
+  const list = Array.isArray(messages) ? messages.slice(0, maxRows) : [];
+  for (const m of list) {
+    if (m.reasoning_content) {
+      rows.push(React.createElement(Text, {
+        color: t.muted, dimColor: true, wrap: 'wrap',
+      }, `💭 ${String(m.reasoning_content)}`));
+    }
+    if (m.content) {
+      rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, String(m.content)));
+    }
+    if (m.tool_name) {
+      rows.push(React.createElement(Text, {
+        color: t.muted, dimColor: true, wrap: 'truncate-end',
+      }, `⚙ ${m.tool_name}`));
+    }
+  }
+  if (!list.length) {
+    rows.push(React.createElement(Text, { color: t.muted, dimColor: true }, 'no worker messages'));
   }
   return React.createElement(Box, {
     width, flexDirection: 'column', flexShrink: 0, borderStyle: 'round', borderColor: t.border, paddingX: 1,

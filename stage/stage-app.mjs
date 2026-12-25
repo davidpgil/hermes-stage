@@ -5,12 +5,12 @@
 import React from 'react';
 import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize, useStdin } from 'ink';
 import { resolveStatusSource } from './status.mjs';
-import { slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand, looksLikeSwarmOffer, composerToken, isAtWord, isPathWord, mergeAtItems, replaceComposerToken, splitSlashCommand } from './commands.mjs';
+import { slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand, parseBoardCommand, steerLeafPayload, looksLikeSwarmOffer, composerToken, isAtWord, isPathWord, mergeAtItems, replaceComposerToken, splitSlashCommand } from './commands.mjs';
 import { parseStockComposerCommand } from './stock-commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
 import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
-import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, ActivityPanel, LeafPanel } from './status-board.mjs';
+import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, ActivityPanel, LeafPanel, LeafHistoryPanel, WorkerPanel } from './status-board.mjs';
 import { wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, COMPOSER_MAX_LINES } from './composer.mjs';
 import { ComposerHost, createComposerStore, slashModel } from './composer-host.mjs';
 import { expandTokens, stripPasteChips } from './paste.mjs';
@@ -23,7 +23,7 @@ import { buildTheme, displayBubble, lensBubbles, resolveUserTargets, approvalsFo
 import { BootFrame, StageTitleScreen } from './stage-chrome.mjs';
 import { useHostedRoom } from './hosted-room.mjs';
 import { STAGE_VERSION, promptSizeEnabled, boardEnabled, activityEnabled, ROOM_ID } from './stage-config.mjs';
-import { resolveRailActivation, railTargetsFor } from './room-registry.mjs';
+import { resolveRailActivation, railTargetsFor, threadIdFor } from './room-registry.mjs';
 
 const h = React.createElement;
 
@@ -119,6 +119,8 @@ function Stage({ redraw } = {}) {
   const { columns, rows } = useWindowSize();
   const [view, setView] = React.useState('stage');
   const [leafTarget, setLeafTarget] = React.useState(null);
+  const [historyTarget, setHistoryTarget] = React.useState(null);
+  const [workerTarget, setWorkerTarget] = React.useState(null);
   const [activeRoomId, setActiveRoomId] = React.useState(ROOM_ID);
   const [titleScreenOpen, setTitleScreenOpen] = React.useState(true);
   const pendingTitleEnterRef = React.useRef(false);
@@ -130,7 +132,10 @@ function Stage({ redraw } = {}) {
   const lastLensRef = React.useRef('');
   viewRef.current = view;
   const roomRef = React.useRef(null);
+  const switchRoomRef = React.useRef(null);
   const leafMessagesRef = React.useRef(null);
+  const historyLeavesRef = React.useRef(null);
+  const workerMessagesRef = React.useRef(null);
   const visibleProfilesRef = React.useRef(new Set());
   const orderedRosterRef = React.useRef(null);
   const speakerColorsRef = React.useRef(null);
@@ -561,6 +566,17 @@ function Stage({ redraw } = {}) {
     if (stageCommand) {
       if (stageCommand.arg === 'rooms') {
         const rooms = room.rooms || [];
+        if (stageCommand.rest) {
+          const target = rooms.find((r) => r.id === stageCommand.rest);
+          if (!target) {
+            room.setNotice(`unknown room: ${stageCommand.rest}`);
+            return;
+          }
+          switchRoomRef.current?.(target.id, 'stage');
+          room.setNotice(`switched to room ${target.id}`);
+          resetComposerAfterSend();
+          return;
+        }
         const summary = rooms.map((r) => `${r.id} (${(r.members || []).length})`).join(' · ');
         room.setNotice(summary ? `rooms: ${summary}` : 'no rooms');
         resetComposerAfterSend();
@@ -578,6 +594,47 @@ function Stage({ redraw } = {}) {
         return;
       }
       room.setNotice('usage: /stage rooms | /stage compact | /stage swarm');
+      return;
+    }
+    const boardCommand = parseBoardCommand(commandText);
+    if (boardCommand) {
+      if (boardCommand.action !== 'comment' || !boardCommand.rest) {
+        room.setNotice('usage: /board comment <task_id> <text>');
+        resetComposerAfterSend();
+        return;
+      }
+      const match = boardCommand.rest.match(/^(\S+)\s+([\s\S]+)$/);
+      if (!match) {
+        room.setNotice('usage: /board comment <task_id> <text>');
+        resetComposerAfterSend();
+        return;
+      }
+      const taskId = match[1];
+      const body = match[2].trim();
+      const coordinator = room.roster.find((r) => r.isDefault) || room.roster[0];
+      const payload = `Comment on card ${taskId}: ${body}`;
+      const ok = await room.submit(
+        payload,
+        coordinator ? coordinator.name : null,
+        { displayText: payload, routeText: payload },
+      );
+      if (ok) {
+        resetComposerAfterSend();
+        room.setNotice(`asked ${coordinator ? coordinator.name : 'the coordinator'} to comment on ${taskId}`);
+      }
+      return;
+    }
+    if (view === 'leaf' && leafTarget) {
+      const payload = steerLeafPayload(leafTarget, expandedText);
+      const ok = await room.submit(
+        payload,
+        leafTarget.profile,
+        { displayText: payload, routeText: payload },
+      );
+      if (ok) {
+        resetComposerAfterSend();
+        room.setNotice('asked parent to steer the leaf');
+      }
       return;
     }
     if (commandText === '/stop') {
@@ -837,7 +894,7 @@ function Stage({ redraw } = {}) {
     } else if (typeof prepared.restore === 'function') {
       prepared.restore();
     }
-  }, [room, openPicker, view, skillsProfile, activeProfileRow, resetComposerAfterSend, statusBarMode, queuedImage, queueImage, redraw]);
+  }, [room, openPicker, view, skillsProfile, activeProfileRow, resetComposerAfterSend, statusBarMode, queuedImage, queueImage, redraw, leafTarget]);
 
   const commitPicker = React.useCallback((option) => {
     if (!option) return;
@@ -909,10 +966,27 @@ function Stage({ redraw } = {}) {
     setTabCursor(key);
     tabCursorRef.current = key;
   }, [activeThread, switchView]);
+  switchRoomRef.current = switchRoom;
 
   const openLeaf = React.useCallback((leaf, key) => {
     setLeafTarget(leaf);
     setView('leaf');
+    setScrollUp(0);
+    setTabCursor(key);
+    tabCursorRef.current = key;
+  }, []);
+
+  const openHistory = React.useCallback((profile, key) => {
+    setHistoryTarget(profile);
+    setView('history');
+    setScrollUp(0);
+    setTabCursor(key);
+    tabCursorRef.current = key;
+  }, []);
+
+  const openWorker = React.useCallback((profile, key) => {
+    setWorkerTarget(profile);
+    setView('worker');
     setScrollUp(0);
     setTabCursor(key);
     tabCursorRef.current = key;
@@ -927,16 +1001,28 @@ function Stage({ redraw } = {}) {
       openLeaf(next.leaf, key);
       return;
     }
+    if (next.action === 'history') {
+      openHistory(next.profile, key);
+      return;
+    }
+    if (next.action === 'worker') {
+      openWorker(next.profile, key);
+      return;
+    }
+    if (next.action === 'delegated') {
+      switchRoom(threadIdFor(next.profile), next.profile);
+      return;
+    }
     if (next.action === 'lens') {
       switchView(next.lens);
       return;
     }
     switchRoom(next.roomId, next.lens);
-  }, [railTargets, activeThread, room.roster, switchRoom, switchView, openLeaf]);
+  }, [railTargets, activeThread, room.roster, switchRoom, switchView, openLeaf, openHistory, openWorker]);
 
   React.useEffect(() => {
     if (pendingLensRef.current) return;
-    if (view === 'stage') return;
+    if (view === 'stage' || view === 'leaf' || view === 'history' || view === 'worker') return;
     if (!room.focusName || room.focusName === view) return;
     if (!room.bots.some((b) => b.name === room.focusName)) return;
     switchView(room.focusName);
@@ -1057,6 +1143,12 @@ function Stage({ redraw } = {}) {
         if (hit && hit.bucket != null && area.buckets[hit.bucket]) {
           area.onJump?.(hit.bucket);
         }
+        return;
+      }
+      if (area.kind === 'panel') {
+        const offset = row - area.top;
+        const hit = (area.rows || []).find((entry) => offset >= entry.start && offset < entry.start + entry.rows);
+        if (hit && hit.index != null) area.onSelect?.(hit.index);
         return;
       }
       if (area.kind === 'approval') {
@@ -1375,9 +1467,13 @@ function Stage({ redraw } = {}) {
   const focused = bots.find((b) => b.name === room.focusName) || null;
   const focusedName = focused ? focused.name : (room.focusName || primaryName);
   const focusShort = String(focusedName).split(' · ')[0];
-  const composerHint = view === 'stage'
-    ? 'Type your message to the room here. Directional Key or Tab to switch'
-    : `Type your message to ${focusShort} here. Directional Key or Tab to switch`;
+  const composerHint = view === 'leaf'
+    ? 'ask parent to steer · type the steer text and press Enter'
+    : view === 'history' || view === 'worker'
+      ? 'read-only panel · Escape returns to the room'
+      : view === 'stage'
+        ? 'Type your message to the room here. Directional Key or Tab to switch'
+        : `Type your message to ${focusShort} here. Directional Key or Tab to switch`;
 
   const statusSource = resolveStatusSource(bots, room.roster, room.focusName);
   const statusBot = statusSource || null;
@@ -1469,10 +1565,40 @@ function Stage({ redraw } = {}) {
     ? memoFrom(leafMessagesRef, [leafTarget.profile, leafTarget.sessionId], () =>
       room.readLeaf(leafTarget.profile, leafTarget.sessionId))
     : [];
+  const historyLeaves = view === 'history' && historyTarget
+    ? memoFrom(historyLeavesRef, [historyTarget, room.historyByProfile], () =>
+      room.readHistory(historyTarget))
+    : [];
+  const workerRow = view === 'worker' && workerTarget
+    ? (room.workersByProfile[workerTarget] || [])[0] || null
+    : null;
+  const workerMessages = view === 'worker' && workerRow
+    ? memoFrom(workerMessagesRef, [workerTarget, workerRow.sessionId], () =>
+      room.readWorker(workerTarget, workerRow.sessionId))
+    : [];
   const leafPanel = view === 'leaf' && leafTarget
     ? h(LeafPanel, {
       leaf: leafTarget,
       messages: leafMessages,
+      t,
+      columns: bodyWidth,
+      maxRows: Math.max(4, contentViewportHeight - 6),
+    })
+    : null;
+  const historyPanel = view === 'history' && historyTarget
+    ? h(LeafHistoryPanel, {
+      leaves: historyLeaves,
+      t,
+      columns: bodyWidth,
+      maxRows: Math.max(4, contentViewportHeight - 4),
+      registerClickArea,
+      onSelect: (leaf) => openLeaf(leaf, `leaf:${activeThread}:${leaf.delegationId}:${leaf.subagentId}`),
+    })
+    : null;
+  const workerPanel = view === 'worker' && workerRow
+    ? h(WorkerPanel, {
+      worker: workerRow,
+      messages: workerMessages,
       t,
       columns: bodyWidth,
       maxRows: Math.max(4, contentViewportHeight - 4),
@@ -1623,7 +1749,10 @@ function Stage({ redraw } = {}) {
         `↓ ${hiddenNewer} newer · PgDn${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)
       : h(Box, { key: 'scroll-space', height: 1, flexShrink: 0 },
         h(Text, { wrap: 'truncate-end' }, '\u00A0'.repeat(Math.max(1, bodyWidth)))),
-    view === 'leaf' ? leafPanel : h(Box, {
+    view === 'leaf' ? leafPanel
+      : view === 'history' ? historyPanel
+        : view === 'worker' ? workerPanel
+          : h(Box, {
       key: 'transcript-row',
       height: contentViewportHeight,
       flexShrink: 0,
@@ -1730,7 +1859,7 @@ function Stage({ redraw } = {}) {
           h(Text, { key: i, color: ch === '┃' ? t.primary : t.muted }, ch))) : null) : null,
     room.notice ? h(Box, {}, h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, `${room.notice}${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
     queuedImageVisible ? h(Box, {}, h(Text, { color: t.accent, wrap: 'truncate-end' }, `\u{1F4CE} ${queuedImage.name} queued (${queuedImage.count}) - sends with next message${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
-    view === 'leaf' ? null : h(ComposerHost, {
+    view === 'history' || view === 'worker' ? null : h(ComposerHost, {
       store: draft,
       bodyWidth,
       maxLines: composerMaxLines,

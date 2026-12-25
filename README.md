@@ -40,7 +40,7 @@ flowchart LR
 
 Stage is an Ink host. Member turns run through the gateway. The room file is local. Durable work lives on the Kanban board, not in the transcript.
 
-Current release: **1.21.25**
+Current release: **1.22.0**
 
 [Changelog](CHANGELOG.md) · [docs/index.md](docs/index.md) · [Getting started](docs/getting-started.md) · [Using Stage](docs/using-stage.md) · [Configuration](docs/configuration.md) · [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Security](docs/security.md)
 

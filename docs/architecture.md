@@ -159,7 +159,18 @@ leaf sub-row for each child. `readDelegations` reads the parent profile's
 `state.db` `async_delegations` and `resumable_subagents`; `readLeafMessages`
 reads the subagent session messages. The leaf is a session, not a profile and
 not a board card. The board's `delegate` mark is removed; a delegated Kanban
-card is a delegated profile, not a leaf.
+card is a delegated profile, not a leaf. `readDelegationHistory` keeps the
+durable ledger, so completed and failed leaves stay reachable through a
+`history · N` sub-row. `readWorkerExecutions` and `readWorkerMessages` expose
+the bee-marked profile's worker session reasoning through a `worker · <kind>`
+sub-row. `readDelegatedProfiles` maps the board's `task_links` parent assignee
+to child cards, and a `↳ <child>` sub-row opens the child profile's thread.
+A leaf whose `parent_session_id` matches another leaf's session is indented
+under that leaf; nested leaves are rare because `delegation.max_spawn_depth`
+defaults to 1. The leaf panel's composer sends a deterministic
+`Steer leaf <delegation_id>/<subagent_id>: <text>` message to the parent
+profile's Stage session; the parent model must call
+`delegate_task(action='steer')`, so the request is indirect and not guaranteed.
 
 With several rooms in the registry, `MultiRoomSidebar` (`stage/rail.mjs`) renders
 one tab per room followed by that room's member buttons, top to bottom. The
@@ -217,7 +228,9 @@ The plugin never creates cards from a bare mention and never writes the board.
 
 `board_state` (Python plugin host) reads the shared board DB read-only, filtered
 to the room's tenant, bounded to 50 cards, with counts by status, parents, and
-the last comment. The Node mirror (`stage/kanban-mirror.mjs`) filters
+the last comment. `stage_comment` (Python plugin host) is the only write path:
+it dispatches `kanban_comment` with the card id and body. The plugin itself
+never writes the board. The Node mirror (`stage/kanban-mirror.mjs`) filters
 `task_events` to the same tenant, so a non-room card never appears in the room.
 
 The bundled `stage-protocol` skill (registered with `ctx.register_skill`, loaded

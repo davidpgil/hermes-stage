@@ -37,6 +37,14 @@ export function threadOwner(threadId) {
 export function resolveRailActivation(target, { activeThread } = {}) {
   if (!target) return null;
   if (target.leaf) return { action: 'leaf', roomId: target.roomId, leaf: target.leaf };
+  if (target.history) return { action: 'history', roomId: target.roomId, profile: target.profile };
+  if (target.worker) return { action: 'worker', roomId: target.roomId, profile: target.profile };
+  if (target.delegated) {
+    return {
+      action: 'delegated', roomId: target.roomId,
+      profile: target.profile, cardId: target.cardId,
+    };
+  }
   if (target.roomId === activeThread) return { action: 'lens', lens: target.lens };
   return { action: 'thread', roomId: target.roomId, lens: target.lens };
 }
@@ -58,6 +66,24 @@ export function railTargetsFor(threads) {
       for (const leaf of t.leaves || []) {
         map.set(`leaf:${t.id}:${leaf.delegationId}:${leaf.subagentId}`, {
           roomId: t.id, lens: 'leaf', leaf,
+        });
+      }
+      if (Array.isArray(t.history) && t.history.length) {
+        map.set(`history:${t.id}:${t.owner || t.members[0].profile}`, {
+          roomId: t.id, lens: 'history', history: true,
+          profile: t.owner || t.members[0].profile,
+        });
+      }
+      if (Array.isArray(t.workers) && t.workers.length) {
+        map.set(`worker:${t.id}:${t.owner || t.members[0].profile}`, {
+          roomId: t.id, lens: 'worker', worker: true,
+          profile: t.owner || t.members[0].profile,
+        });
+      }
+      for (const child of t.delegated || []) {
+        map.set(`delegated:${t.id}:${child.profile}:${child.cardId}`, {
+          roomId: t.id, lens: 'delegated', delegated: true,
+          profile: child.profile, cardId: child.cardId,
         });
       }
     }

@@ -611,6 +611,15 @@ export function threadCursorKeys(threads) {
       for (const leaf of thread.leaves || []) {
         keys.push(`leaf:${thread.id}:${leaf.delegationId}:${leaf.subagentId}`);
       }
+      if (Array.isArray(thread.history) && thread.history.length) {
+        keys.push(`history:${thread.id}:${thread.owner || thread.members[0].profile}`);
+      }
+      if (Array.isArray(thread.workers) && thread.workers.length) {
+        keys.push(`worker:${thread.id}:${thread.owner || thread.members[0].profile}`);
+      }
+      for (const child of thread.delegated || []) {
+        keys.push(`delegated:${thread.id}:${child.profile}:${child.cardId}`);
+      }
     }
   }
   return keys;
@@ -741,10 +750,14 @@ export function ThreadSidebar({
       const count = unread[member.name] || 0;
       const work = workerMarks[member.profile] || workerMarks[member.name] || '';
       const leaves = Array.isArray(thread.leaves) ? thread.leaves : [];
+      const history = Array.isArray(thread.history) ? thread.history : [];
+      const workers = Array.isArray(thread.workers) ? thread.workers : [];
+      const delegated = Array.isArray(thread.delegated) ? thread.delegated : [];
       blocks.push({
         kind: 'solo',
         key: threadKey,
         threadId: thread.id,
+        owner: thread.owner || member.profile,
         name: member.name,
         label: member.name.split(' · ')[0],
         color: tabAvatarColor(member, skinMap),
@@ -755,8 +768,9 @@ export function ThreadSidebar({
           status: st, count, needsApproval: isActive && approvalNames.has(member.name), tick, t,
           work,
         }),
-        rows: THREAD_BUTTON_ROWS + leaves.length,
-        leaves,
+        rows: THREAD_BUTTON_ROWS + leaves.length
+          + (history.length ? 1 : 0) + (workers.length ? 1 : 0) + delegated.length,
+        leaves, history, workers, delegated,
       });
     }
   }
@@ -808,7 +822,12 @@ export function ThreadSidebar({
   const visibleSignature = visible.map((block) => {
     const members = (block.members || []).map((member) => member.key).join(',');
     const leaves = (block.leaves || []).map((leaf) => `${leaf.delegationId}:${leaf.subagentId}`).join(',');
-    return members ? `${block.key}:${members}` : (leaves ? `${block.key}:${leaves}` : block.key);
+    const history = (block.history || []).length;
+    const workers = (block.workers || []).map((w) => `${w.kind}:${w.status}`).join(',');
+    const delegated = (block.delegated || []).map((c) => `${c.profile}:${c.cardId}`).join(',');
+    return members
+      ? `${block.key}:${members}`
+      : `${block.key}:${leaves}|${history}|${workers}|${delegated}`;
   }).join('\u001f');
   const hasAbove = scroll > 0;
   const lastVisibleIdx = visible.length ? blocks.indexOf(visible[visible.length - 1]) : 0;
@@ -823,6 +842,30 @@ export function ThreadSidebar({
       for (const leaf of block.leaves || []) {
         clickRows.push({
           key: `leaf:${block.threadId}:${leaf.delegationId}:${leaf.subagentId}`,
+          start: clickY,
+          rows: 1,
+        });
+        clickY += 1;
+      }
+      if ((block.history || []).length) {
+        clickRows.push({
+          key: `history:${block.threadId}:${block.owner || block.name}`,
+          start: clickY,
+          rows: 1,
+        });
+        clickY += 1;
+      }
+      if ((block.workers || []).length) {
+        clickRows.push({
+          key: `worker:${block.threadId}:${block.owner || block.name}`,
+          start: clickY,
+          rows: 1,
+        });
+        clickY += 1;
+      }
+      for (const child of block.delegated || []) {
+        clickRows.push({
+          key: `delegated:${block.threadId}:${child.profile}:${child.cardId}`,
           start: clickY,
           rows: 1,
         });
@@ -914,7 +957,8 @@ export function ThreadSidebar({
     const leafRows = (block.leaves || []).map((leaf, i) => {
       const leafKey = `leaf:${block.threadId}:${leaf.delegationId}:${leaf.subagentId}`;
       const pending = cursor === leafKey;
-      const leafLabel = fitText(leaf.goal || leaf.subagentId || 'leaf', leafWidth).padEnd(leafWidth, ' ');
+      const indent = leaf.nested ? '    ' : '  ';
+      const leafLabel = fitText(leaf.goal || leaf.subagentId || 'leaf', leafWidth - (leaf.nested ? 2 : 0)).padEnd(leafWidth, ' ');
       return React.createElement(Box, {
         key: `leaf-${block.key}-${i}`,
         width: buttonWidth,
@@ -923,10 +967,33 @@ export function ThreadSidebar({
         height: 1,
         flexDirection: 'row',
       },
-        React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.muted, dimColor: !pending }, '  🍃 '),
+        React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.muted, dimColor: !pending }, `${indent}🍃 `),
         React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.text, bold: pending, underline: pending, wrap: 'truncate-end' }, leafLabel));
     });
-    return [button, ...leafRows];
+    const subRow = (key, glyph, label, pending) => React.createElement(Box, {
+      key,
+      width: buttonWidth,
+      marginLeft: metrics.inset,
+      flexShrink: 0,
+      height: 1,
+      flexDirection: 'row',
+    },
+      React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.muted, dimColor: !pending }, `  ${glyph} `),
+      React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.text, bold: pending, underline: pending, wrap: 'truncate-end' },
+        fitText(label, leafWidth).padEnd(leafWidth, ' ')));
+    const historyRows = (block.history || []).length
+      ? [subRow(`history-${block.key}`, '⧗', `history · ${block.history.length}`,
+        cursor === `history:${block.threadId}:${block.owner}`)]
+      : [];
+    const workerRows = (block.workers || []).length
+      ? [subRow(`worker-${block.key}`, '🐝', `worker · ${block.workers[0].kind || 'compute'}`,
+        cursor === `worker:${block.threadId}:${block.owner}`)]
+      : [];
+    const delegatedRows = (block.delegated || []).map((child, i) => subRow(
+      `delegated-${block.key}-${i}`, '↳', child.profile || child.cardId,
+      cursor === `delegated:${block.threadId}:${child.profile}:${child.cardId}`,
+    ));
+    return [button, ...leafRows, ...historyRows, ...workerRows, ...delegatedRows];
   };
   const renderGroupBox = (block) => {
     const buttonWidth = metrics.memberWidth;

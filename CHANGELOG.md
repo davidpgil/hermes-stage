@@ -4,6 +4,38 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.0] - 2026-12-25
+
+### Added
+
+- Delegated leaf steering. The leaf panel now carries a composer that sends a
+  deterministic `Steer leaf <delegation_id>/<subagent_id>: <text>` message to
+  the parent profile's Stage session. The parent model must call
+  `delegate_task(action='steer')`; Stage cannot call that tool, so the request
+  is indirect and not guaranteed.
+- Completed leaf history. `readDelegationHistory` reads the durable
+  `async_delegations` and `resumable_subagents` ledger, and a `history · N`
+  sub-row opens a clickable `LeafHistoryPanel` of recent leaves.
+- Swarm worker reasoning. `readWorkerExecutions` and `readWorkerMessages` read
+  the assignee profile's `worker_executions` and worker session messages, and a
+  `worker · <kind>` sub-row opens a read-only `WorkerPanel`.
+- Delegated profile sub-rows. `readDelegatedProfiles` maps the board's
+  `task_links` parent assignee to child cards, and a `↳ <child>` sub-row opens
+  the child profile's thread.
+- Live room switching. `/stage rooms` lists the registry rooms and
+  `/stage rooms <id>` switches the active room.
+- Nested leaf sub-rows. A leaf whose `parent_session_id` matches another leaf's
+  session is indented under that leaf. Nested leaves are rare because
+  `delegation.max_spawn_depth` defaults to 1.
+- Board comment steering. `/board comment <task_id> <text>` asks the
+  coordinator profile to call the new `stage_comment` plugin-host tool, which
+  dispatches `kanban_comment`. The plugin still never writes the board itself.
+
+### Changed
+
+- The board panel now lists the room's open cards and the comment hint instead
+  of only the first card.
+
 ## [1.21.25] - 2026-12-24
 
 ### Added

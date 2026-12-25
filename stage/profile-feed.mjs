@@ -275,7 +275,7 @@ export function readDelegations(dbPath) {
   try {
     db = openFeedDb(dbPath);
     const delegations = db.prepare(`
-      SELECT delegation_id, state, task_json
+      SELECT delegation_id, parent_session_id, state, task_json
       FROM async_delegations
       WHERE state IN ('running','stalling','finalizing')
     `).all();
@@ -306,6 +306,7 @@ export function readDelegations(dbPath) {
         try { task = JSON.parse(d.task_json || '{}'); } catch { /* ignore */ }
         leaves.push({
           delegationId: d.delegation_id,
+          parentSessionId: d.parent_session_id || '',
           state: d.state,
           subagentId: '',
           sessionId: '',
@@ -317,6 +318,7 @@ export function readDelegations(dbPath) {
       for (const row of rows) {
         leaves.push({
           delegationId: d.delegation_id,
+          parentSessionId: d.parent_session_id || '',
           state: d.state,
           subagentId: row.subagentId,
           sessionId: row.sessionId,
@@ -325,6 +327,7 @@ export function readDelegations(dbPath) {
         });
       }
     }
+    markNestedLeaves(leaves);
     return { active: leaves.length > 0, leaves };
   } catch {
     return { active: false, leaves: [] };
@@ -352,6 +355,128 @@ export function readLeafMessages(dbPath, sessionId, limit = 80) {
   } finally {
     try { db?.close(); } catch { /* the next read retries */ }
   }
+}
+
+/** A leaf is nested when its parent session is another leaf's session. */
+function markNestedLeaves(leaves) {
+  const sessionIds = new Set(leaves.map((leaf) => leaf.sessionId).filter(Boolean));
+  for (const leaf of leaves) {
+    leaf.nested = Boolean(
+      leaf.parentSessionId && sessionIds.has(leaf.parentSessionId)
+      && leaf.parentSessionId !== leaf.sessionId,
+    );
+  }
+  return leaves;
+}
+
+/**
+ * Recent delegation rows, including completed and failed ones. The live leaf
+ * rows come from readDelegations; this history keeps the durable ledger so a
+ * finished leaf stays reachable after its live state clears.
+ */
+export function readDelegationHistory(dbPath, limit = 20) {
+  if (!dbPath || !existsSync(dbPath)) return [];
+  let db = null;
+  try {
+    db = openFeedDb(dbPath);
+    const cap = Math.max(1, Math.min(100, Number(limit) || 20));
+    const delegations = db.prepare(`
+      SELECT delegation_id, parent_session_id, state, task_json, result_json,
+             dispatched_at, completed_at, updated_at
+      FROM async_delegations
+      ORDER BY COALESCE(completed_at, updated_at, dispatched_at) DESC
+      LIMIT ?
+    `).all(cap);
+    if (!delegations.length) return [];
+    const subagents = db.prepare(`
+      SELECT subagent_id, state, record_json, created_at, updated_at
+      FROM resumable_subagents
+      ORDER BY COALESCE(updated_at, created_at) DESC
+      LIMIT ?
+    `).all(cap * 4);
+    const byDelegation = new Map();
+    for (const row of subagents) {
+      let rec = null;
+      try { rec = JSON.parse(row.record_json || '{}'); } catch { continue; }
+      const id = rec.delegation_id || '';
+      if (!id) continue;
+      if (!byDelegation.has(id)) byDelegation.set(id, []);
+      byDelegation.get(id).push({
+        subagentId: row.subagent_id || rec.subagent_id || '',
+        sessionId: rec.session_id || '',
+        goal: rec.goal || '',
+        outcome: rec.outcome || '',
+        state: row.state || '',
+      });
+    }
+    const leaves = [];
+    for (const d of delegations) {
+      let task = {};
+      try { task = JSON.parse(d.task_json || '{}'); } catch { /* ignore */ }
+      const rows = byDelegation.get(d.delegation_id) || [];
+      const at = Number(d.completed_at || d.updated_at || d.dispatched_at || 0);
+      if (!rows.length) {
+        leaves.push({
+          delegationId: d.delegation_id,
+          parentSessionId: d.parent_session_id || '',
+          state: d.state,
+          subagentId: '',
+          sessionId: '',
+          goal: task.goal || '',
+          outcome: '',
+          at,
+        });
+        continue;
+      }
+      for (const row of rows) {
+        leaves.push({
+          delegationId: d.delegation_id,
+          parentSessionId: d.parent_session_id || '',
+          state: row.state || d.state,
+          subagentId: row.subagentId,
+          sessionId: row.sessionId,
+          goal: row.goal || task.goal || '',
+          outcome: row.outcome,
+          at,
+        });
+      }
+    }
+    return markNestedLeaves(leaves);
+  } catch {
+    return [];
+  } finally {
+    try { db?.close(); } catch { /* the next read retries */ }
+  }
+}
+
+/** Worker executions recorded by the profile's admission worker. */
+export function readWorkerExecutions(dbPath, limit = 20) {
+  if (!dbPath || !existsSync(dbPath)) return [];
+  let db = null;
+  try {
+    db = openFeedDb(dbPath);
+    const cap = Math.max(1, Math.min(100, Number(limit) || 20));
+    return db.prepare(`
+      SELECT execution_id, session_id, kind, status
+      FROM worker_executions
+      ORDER BY rowid DESC
+      LIMIT ?
+    `).all(cap).map((row) => ({
+      executionId: String(row.execution_id || ''),
+      sessionId: String(row.session_id || ''),
+      kind: String(row.kind || ''),
+      status: String(row.status || ''),
+    }));
+  } catch {
+    return [];
+  } finally {
+    try { db?.close(); } catch { /* the next read retries */ }
+  }
+}
+
+/** Read-only messages for one worker session, including reasoning. */
+export function readWorkerMessages(dbPath, sessionId, limit = 80) {
+  return readLeafMessages(dbPath, sessionId, limit);
 }
 
 export function makeFeedBubble({ speaker, icon, text, machine, tag = null, at, id }) {

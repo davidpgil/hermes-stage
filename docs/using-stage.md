@@ -59,8 +59,17 @@ opens that worker's own thread. A profile with live `delegate_task` children
 carries the leaf glyph and a one-row leaf sub-row for each child. The leaf is a
 session under that profile, not a profile button. Clicking a leaf opens a
 read-only reasoning panel sourced from the parent profile's `state.db` subagent
-session. The leaf is not a prompt target; steering requires the parent session's
-`delegate_task(action='steer')`. A member click uses the current member order, so a
+session. The leaf is not a prompt target; the leaf panel's composer sends a
+deterministic `Steer leaf <delegation_id>/<subagent_id>: <text>` message to the
+parent profile's Stage session, and the parent model must call
+`delegate_task(action='steer')`. The request is indirect and not guaranteed.
+A `history · N` sub-row opens a clickable panel of recent completed and failed
+leaves from the durable delegation ledger. A `worker · <kind>` sub-row opens a
+read-only panel of the bee-marked profile's worker session reasoning. A
+`↳ <child>` sub-row opens the child profile's thread for a delegated Kanban
+card. A nested leaf, whose `parent_session_id` matches another leaf's session,
+is indented under that leaf; nested leaves are rare because
+`delegation.max_spawn_depth` defaults to 1. A member click uses the current member order, so a
 notification or speech reorder does not leave the previous occupant on that row. Solo profile buttons touch
 vertically. Clicking a member button opens that member's lens in the current
 thread. Clicking a solo profile button opens that profile's thread. A group
@@ -208,12 +217,15 @@ reply or round budget.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the focused data row.
   **`/quit`** exits and drops the gateway socket at once. Typing `/` in STAGE lists the focused profile's catalog
   plus Stage-local commands, without switching to a profile lens.
-- **`/stage rooms`** lists the registry rooms with their member counts.
+- **`/stage rooms`** lists the registry rooms with their member counts;
+  **`/stage rooms <id>`** switches the active room.
   **`/stage compact`** folds the room state head now. **`/stage swarm`**
   reminds that named workers go on the board and the coordinator synthesizes in Stage.
   A long or stepped STAGE message also offers that. The launcher flags
   `hermes-stage --prompt-size` and `hermes-stage --board` show the prompt-size
-  and room-tagged board panels.
+  and room-tagged board panels. **`/board comment <task_id> <text>`** asks the
+  coordinator profile to call the `stage_comment` plugin-host tool, which
+  dispatches `kanban_comment`; the plugin never writes the board itself.
 - **`/stop`** asks the gateway to stop the room's live work. In a profile lens it
   interrupts only that profile. **`/continue`** grants one more budget after a
   bounded discussion.

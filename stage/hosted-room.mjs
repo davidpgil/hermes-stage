@@ -11,8 +11,8 @@ import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
 import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PENDING_GRACE_MS, pendingCronProfiles } from './cron-watch.mjs';
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
-import { startProfileFeed, recoverRoomReply, readDelegations, readLeafMessages } from './profile-feed.mjs';
-import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, kanbanRoute, kanbanHistoryFor, KANBAN_MIRROR_MS, countNamedRunning } from './kanban-mirror.mjs';
+import { startProfileFeed, recoverRoomReply, readDelegations, readLeafMessages, readDelegationHistory, readWorkerExecutions, readWorkerMessages } from './profile-feed.mjs';
+import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, readDelegatedProfiles, kanbanRoute, kanbanHistoryFor, KANBAN_MIRROR_MS, countNamedRunning } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
@@ -135,6 +135,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const [notice, setNotice] = React.useState('');
   const [workerMarks, setWorkerMarks] = React.useState({});
   const [leavesByProfile, setLeavesByProfile] = React.useState({});
+  const [historyByProfile, setHistoryByProfile] = React.useState({});
+  const [workersByProfile, setWorkersByProfile] = React.useState({});
+  const [delegatedByProfile, setDelegatedByProfile] = React.useState({});
   const flashNotice = useTransientNotice(setNotice);
   const [tick, setTick] = React.useState(0);
   const [online, setOnline] = React.useState(false);
@@ -840,16 +843,27 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         }
         const delegatorMarks = {};
         const leaves = {};
+        const history = {};
+        const workers = {};
         for (const p of profilesRef.current) {
           if (!p.path) continue;
-          const result = readDelegations(`${p.path}/state.db`);
+          const stateDb = `${p.path}/state.db`;
+          const result = readDelegations(stateDb);
           if (result.active) {
             delegatorMarks[p.name] = 'delegator';
             leaves[p.name] = result.leaves;
           }
+          const recent = readDelegationHistory(stateDb, 20);
+          if (recent.length) history[p.name] = recent;
+          const executions = readWorkerExecutions(stateDb, 20);
+          if (executions.length) workers[p.name] = executions;
         }
+        const delegated = readDelegatedProfiles(dbPath);
         setWorkerMarks({ ...next, ...delegatorMarks });
         setLeavesByProfile(leaves);
+        setHistoryByProfile(history);
+        setWorkersByProfile(workers);
+        setDelegatedByProfile(delegated);
         if (!swarmLoadWarnedRef.current && countNamedRunning(dbPath) > 0) {
           swarmLoadWarnedRef.current = true;
           setNotice('Kanban workers are running on this gateway. Keep one Stage process; do not edit their tree.');
@@ -1842,15 +1856,31 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       if (thread.group) return thread;
       const profile = thread.owner || (thread.members && thread.members[0] && thread.members[0].profile);
       const leaves = (leavesByProfile[profile] || []).map((leaf) => ({ ...leaf, profile }));
-      return leaves.length ? { ...thread, leaves } : thread;
+      const history = historyByProfile[profile] || [];
+      const workers = workersByProfile[profile] || [];
+      const delegated = delegatedByProfile[profile] || [];
+      if (!leaves.length && !history.length && !workers.length && !delegated.length) return thread;
+      return { ...thread, leaves, history, workers, delegated };
     });
     return orderThreadsByRecency(withLeaves, bubbles, notifiedAt, threadMaps.lastAt);
-  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, threadMaps, notifiedAt, leavesByProfile]);
+  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, threadMaps, notifiedAt, leavesByProfile, historyByProfile, workersByProfile, delegatedByProfile]);
 
   const readLeaf = React.useCallback((profile, sessionId) => {
     const row = profilesRef.current.find((p) => p.name === profile);
     if (!row || !row.path) return [];
     return readLeafMessages(`${row.path}/state.db`, sessionId);
+  }, []);
+
+  const readWorker = React.useCallback((profile, sessionId) => {
+    const row = profilesRef.current.find((p) => p.name === profile);
+    if (!row || !row.path) return [];
+    return readWorkerMessages(`${row.path}/state.db`, sessionId);
+  }, []);
+
+  const readHistory = React.useCallback((profile) => {
+    const row = profilesRef.current.find((p) => p.name === profile);
+    if (!row || !row.path) return [];
+    return readDelegationHistory(`${row.path}/state.db`, 20);
   }, []);
 
   // Activity model for the all-profile panel: one row per install profile with
@@ -1881,7 +1911,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     bootElapsed: Math.max(0, Math.floor((Date.now() - bootAtRef.current) / 1000)),
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     profileSkins: profileSkinsRef.current, skinRevision,
-    bots: botsRef.current, tools, thinking, unread, clearUnread, notifiedAt, readLeaf, leavesByProfile,
+    bots: botsRef.current, tools, thinking, unread, clearUnread, notifiedAt, readLeaf, readWorker, readHistory,
+    leavesByProfile, historyByProfile, workersByProfile, delegatedByProfile, rooms: registryRooms,
     threadUnread: threadMaps.unread, threadLastAt: threadMaps.lastAt,
     queues, gates: gatesRef.current, capacity, threads: threadList, activity, workerMarks,
     threadId: threadIdRef.current, launchThreadId,

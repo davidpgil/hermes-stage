@@ -713,6 +713,38 @@ _STAGE_ROOMS_SCHEMA = {
 }
 
 
+_STAGE_COMMENT_SCHEMA = {
+    "name": "stage_comment",
+    "description": (
+        "Append a comment to a Kanban card through the plugin host's "
+        "kanban_comment dispatch. The plugin never writes the board directly; "
+        "the board tool owns the write."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "task_id": {"type": "string", "description": "Kanban card id to comment on."},
+            "body": {"type": "string", "description": "Comment body (markdown supported)."},
+        },
+        "required": ["task_id", "body"],
+    },
+}
+
+
+def _handle_stage_comment(args: dict, **kwargs) -> str:
+    task_id = str(args.get("task_id") or "").strip()
+    body = str(args.get("body") or "").strip()
+    if not task_id or not body:
+        return json.dumps({"error": "task_id and body are required"})
+    if _CTX is None:
+        return json.dumps({"error": "plugin host unavailable"})
+    try:
+        result = _CTX.dispatch_tool("kanban_comment", {"task_id": task_id, "body": body})
+    except Exception as exc:
+        return json.dumps({"error": f"kanban_comment failed: {exc}"})
+    return json.dumps({"task_id": task_id, "result": result}, ensure_ascii=False)
+
+
 def register(ctx) -> None:
     global _CTX
     _CTX = ctx
@@ -770,6 +802,14 @@ def register(ctx) -> None:
         handler=_handle_board_state,
         description=_BOARD_STATE_SCHEMA["description"],
         emoji="🗂",
+    )
+    ctx.register_tool(
+        name="stage_comment",
+        toolset="hermes-stage",
+        schema=_STAGE_COMMENT_SCHEMA,
+        handler=_handle_stage_comment,
+        description=_STAGE_COMMENT_SCHEMA["description"],
+        emoji="💬",
     )
     try:
         ctx.register_skill(
