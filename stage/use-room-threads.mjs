@@ -4,13 +4,17 @@
  * Extracted from hosted-room.mjs.
  */
 import React from 'react';
-import { buildTheme, displayName, profileIcon, skinPassAck, mergeGroupTranscript } from './stage-model.mjs';
+import { buildTheme, displayName, profileIcon, skinPassAck, mergeGroupTranscript, isBubbleForMember } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { writeGroup } from './group-write.mjs';
 import { readRooms, roomDbPath, threadOwner, threadsModel } from './room-registry.mjs';
 import { orderThreadsByRecency } from './rail.mjs';
 import { DEFAULT_HOME, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
+
+export function hasPendingTurn(bubbles) {
+  return Array.isArray(bubbles) && bubbles.some((b) => b && b.done === false);
+}
 
 export function useRoomThreads({
   profilesRef,
@@ -148,17 +152,29 @@ export function useRoomThreads({
     const threadId = threadIdRef.current;
     const current = [...membersRef.current.values()].map((m) => m.profile);
     if (current.length <= 1) return;
+    if (hasPendingTurn(bubbles)) return;
     const owner = threadOwner(threadId);
     const keep = owner && current.includes(owner) ? owner : current[0];
     const leaving = current.filter((profile) => profile !== keep);
     const groupDialogue = client && typeof client.exportDialogueState === 'function'
       ? client.exportDialogueState()
       : { dialogue: [], memberCursors: {} };
-    const rebuilt = dialogueFromBubbles(bubbles, [...membersRef.current.values()]);
-    const dialogue = [...(groupDialogue.dialogue || []), ...rebuilt];
+    const groupEntries = groupDialogue.dialogue || [];
+    const members = [...membersRef.current.values()];
     for (const profile of leaving) {
       try {
-        mergeGroupTranscript({ bubbles, dialogue, profile });
+        const cursor = (groupDialogue.memberCursors && groupDialogue.memberCursors[profile]) || 0;
+        const atCursor = groupEntries.find((entry) => Number(entry.seq) === cursor);
+        const joinAt = cursor > 0 ? (atCursor ? Number(atCursor.at) || 0 : 0) : 0;
+        const member = membersRef.current.get(`m-${profile}`)
+          || members.find((m) => m && m.profile === profile);
+        const memberName = member ? member.name : profile;
+        const memberBubbles = bubbles.filter((bubble) => isBubbleForMember(bubble, profile, memberName));
+        const rebuilt = dialogueFromBubbles(memberBubbles, members);
+        const dialogue = [...(groupDialogue.dialogue || []), ...rebuilt];
+        mergeGroupTranscript({
+          bubbles: memberBubbles, dialogue, profile, joinAt, memberName,
+        });
       } catch (e) {
         setNotice(`merge: ${e.message}`);
       }

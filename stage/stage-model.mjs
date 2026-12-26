@@ -135,32 +135,55 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
  * zero so the merged dialogue is delivered on the next turn; the prompt planner
  * still applies the bounded 32K/8K caps.
  */
-export function mergeGroupTranscript({ bubbles = [], dialogue = [], profile, basePath = ROOM_STATE_PATH } = {}) {
+export function isBubbleForMember(bubble, profile, memberName = '') {
+  if (!bubble) return false;
+  if (bubble.speaker === memberName || bubble.profile === profile) return true;
+  if (Array.isArray(bubble.targets) && (bubble.targets.includes(memberName) || bubble.targets.includes(profile))) return true;
+  return false;
+}
+
+export function mergeGroupTranscript({ bubbles = [], dialogue = [], profile, memberName = '', basePath = ROOM_STATE_PATH, joinAt = 0 } = {}) {
   if (!profile) return null;
   const path = roomStatePathFor(threadIdFor(profile), basePath);
   if (!path) return null;
   const snap = loadRoomSnapshot(path);
+  const atSeconds = (value) => {
+    const n = Number(value) || 0;
+    return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+  };
+  const isForMember = (entry) => {
+    if (!entry) return false;
+    if (entry.kind === 'member' && entry.profile === profile) return true;
+    if (Array.isArray(entry.addresses)) return entry.addresses.includes(profile);
+    return true;
+  };
+  const filteredDialogue = (Array.isArray(dialogue) ? dialogue : [])
+    .filter((entry) => entry && entry.text && isForMember(entry) && atSeconds(entry.at) >= joinAt);
+  const memberTexts = new Set(filteredDialogue.map((entry) => entry.text));
+  const filteredBubbles = (Array.isArray(bubbles) ? bubbles : []).filter((bubble) => (
+    isBubbleForMember(bubble, profile, memberName) || memberTexts.has(bubble && bubble.text)
+  ));
   const byId = new Map();
   for (const bubble of snap.bubbles) {
     if (bubble && bubble.id) byId.set(bubble.id, bubble);
   }
-  for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
+  for (const bubble of filteredBubbles) {
     if (bubble && bubble.id && !byId.has(bubble.id)) byId.set(bubble.id, bubble);
   }
   const mergedBubbles = [...byId.values()].sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
   const keyOf = (entry) => [
     entry && entry.kind, entry && entry.speaker, entry && entry.profile,
-    entry && entry.at, entry && entry.text,
+    atSeconds(entry && entry.at), entry && entry.text,
   ].join('|');
   const byKey = new Map();
   for (const entry of snap.dialogue) {
     if (entry && entry.text) byKey.set(keyOf(entry), entry);
   }
-  for (const entry of Array.isArray(dialogue) ? dialogue : []) {
-    if (entry && entry.text && !byKey.has(keyOf(entry))) byKey.set(keyOf(entry), entry);
+  for (const entry of filteredDialogue) {
+    if (!byKey.has(keyOf(entry))) byKey.set(keyOf(entry), entry);
   }
   const mergedDialogue = [...byKey.values()]
-    .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
+    .sort((a, b) => atSeconds(a.at) - atSeconds(b.at))
     .map((entry, index) => ({ ...entry, seq: index + 1 }));
   const memberCursors = { ...snap.memberCursors, [profile]: 0 };
   saveRoomState(mergedBubbles, {

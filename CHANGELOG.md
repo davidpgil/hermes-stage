@@ -4,6 +4,19 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.6] - 2026-12-26
+
+### Fixed
+
+- A quiet group no longer dissolves while a member turn is pending. The 30 s
+  sweep retries after the turn settles, so the pending bubble is not merged as
+  an interrupted empty reply.
+- Group merge now copies only the conversation addressed to the leaving member
+  and that member's own replies, not the entire group history. The join boundary
+  includes the message that pulled the member in.
+- Dialogue timestamps are normalized to seconds for deduplication, so rebuilt
+  and authoritative entries do not duplicate the same reply.
+
 ## [1.22.5] - 2026-12-26
 
 ### Changed
