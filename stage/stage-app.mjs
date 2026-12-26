@@ -15,7 +15,7 @@ export { stageWidths };
 import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, boardPanelRows, ActivityPanel, LeafPanel, LeafHistoryPanel, WorkerPanel } from './status-board.mjs';
 import { wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, COMPOSER_MAX_LINES } from './composer.mjs';
 import { ComposerHost, createComposerStore, slashModel } from './composer-host.mjs';
-import { expandTokens, stripPasteChips } from './paste.mjs';
+import { expandTokens, stripPasteChips, graphemeLength } from './paste.mjs';
 import { streamDisplay as streamDisplayOf, displayTextFor as displayTextForOf, bubbleCopyText as bubbleCopyTextOf, bubbleProps as bubblePropsOf, bubbleHeight } from './stage-transcript.mjs';
 import { PickerMenu } from './stage-menus.mjs';
 import { ApprovalSpacer, TranscriptFiller } from './stage-panels.mjs';
@@ -1067,7 +1067,7 @@ function Stage({ redraw } = {}) {
     }
     if (menuKind === 'slash') {
       const next = `${item.text} `;
-      draft.setText(next, next.length);
+      draft.setText(next, graphemeLength(next));
       setSlashOpen(false);
       setSlashIndex(0);
       return true;

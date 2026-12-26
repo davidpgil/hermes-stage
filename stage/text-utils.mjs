@@ -7,6 +7,27 @@ export function graphemes(value) {
   return Array.from(graphemeSegmenter.segment(String(value)), (part) => part.segment);
 }
 
+/** Code-unit offset for a grapheme index. */
+export function graphemeOffset(value, index) {
+  const chars = graphemes(value);
+  const limit = Math.max(0, Math.min(Number(index) || 0, chars.length));
+  let offset = 0;
+  for (let i = 0; i < limit; i += 1) offset += chars[i].length;
+  return offset;
+}
+
+/** Grapheme index for a code-unit offset. */
+export function graphemeIndex(value, offset) {
+  const chars = graphemes(value);
+  const target = Math.max(0, Math.min(Number(offset) || 0, String(value ?? '').length));
+  let pos = 0;
+  for (let i = 0; i < chars.length; i += 1) {
+    if (pos >= target) return i;
+    pos += chars[i].length;
+  }
+  return chars.length;
+}
+
 /** Slice a string by grapheme count, without a truncation marker. */
 export function sliceGraphemes(value, max) {
   const limit = Math.max(0, Math.floor(Number(max) || 0));

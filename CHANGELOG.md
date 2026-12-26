@@ -18,6 +18,10 @@ All notable changes to Hermes Stage are documented here. The format follows
   connection boot and reconnect to `room-boot.mjs`, approval cards to
   `room-approvals.mjs`, discussion queues to `room-queues.mjs`, and the
   keyboard handler to `stage-input.mjs`.
+- Composer cursor: the draft cursor is a grapheme index across `composer.mjs`,
+  `composer-host.mjs`, `commands.mjs`, and `stage-input.mjs`. Emoji and
+  combining characters move, delete, and replace as one cell; paste-chip
+  offsets are converted at the boundary.
 
 ## [1.22.1] - 2026-12-25
 

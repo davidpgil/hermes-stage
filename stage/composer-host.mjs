@@ -12,7 +12,7 @@ import { slashCatalogItems, composerToken, isAtWord, isPathWord, mergeAtItems } 
 import { ComposerView, layoutComposer, sanitizeComposerInput, wordLeft, wordRight } from './composer.mjs';
 import { scrollbarLines } from './transcript-model.mjs';
 import { measureBox } from './box-metrics.mjs';
-import { ansiFg, sliceGraphemes } from './text-utils.mjs';
+import { ansiFg, sliceGraphemes, graphemeOffset, graphemeIndex } from './text-utils.mjs';
 import {
   shouldCollapsePaste, pasteTokenLabel, pasteChips, shiftSpan, expandPasteChip,
   collapsePasteSpan, capPasteBody, graphemeLength,
@@ -84,7 +84,8 @@ export function createComposerStore(depsRef) {
 
   const commit = (next, caret) => {
     text = String(next ?? '');
-    cursor = caret == null ? text.length : Math.max(0, Math.min(caret, text.length));
+    const len = graphemeLength(text);
+    cursor = caret == null ? len : Math.max(0, Math.min(caret, len));
     emit();
   };
 
@@ -99,7 +100,7 @@ export function createComposerStore(depsRef) {
     const before = text;
     const beforeCursor = cursor;
     const value = typeof next === 'function' ? next(before) : String(next ?? '');
-    const nextCaret = caret == null ? value.length : Math.max(0, Math.min(caret, value.length));
+    const nextCaret = caret == null ? graphemeLength(value) : Math.max(0, Math.min(caret, graphemeLength(value)));
     if (record && (value !== before || nextCaret !== beforeCursor)) {
       pushUndo();
       if (span) span = shiftSpan(before, value, span);
@@ -114,12 +115,13 @@ export function createComposerStore(depsRef) {
   const insertText = (raw, record = true) => {
     const value = sanitizeComposerInput(raw);
     if (!value) return;
+    const cursorOffset = graphemeOffset(text, cursor);
     if (!span) {
       const chip = pasteChips(text, tokens)
-        .find((entry) => cursor > entry.at && cursor < entry.at + entry.token.label.length);
+        .find((entry) => cursorOffset > entry.at && cursorOffset < entry.at + entry.token.label.length);
       if (chip) {
         const labelLen = chip.token.label.length;
-        const offset = Math.max(0, Math.min(labelLen, cursor - chip.at));
+        const offset = Math.max(0, Math.min(labelLen, cursorOffset - chip.at));
         const expanded = expandPasteChip(text, chip.at, tokens);
         if (expanded) {
           const bodyLen = Math.max(0, expanded.span.end - expanded.span.start);
@@ -128,12 +130,13 @@ export function createComposerStore(depsRef) {
           tokens = expanded.tokens;
           span = { start: expanded.span.start, end: expanded.span.end + value.length };
           const next = expanded.value.slice(0, bodyCursor) + value + expanded.value.slice(bodyCursor);
-          setText(next, bodyCursor + value.length, false);
+          setText(next, graphemeIndex(next, bodyCursor + value.length), false);
           return;
         }
       }
     }
-    setText(text.slice(0, cursor) + value + text.slice(cursor), cursor + value.length, record);
+    const at = graphemeOffset(text, cursor);
+    setText(text.slice(0, at) + value + text.slice(at), cursor + graphemeLength(value), record);
   };
 
   const paste = (raw) => {
@@ -142,6 +145,7 @@ export function createComposerStore(depsRef) {
     const d = deps();
     if (d.isBlocked && d.isBlocked()) return;
     if (d.onPasteDismiss) d.onPasteDismiss();
+    const cursorOffset = graphemeOffset(text, cursor);
     if (span) {
       const spanText = text.slice(span.start, span.end);
       const remaining = MAX_PASTE_CHARS - graphemeLength(spanText);
@@ -153,7 +157,7 @@ export function createComposerStore(depsRef) {
         body = sliceGraphemes(body, remaining);
         d.notify?.(`paste truncated to ${MAX_PASTE_CHARS} characters`);
       }
-      setText(text.slice(0, cursor) + body + text.slice(cursor), cursor + body.length, true);
+      setText(text.slice(0, cursorOffset) + body + text.slice(cursorOffset), cursor + graphemeLength(body), true);
       return;
     }
     const lineCount = body.split('\n').length;
@@ -168,10 +172,10 @@ export function createComposerStore(depsRef) {
       }
       const label = pasteTokenLabel(capped, capped.split('\n').length);
       const token = { kind: 'paste', label, text: capped };
-      const before = pasteChips(text, tokens).filter((chip) => chip.at < cursor).length;
+      const before = pasteChips(text, tokens).filter((chip) => chip.at < cursorOffset).length;
       pushUndo();
       tokens = [...tokens.slice(0, before), token, ...tokens.slice(before)];
-      setText(text.slice(0, cursor) + label + text.slice(cursor), cursor + label.length, false);
+      setText(text.slice(0, cursorOffset) + label + text.slice(cursorOffset), cursor + graphemeLength(label), false);
       return;
     }
     insertText(body);
@@ -196,54 +200,61 @@ export function createComposerStore(depsRef) {
       pushUndo();
       tokens = collapsed.tokens;
       span = null;
-      setText(collapsed.value, collapsed.cursor, false);
+      setText(collapsed.value, graphemeIndex(collapsed.value, collapsed.cursor), false);
       return true;
     }
-    const expanded = expandPasteChip(text, cursor, tokens);
+    const cursorOffset = graphemeOffset(text, cursor);
+    const expanded = expandPasteChip(text, cursorOffset, tokens);
     if (!expanded) return false;
     pushUndo();
     tokens = expanded.tokens;
     span = expanded.span;
-    setText(expanded.value, expanded.cursor, false);
+    setText(expanded.value, graphemeIndex(expanded.value, expanded.cursor), false);
     return true;
   };
 
   const deleteBackward = (word = false) => {
     if (cursor <= 0) return;
+    const cursorOffset = graphemeOffset(text, cursor);
     if (!span) {
-      const from = word ? wordLeft(text, cursor) : cursor - 1;
+      const fromGrapheme = word ? wordLeft(text, cursor) : cursor - 1;
+      const from = graphemeOffset(text, fromGrapheme);
       const chip = pasteChips(text, tokens)
-        .find((entry) => from < entry.at + entry.token.label.length && cursor > entry.at);
+        .find((entry) => from < entry.at + entry.token.label.length && cursorOffset > entry.at);
       if (chip) {
         pushUndo();
         tokens = tokens.filter((token) => token !== chip.token);
-        setText(text.slice(0, chip.at) + text.slice(chip.at + chip.token.label.length), chip.at, false);
+        setText(text.slice(0, chip.at) + text.slice(chip.at + chip.token.label.length), graphemeIndex(text, chip.at), false);
         return;
       }
     }
-    const start = word ? wordLeft(text, cursor) : cursor - 1;
-    setText(text.slice(0, start) + text.slice(cursor), start, true);
+    const startGrapheme = word ? wordLeft(text, cursor) : cursor - 1;
+    const start = graphemeOffset(text, startGrapheme);
+    setText(text.slice(0, start) + text.slice(cursorOffset), startGrapheme, true);
   };
 
   const deleteForward = (word = false) => {
-    if (cursor >= text.length) return;
+    if (cursor >= graphemeLength(text)) return;
+    const cursorOffset = graphemeOffset(text, cursor);
     if (!span) {
-      const to = word ? wordRight(text, cursor) : cursor + 1;
+      const toGrapheme = word ? wordRight(text, cursor) : cursor + 1;
+      const to = graphemeOffset(text, toGrapheme);
       const chip = pasteChips(text, tokens)
-        .find((entry) => cursor < entry.at + entry.token.label.length && to > entry.at);
+        .find((entry) => cursorOffset < entry.at + entry.token.label.length && to > entry.at);
       if (chip) {
         pushUndo();
         tokens = tokens.filter((token) => token !== chip.token);
-        setText(text.slice(0, chip.at) + text.slice(chip.at + chip.token.label.length), chip.at, false);
+        setText(text.slice(0, chip.at) + text.slice(chip.at + chip.token.label.length), graphemeIndex(text, chip.at), false);
         return;
       }
     }
-    const end = word ? wordRight(text, cursor) : cursor + 1;
-    setText(text.slice(0, cursor) + text.slice(end), cursor, true);
+    const endGrapheme = word ? wordRight(text, cursor) : cursor + 1;
+    const end = graphemeOffset(text, endGrapheme);
+    setText(text.slice(0, cursorOffset) + text.slice(end), cursor, true);
   };
 
   const moveCursor = (next) => {
-    cursor = Math.max(0, Math.min(Number(next) || 0, text.length));
+    cursor = Math.max(0, Math.min(Number(next) || 0, graphemeLength(text)));
     emit();
   };
 
@@ -283,14 +294,14 @@ export function createComposerStore(depsRef) {
       historyIndex = null;
       tokens = historyTokens.map((token) => ({ ...token }));
       span = historySpan ? { ...historySpan } : null;
-      commit(historyDraft, historyDraft.length);
+      commit(historyDraft, graphemeLength(historyDraft));
       return;
     }
     if (historyIndex < 0) historyIndex = 0;
     const entry = entries[historyIndex];
     tokens = entry.pastes.map((p) => ({ kind: 'paste', label: p.label, text: p.text }));
     span = null;
-    commit(entry.text, entry.text.length);
+    commit(entry.text, graphemeLength(entry.text));
   };
 
   const clearPastes = () => {

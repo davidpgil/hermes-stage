@@ -40,7 +40,7 @@ flowchart LR
   Stage -.->|read-only| Board[Kanban board]
 ```
 
-Stage is an Ink host. Member turns run through the gateway. The room file is local. Durable work lives on the Kanban board, not in the transcript. The room driver, hosted-room hooks, event projection, keyboard input, and transcript render helpers are split into small modules so each surface stays testable.
+Stage is an Ink host. Member turns run through the gateway. The room file is local. Durable work lives on the Kanban board, not in the transcript. The room driver, hosted-room hooks, event projection, keyboard input, and transcript render helpers are split into small modules so each surface stays testable. The composer cursor counts grapheme clusters, so an emoji or a combining character edits as one cell.
 
 Current release: **1.22.1**
 

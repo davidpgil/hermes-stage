@@ -1,4 +1,5 @@
 /** Composer command catalogs for Hermes Stage. */
+import { graphemeOffset, graphemeIndex } from './text-utils.mjs';
 
 export const AT_COMMANDS = [
   { display: '@mention', text: '@mention', meta: 'One-time message to a profile', stage: true },
@@ -17,7 +18,7 @@ export const AT_BACK = { display: '‹ Back', text: 'back', meta: 'Close menu', 
 /** Current whitespace-delimited token ending at the cursor. */
 export function composerToken(text, cursor) {
   const raw = String(text || '');
-  const cut = cursor == null ? raw.length : Math.max(0, Math.min(raw.length, Number(cursor) || 0));
+  const cut = cursor == null ? raw.length : graphemeOffset(raw, cursor);
   const head = raw.slice(0, cut);
   const match = head.match(/(\S+)$/);
   return match ? match[1] : '';
@@ -67,17 +68,18 @@ export function mergeAtItems(query, gatewayItems) {
 
 export function replaceComposerToken(text, cursor, replacement) {
   const raw = String(text || '');
-  const cut = cursor == null ? raw.length : Math.max(0, Math.min(raw.length, Number(cursor) || 0));
+  const cut = cursor == null ? raw.length : graphemeOffset(raw, cursor);
   const head = raw.slice(0, cut);
   const tail = raw.slice(cut);
   const match = head.match(/^(.*?)(\S+)$/s);
   if (!match) {
-    return { text: `${replacement}${tail}`, cursor: String(replacement).length };
+    const next = `${replacement}${tail}`;
+    return { text: next, cursor: graphemeIndex(next, String(replacement).length) };
   }
   const rest = tail.match(/^\S+/);
   const leftover = rest ? tail.slice(rest[0].length) : tail;
   const next = `${match[1]}${replacement}${leftover}`;
-  return { text: next, cursor: match[1].length + String(replacement).length };
+  return { text: next, cursor: graphemeIndex(next, match[1].length + String(replacement).length) };
 }
 
 /** Stage-only slash commands the gateway registry does not own. */

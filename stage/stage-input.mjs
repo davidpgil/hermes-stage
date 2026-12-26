@@ -5,6 +5,9 @@
  * key-to-action mapping. The context object carries every value and callback
  * the handler needs.
  */
+import { graphemeOffset, sliceGraphemes } from './text-utils.mjs';
+import { graphemeLength } from './paste.mjs';
+
 export function handleStageInput(input, key, ctx) {
   const {
     redraw,
@@ -112,7 +115,7 @@ export function handleStageInput(input, key, ctx) {
   // Stock readline editing chords. Checked before the menus so they still work
   // while a completion menu is open.
   if (ctrl && lower === 'a') { draft.moveCursor(0); return; }
-  if (ctrl && lower === 'e') { draft.moveCursor(draft.text.length); return; }
+  if (ctrl && lower === 'e') { draft.moveCursor(graphemeLength(draft.text)); return; }
   if (ctrl && lower === 'u') {
     const result = killToLineStart(draft.text, draft.cursor);
     draft.setText(result.value, result.cursor, true);
@@ -132,7 +135,7 @@ export function handleStageInput(input, key, ctx) {
   if (key.meta && lower === 'f') { draft.moveCursor(wordRight(draft.text, draft.cursor)); return; }
   if (key.meta && lower === 'd') { draft.deleteForward(true); return; }
   if (key.home) { draft.moveCursor(0); return; }
-  if (key.end) { draft.moveCursor(draft.text.length); return; }
+  if (key.end) { draft.moveCursor(graphemeLength(draft.text)); return; }
 
   if (pickerOpen) {
     if (key.upArrow) {
@@ -191,13 +194,14 @@ export function handleStageInput(input, key, ctx) {
     if (!inserted) return;
     const base = draft.text;
     const cursor = draft.cursor;
-    const nextText = base.slice(0, cursor) + inserted + base.slice(cursor);
+    const baseOffset = graphemeOffset(base, cursor);
+    const nextText = base.slice(0, baseOffset) + inserted + base.slice(baseOffset);
     draft.insertText(inserted);
     if (slashIndexRef.current !== 0) setSlashIndex(0);
     if (menuKind === 'at' || menuKind === 'path') {
-      const nextQuery = composerToken(nextText, cursor + inserted.length);
+      const nextQuery = composerToken(nextText, cursor + graphemeLength(inserted));
       if (!isAtWord(nextQuery) && !isPathWord(nextQuery)) setSlashOpen(false);
-    } else if (!composerToken(nextText, cursor + inserted.length).startsWith('/')) {
+    } else if (!composerToken(nextText, cursor + graphemeLength(inserted)).startsWith('/')) {
       setSlashOpen(false);
     }
     return;
@@ -238,7 +242,7 @@ export function handleStageInput(input, key, ctx) {
     const cursor = draft.cursor;
     draft.moveCursor(key.leftArrow
       ? (mod ? wordLeft(base, cursor) : Math.max(0, cursor - 1))
-      : (mod ? wordRight(base, cursor) : Math.min(base.length, cursor + 1)));
+      : (mod ? wordRight(base, cursor) : Math.min(graphemeLength(base), cursor + 1)));
     return;
   }
   if (key.upArrow || key.downArrow) {
@@ -256,8 +260,8 @@ export function handleStageInput(input, key, ctx) {
   if (isEnterKey(input, key)) {
     if (ctrl || key.meta || key.shift) { draft.insertText('\n'); return; }
     if (/\\$/.test(draft.text)) {
-      const next = draft.text.slice(0, -1) + '\n';
-      draft.setText(next, next.length, true);
+      const next = sliceGraphemes(draft.text, graphemeLength(draft.text) - 1) + '\n';
+      draft.setText(next, graphemeLength(next), true);
       return;
     }
     submit();
@@ -271,27 +275,28 @@ export function handleStageInput(input, key, ctx) {
   if (!value) return;
   const base = draft.text;
   const cursor = draft.cursor;
-  const tokenStart = cursor === 0 || /\s/.test(base[cursor - 1]);
+  const cursorOffset = graphemeOffset(base, cursor);
+  const tokenStart = cursor === 0 || /\s/.test(base[cursorOffset - 1]);
   const q = value.split(/\s+/)[0] || '';
   const hasSpace = /\s/.test(value);
 
   if (value.startsWith('@') && tokenStart) {
-    draft.setText(base.slice(0, cursor) + value + base.slice(cursor), cursor + value.length, true);
+    draft.setText(base.slice(0, cursorOffset) + value + base.slice(cursorOffset), cursor + graphemeLength(value), true);
     setSlashOpen(!hasSpace);
     setSlashIndex(0);
     return;
   }
 
-  const nextToken = composerToken(base.slice(0, cursor) + value, cursor + value.length);
+  const nextToken = composerToken(base.slice(0, cursorOffset) + value, cursor + graphemeLength(value));
   if (isPathWord(nextToken)) {
-    draft.setText(base.slice(0, cursor) + value + base.slice(cursor), cursor + value.length, true);
+    draft.setText(base.slice(0, cursorOffset) + value + base.slice(cursorOffset), cursor + graphemeLength(value), true);
     setSlashOpen(!hasSpace);
     setSlashIndex(0);
     return;
   }
 
   if (value.startsWith('/') && tokenStart && !base) {
-    draft.setText(base.slice(0, cursor) + value + base.slice(cursor), cursor + value.length, true);
+    draft.setText(base.slice(0, cursorOffset) + value + base.slice(cursorOffset), cursor + graphemeLength(value), true);
     setSlashOpen(!hasSpace && !/^\/(stop|continue)$/i.test(q));
     setSlashIndex(0);
     return;

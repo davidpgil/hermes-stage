@@ -7,56 +7,56 @@ import { graphemes } from './text-utils.mjs';
 const h = React.createElement;
 
 export function wordLeft(text, cursor) {
-  const s = String(text || '');
-  let i = Math.max(0, Math.min(cursor, s.length)) - 1;
-  while (i > 0 && /\s/.test(s[i])) i -= 1;
-  while (i > 0 && !/\s/.test(s[i - 1])) i -= 1;
+  const chars = graphemes(text);
+  let i = Math.max(0, Math.min(Number(cursor) || 0, chars.length)) - 1;
+  while (i > 0 && /\s/.test(chars[i])) i -= 1;
+  while (i > 0 && !/\s/.test(chars[i - 1])) i -= 1;
   return i;
 }
 
 export function wordRight(text, cursor) {
-  const s = String(text || '');
-  let i = Math.max(0, Math.min(cursor, s.length));
-  while (i < s.length && !/\s/.test(s[i])) i += 1;
-  while (i < s.length && /\s/.test(s[i])) i += 1;
+  const chars = graphemes(text);
+  let i = Math.max(0, Math.min(Number(cursor) || 0, chars.length));
+  while (i < chars.length && !/\s/.test(chars[i])) i += 1;
+  while (i < chars.length && /\s/.test(chars[i])) i += 1;
   return i;
 }
 
 export function lineNav(text, cursor, dir) {
-  const s = String(text || '');
-  const pos = Math.max(0, Math.min(cursor, s.length));
-  const start = s.lastIndexOf('\n', pos - 1) + 1;
+  const chars = graphemes(text);
+  const pos = Math.max(0, Math.min(Number(cursor) || 0, chars.length));
+  const start = chars.lastIndexOf('\n', pos - 1) + 1;
   const col = pos - start;
   if (dir < 0) {
     if (start === 0) return null;
-    const prevStart = s.lastIndexOf('\n', start - 2) + 1;
+    const prevStart = chars.lastIndexOf('\n', start - 2) + 1;
     return Math.min(prevStart + col, start - 1);
   }
-  const nextBreak = s.indexOf('\n', pos);
+  const nextBreak = chars.indexOf('\n', pos);
   if (nextBreak < 0) return null;
-  const nextEnd = s.indexOf('\n', nextBreak + 1);
-  const lineEnd = nextEnd < 0 ? s.length : nextEnd;
+  const nextEnd = chars.indexOf('\n', nextBreak + 1);
+  const lineEnd = nextEnd < 0 ? chars.length : nextEnd;
   return Math.min(nextBreak + 1 + col, lineEnd);
 }
 
 export function killToLineStart(value, cursor) {
-  const s = String(value || '');
-  if (cursor <= 0) return { value: s, cursor: 0 };
-  const start = s.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1;
+  const chars = graphemes(value);
+  if (cursor <= 0) return { value: chars.join(''), cursor: 0 };
+  const start = chars.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1;
   const from = start === cursor && cursor > 0 ? start - 1 : start;
-  return { value: s.slice(0, from) + s.slice(cursor), cursor: from };
+  return { value: chars.slice(0, from).join('') + chars.slice(cursor).join(''), cursor: from };
 }
 
 export function killToLineEnd(value, cursor) {
-  const s = String(value || '');
-  const nl = s.indexOf('\n', cursor);
-  const to = nl < 0 ? s.length : nl === cursor ? nl + 1 : nl;
-  return { value: s.slice(0, cursor) + s.slice(to), cursor };
+  const chars = graphemes(value);
+  const nl = chars.indexOf('\n', cursor);
+  const to = nl < 0 ? chars.length : nl === cursor ? nl + 1 : nl;
+  return { value: chars.slice(0, cursor).join('') + chars.slice(to).join(''), cursor };
 }
 
 export function deleteWordForward(value, cursor) {
-  const s = String(value || '');
-  return { value: s.slice(0, cursor) + s.slice(wordRight(s, cursor)), cursor };
+  const chars = graphemes(value);
+  return { value: chars.slice(0, cursor).join('') + chars.slice(wordRight(value, cursor)).join(''), cursor };
 }
 
 /** Strip bracketed-paste markers and normalise CRLF to LF. */
@@ -80,7 +80,8 @@ export const COMPOSER_MAX_LINES = 8;
  */
 export function layoutComposer(value, cursor, width, promptSymbol = '❯', maxLines = COMPOSER_MAX_LINES) {
   const text = String(value == null ? '' : value);
-  const pos = Math.max(0, Math.min(Number(cursor) || 0, text.length));
+  const charsAll = graphemes(text);
+  const pos = Math.max(0, Math.min(Number(cursor) || 0, charsAll.length));
   const prompt = `${String(promptSymbol || '❯')} `;
   const contentWidth = Math.max(6, Number(width) || 20);
   const promptWidth = stringWidth(prompt);
@@ -102,7 +103,7 @@ export function layoutComposer(value, cursor, width, promptSymbol = '❯', maxLi
   };
 
   let offset = 0;
-  for (const glyph of graphemes(text)) {
+  for (const glyph of charsAll) {
     const glyphWidth = stringWidth(glyph);
     if (glyph === '\n') {
       if (!found && pos === offset) {
@@ -111,18 +112,18 @@ export function layoutComposer(value, cursor, width, promptSymbol = '❯', maxLi
         cursorIndex = chars.length;
       }
       commit();
-      offset += glyph.length;
+      offset += 1;
       continue;
     }
     if (used > 0 && used + glyphWidth > capacity) commit();
-    if (!found && pos >= offset && pos < offset + glyph.length) {
+    if (!found && pos === offset) {
       found = true;
       cursorLine = lines.length;
       cursorIndex = chars.length;
     }
     chars.push(glyph);
     used += glyphWidth;
-    offset += glyph.length;
+    offset += 1;
   }
   if (!found) {
     cursorLine = lines.length;
