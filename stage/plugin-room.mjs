@@ -23,6 +23,8 @@ import {
 } from './room-protocol.mjs';
 import { RoomEventStore } from './room-event-store.mjs';
 import { SessionStore } from './room-sessions.mjs';
+import { ApprovalStore } from './room-approvals.mjs';
+import { DiscussionQueue } from './room-queues.mjs';
 import { RoomDialogueLog } from './room-dialogue.mjs';
 import { runDiscussion, finishDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
@@ -84,17 +86,13 @@ export class PluginRoom {
     this.active = new Map();
     this.byAdmission = new Map();
     this.pendingFrames = [];
-    this.approvals = new Map();
-    this.discussions = new Map();
-    this.discussionByEvent = new Map();
-    this.bounded = new Map();
+    this.approvalStore = new ApprovalStore({ rpc, notify: () => this._notify() });
     this.runtimes = new Map();
     this.slashChains = new Map();
     this.turnChains = new Map();
     this.profileSettings = new Map();
     this.catalogCache = new Map();
     this.catalogInflight = new Map();
-    this.failedSubmits = new Map();
     // Each launch gets its own hidden member sessions. Reusing a titled
     // `Group: <room>` session would freeze that session's launch credentials;
     // after a config credential change the gateway refuses its turns
@@ -125,18 +123,27 @@ export class PluginRoom {
       rpc,
       members,
       active: this.active,
-      approvals: this.approvals,
+      approvals: this.approvalStore.approvals,
       sessionCap: SESSION_CAP,
       sessionIdleMs: SESSION_IDLE_MS,
       titleFor: (profile) => this.memberSessionTitles.get(profile) || this.sessionTitle,
       onOpened: (profile) => { void this.refreshRuntime(profile); },
       showsReasoning: (profile) => this.profileShowsReasoning(profile),
     });
+    this.discussionQueue = new DiscussionQueue({
+      runDiscussion: (disc, options) => this.runDiscussion(disc, options),
+      runMember: (disc, member, roundIndex, options) => this.runMember(disc, member, roundIndex, options),
+      onError: (err) => {
+        this._append('member.unavailable', {
+          error: `Discussion failed: ${err.message}`,
+          reason_code: 'discussion_failed',
+        });
+      },
+      notify: () => this._notify(),
+    });
     this.wakeLimiter = new WakeLimiter({ max: WAKE_RATE_MAX, windowMs: WAKE_RATE_WINDOW_MS });
     this.tokenBudget = new HourlyTokenBudget({ limit: ROOM_TOKENS_PER_HOUR });
     this.speakCap = new SpeakCap({ min: SPEAK_CAP_MIN, max: SPEAK_CAP_MAX, start: SPEAK_CAP_START });
-    this.outbound = [];
-    this.outboundBusy = false;
   }
 
   _mintSessionTitle() {
@@ -153,6 +160,13 @@ export class PluginRoom {
   set sessionIdleMs(value) { this.sessionStore.sessionIdleMs = value; }
   get sessionCap() { return this.sessionStore.sessionCap; }
   set sessionCap(value) { this.sessionStore.sessionCap = value; }
+  get approvals() { return this.approvalStore.approvals; }
+  get discussions() { return this.discussionQueue.discussions; }
+  get discussionByEvent() { return this.discussionQueue.discussionByEvent; }
+  get bounded() { return this.discussionQueue.bounded; }
+  get failedSubmits() { return this.discussionQueue.failedSubmits; }
+  get outbound() { return this.discussionQueue.outbound; }
+  get outboundBusy() { return this.discussionQueue.outboundBusy; }
 
   /** Observe newly appended room events without the UI polling the local log. */
   subscribe(listener) {
@@ -192,51 +206,27 @@ export class PluginRoom {
     this.active.clear();
     this.byAdmission.clear();
     this.pendingFrames = [];
-    this.approvals.clear();
-    this.discussions.clear();
-    this.discussionByEvent.clear();
-    this.bounded.clear();
+    this.approvalStore.reset();
+    this.discussionQueue.reset();
     this.runtimes.clear();
     this.slashChains.clear();
     this.turnChains.clear();
     this.catalogCache.clear();
     this.catalogInflight.clear();
-    this.failedSubmits.clear();
     // A reconnect after a config change also needs fresh sessions, not the
     // same launch-frozen credentials.
     this.sessionTitle = this._mintSessionTitle();
     this.memberSessionTitles = new Map();
-    this.outboundBusy = false;
-    this.outbound = [];
     this.speakCap = new SpeakCap({ min: SPEAK_CAP_MIN, max: SPEAK_CAP_MAX, start: SPEAK_CAP_START });
     this._notify();
   }
 
   enqueueDiscussion(disc) {
-    this.outbound.push(disc);
-    this.drainOutbound();
+    this.discussionQueue.enqueue(disc);
   }
 
   drainOutbound() {
-    if (this.outboundBusy) return;
-    const disc = this.outbound.shift();
-    if (!disc) return;
-    this.outboundBusy = true;
-    const startRound = disc.startRound || 0;
-    const startIndex = disc.startIndex || 0;
-    const startProfile = disc.startProfile || '';
-    disc.startRound = 0;
-    disc.startIndex = 0;
-    disc.startProfile = '';
-    this.runDiscussion(disc, { startRound, startIndex, startProfile }).catch((err) => {
-      this._append('member.unavailable', {
-        error: `Discussion failed: ${err.message}`,
-        reason_code: 'discussion_failed',
-      });
-    }).finally(() => {
-      this.outboundBusy = false;
-      this.drainOutbound();
-    });
+    this.discussionQueue.drain();
   }
 
   /** Wake subscribers without appending a log row (an out-of-band state change). */
@@ -413,19 +403,7 @@ export class PluginRoom {
         ...(row.progressAt ? { progress_at: row.progressAt } : {}),
       });
     }
-    const pending = [...this.approvals.values()].map((a) => ({
-      kind: 'approval',
-      request_id: a.request_id,
-      prompt_id: a.prompt_id,
-      execution_generation: a.execution_generation,
-      member_id: a.member.member_id,
-      approval: {
-        tool_name: a.tool_name,
-        command: a.command,
-        description: a.description,
-        choices: a.choices,
-      },
-    }));
+    const pending = this.approvalStore.pending();
     return {
       room: { room_id: this.roomId, name: this.name, members: this.members, next_seq: this.seq + 1 },
       driver_status: { member_activity: activity, pending_actions: pending },
@@ -557,48 +535,13 @@ export class PluginRoom {
     return snap;
   }
 
-  /**
-   * Project the session's pending approval prompts into the room.
-   *
-   * `session.resume` returns `prompts`, the gateway's generation-bound prompt
-   * table: each approval carries `prompt_id` and `execution_generation` — the
-   * exact keys canonical `approval.respond` accepts. `approval.pending` alone
-   * exposes only `request_id`, so answering from it sends a key the canonical
-   * contract rejects (4001 invalid_params, fields ["request_id"]).
-   */
   syncApprovals(member, sessionId, snapshot) {
-    const prompts = Array.isArray(snapshot && snapshot.prompts) ? snapshot.prompts : [];
-    const seen = new Set();
-    for (const prompt of prompts) {
-      if (!prompt || prompt.kind !== 'approval') continue;
-      const id = prompt.prompt_id;
-      if (!id) continue;
-      seen.add(id);
-      this.approvals.set(id, {
-        request_id: id,
-        prompt_id: id,
-        session_id: sessionId,
-        profile: member.profile,
-        member,
-        execution_generation: generationOf(prompt.execution_generation),
-        tool_name: prompt.tool_name || prompt.tool || '',
-        command: prompt.command || prompt.description || '',
-        description: prompt.description || '',
-        choices: Array.isArray(prompt.choices) && prompt.choices.length ? prompt.choices : ['once', 'deny'],
-      });
-    }
-    // A prompt the gateway no longer lists has settled; drop its stale card.
-    for (const [id, approval] of this.approvals) {
-      if (approval.session_id === sessionId && !seen.has(id)) this.approvals.delete(id);
-    }
+    this.approvalStore.sync(member, sessionId, snapshot);
   }
 
   /** Drop every approval card bound to a session that is no longer running. */
   dropApprovalsForSession(sessionId) {
-    for (const [id, approval] of this.approvals) {
-      if (approval.session_id === sessionId) this.approvals.delete(id);
-    }
-    this._notify();
+    this.approvalStore.dropForSession(sessionId);
   }
 
   async stop(cancelId) {
@@ -628,59 +571,26 @@ export class PluginRoom {
   }
 
   async continueDiscussion(eventId) {
-    const disc = this.bounded.get(eventId)
-      || this.discussionByEvent.get(eventId)
-      || this.discussions.get(eventId);
-    if (!disc) throw new Error('discussion is not paused or does not exist');
-    if (disc.cancelled) throw new Error('discussion was stopped');
-    if (!disc.bounded) return {};
-    const resumeRound = disc.pausedRound || 0;
-    const resumeIndex = disc.pausedIndex || 0;
-    const resumeProfile = disc.pausedProfile || '';
-    disc.bounded = false;
-    disc.cancelled = false;
-    disc.messages = 0;
-    disc.pausedRound = 0;
-    disc.pausedIndex = 0;
-    disc.pausedProfile = '';
-    disc.startRound = resumeRound;
-    disc.startIndex = resumeIndex;
-    disc.startProfile = resumeProfile;
-    this.bounded.delete(eventId);
+    const result = await this.discussionQueue.continueDiscussion(eventId);
+    if (!result.resumed) return result;
     this._append('room.activity', {
       status: 'continued',
       reason_code: 'continued',
       discussion_event_id: eventId,
-      thread_id: disc.threadId,
+      thread_id: result.disc.threadId,
     });
-    this.enqueueDiscussion(disc);
-    return { resumed: true, eventId, round: resumeRound, index: resumeIndex, profile: resumeProfile };
+    this.enqueueDiscussion(result.disc);
+    return {
+      resumed: true,
+      eventId,
+      round: result.round,
+      index: result.index,
+      profile: result.profile,
+    };
   }
 
   async approve(action, choice) {
-    const pending = action && typeof action === 'object' ? action : {};
-    const id = pending.request_id || pending.prompt_id;
-    const found = this.approvals.get(id);
-    if (!found) throw new Error('approval is no longer pending');
-    // Coerce again so a card built before the coercion, or a caller-supplied
-    // card, still accepts a numeric string generation.
-    const generation = generationOf(found.execution_generation);
-    if (!Number.isFinite(generation)) {
-      throw new Error('approval is missing its execution generation');
-    }
-    // The canonical contract is session_id, execution_generation, prompt_id and
-    // choice. `profile` is an optional routing field used by named-profile
-    // gateways; `request_id` is refused as an unknown key.
-    await this.rpc('approval.respond', {
-      session_id: found.session_id,
-      profile: found.profile,
-      execution_generation: generation,
-      prompt_id: found.prompt_id,
-      choice,
-    });
-    this.approvals.delete(found.request_id);
-    this._notify();
-    return { choice };
+    return this.approvalStore.approve(action, choice);
   }
 
   async send(text, { threadId, displayText, pastes, routeText } = {}) {
@@ -726,8 +636,7 @@ export class PluginRoom {
       messages: 0,
       recent: [{ speaker: 'You', text: bodyText }],
     };
-    this.discussions.set(threadId ?? disc.eventId, disc);
-    this.discussionByEvent.set(disc.eventId, disc);
+    this.discussionQueue.track(disc, threadId);
     this.enqueueDiscussion(disc);
     return { event: userEvent };
   }
@@ -815,8 +724,7 @@ export class PluginRoom {
         messages: 0,
         recent: [{ speaker: 'You', text: display }],
       };
-      this.discussions.set(threadId, disc);
-      this.discussionByEvent.set(disc.eventId, disc);
+      this.discussionQueue.track(disc, threadId);
       try {
         await this.runMember(disc, member, 0, { promptOverride: directive.message, noPeers: true });
       } catch (err) {
@@ -849,8 +757,7 @@ export class PluginRoom {
         messages: 0,
         recent: [{ speaker: 'You', text: shown }],
       };
-      this.discussions.set(threadId, disc);
-      this.discussionByEvent.set(disc.eventId, disc);
+      this.discussionQueue.track(disc, threadId);
       const notice = String(directive.notice || '').trim();
       if (notice) {
         this._append('command.output', {
@@ -897,38 +804,15 @@ export class PluginRoom {
   }
 
   rememberFailedSubmit(member, disc, roundIndex) {
-    if (!member || !member.profile || !disc) return;
-    this.failedSubmits.set(member.profile, {
-      profile: member.profile,
-      eventId: disc.eventId,
-      threadId: disc.threadId || disc.eventId,
-      roundIndex: Number(roundIndex) || 0,
-    });
+    this.discussionQueue.rememberFailedSubmit(member, disc, roundIndex);
   }
 
   hasFailedSubmit(profile) {
-    return this.failedSubmits.has(profile);
+    return this.discussionQueue.hasFailedSubmit(profile);
   }
 
   async retryFailedSubmit(profile) {
-    const rec = this.failedSubmits.get(profile);
-    if (!rec) return { ok: false, error: 'no failed submit' };
-    const member = this.members.find((m) => m.profile === profile);
-    if (!member) return { ok: false, error: `unknown profile: ${profile}` };
-    this.failedSubmits.delete(profile);
-    const live = this.discussions.get(rec.threadId) || this.discussionByEvent.get(rec.eventId);
-    const disc = live || {
-      eventId: rec.eventId,
-      threadId: rec.threadId,
-      responders: [profile],
-      cited: new Set([profile]),
-      heard: new Set(),
-      messages: 0,
-      recent: [],
-    };
-    if (disc.heard && typeof disc.heard.delete === 'function') disc.heard.delete(profile);
-    const ok = await this.runMember(disc, member, rec.roundIndex);
-    return { ok: Boolean(ok) };
+    return this.discussionQueue.retryFailedSubmit(profile, this.members);
   }
 
   async resetMemberSession(member, title = '') {

@@ -14,6 +14,10 @@ All notable changes to Hermes Stage are documented here. The format follows
   `use-room-threads.mjs`, and Stage render helpers plus self-contained menus and
   panels moved to `stage-transcript.mjs`, `stage-menus.mjs`, and
   `stage-panels.mjs`.
+- Event and input paths: gateway event projection moved to `room-events.mjs`,
+  connection boot and reconnect to `room-boot.mjs`, approval cards to
+  `room-approvals.mjs`, discussion queues to `room-queues.mjs`, and the
+  keyboard handler to `stage-input.mjs`.
 
 ## [1.22.1] - 2026-12-25
 

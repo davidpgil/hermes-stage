@@ -22,11 +22,16 @@ stage/stage-model.mjs      Transcript persistence, skin theme, turn bubbles, len
 stage/stage-chrome.mjs     Boot banner and boot frame
 stage/hosted-room.mjs      Hosted-room React hook (gateway, turns, presence, feed, cron)
 stage/room-sessions.mjs    Session cache, subscriptions, and idle eviction
+stage/room-approvals.mjs   Approval cards and the canonical approval.respond payload
+stage/room-queues.mjs      Discussion queue, paused discussions, failed-submit retry
+stage/room-events.mjs      Gateway event-to-transcript projection
+stage/room-boot.mjs        Gateway connection boot and reconnect lifecycle
 stage/use-room-presence.mjs Presence holds and the roster/status projection
 stage/use-room-feed.mjs    Profile feed, cron wakes, and the board mirror
 stage/use-room-threads.mjs Thread membership and the rail thread list
 stage/feed-worker.mjs      Off-main-thread board and profile-state reads
 stage/stage-app.mjs        Stage root component (frame, rail, transcript, composer, input)
+stage/stage-input.mjs      Keyboard input handler
 stage/stage-transcript.mjs Pure bubble render and height helpers
 stage/stage-menus.mjs      Picker menu
 stage/stage-panels.mjs     Approval spacer and transcript filler
