@@ -22,6 +22,8 @@ All notable changes to Hermes Stage are documented here. The format follows
   `composer-host.mjs`, `commands.mjs`, and `stage-input.mjs`. Emoji and
   combining characters move, delete, and replace as one cell; paste-chip
   offsets are converted at the boundary.
+- Cleanup: the extracted session and discussion stores take only the state they
+  use; unused constructor options are removed.
 
 ## [1.22.1] - 2026-12-25
 

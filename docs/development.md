@@ -97,6 +97,9 @@ scripts/pr-text-gate.sh    Public-surface check for PR body and comment text
 .githooks/pre-push         Refuses pushing tests or private markers
 ```
 
+The extracted stores take only the state they use; unused constructor options
+are not passed.
+
 Local test files live in `stage/tests/`. They are intentionally untracked and
 never published. The pre-commit hook refuses staged test files, the pre-push
 hook refuses any tree that contains them, and `.gitignore` keeps them out.

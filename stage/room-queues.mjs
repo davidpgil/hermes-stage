@@ -5,11 +5,10 @@
  * per-profile failed-submit records. PluginRoom delegates to it.
  */
 export class DiscussionQueue {
-  constructor({ runDiscussion, runMember, onError = () => {}, notify = () => {} } = {}) {
+  constructor({ runDiscussion, runMember, onError = () => {} } = {}) {
     this.runDiscussion = runDiscussion;
     this.runMember = runMember;
     this.onError = onError;
-    this.notify = notify;
     this.outbound = [];
     this.outboundBusy = false;
     this.discussions = new Map();

@@ -121,7 +121,6 @@ export class PluginRoom {
     // admission, and the Kanban board bounds work processes.
     this.sessionStore = new SessionStore({
       rpc,
-      members,
       active: this.active,
       approvals: this.approvalStore.approvals,
       sessionCap: SESSION_CAP,
@@ -139,7 +138,6 @@ export class PluginRoom {
           reason_code: 'discussion_failed',
         });
       },
-      notify: () => this._notify(),
     });
     this.wakeLimiter = new WakeLimiter({ max: WAKE_RATE_MAX, windowMs: WAKE_RATE_WINDOW_MS });
     this.tokenBudget = new HourlyTokenBudget({ limit: ROOM_TOKENS_PER_HOUR });

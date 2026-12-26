@@ -9,7 +9,6 @@ import { SESSION_IDLE_MS, SESSION_CAP } from './stage-config.mjs';
 export class SessionStore {
   constructor({
     rpc,
-    members = [],
     active = new Map(),
     approvals = new Map(),
     sessionCap = SESSION_CAP,
@@ -19,7 +18,6 @@ export class SessionStore {
     showsReasoning = null,
   } = {}) {
     this.rpc = rpc;
-    this.members = members;
     this.active = active;
     this.approvals = approvals;
     this.sessionCap = sessionCap;
