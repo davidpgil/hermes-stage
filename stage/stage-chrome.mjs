@@ -17,7 +17,7 @@ const STAGE_ART = [
   '███████║█████╗  ██████╔╝██╔████╔██║█████╗  ███████╗    ███████╗   ██║   ███████║██║  ███╗█████╗',
   '██╔══██║██╔══╝  ██╔══██╗██║╚██╔╝██║██╔══╝  ╚════██║    ╚════██║   ██║   ██╔══██║██║   ██║██╔══╝',
   '██║  ██║███████╗██║  ██║██║ ╚═╝ ██║███████╗███████║    ███████║   ██║   ██║  ██║╚██████╔╝███████╗',
-  '╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝ ── ╚══════╝   ╚═╝   ╚═╝  ╚═╝ ╚═════╝ ╚══════╝',
+  '╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝    ╚══════╝   ╚═╝   ╚═╝  ╚═╝ ╚═════╝ ╚══════╝',
 ];
 const STAGE_ART_WIDTH = Math.max(...STAGE_ART.map((line) => line.length));
 const STAGE_ART_COLORS = ['text', 'primary', 'accent', 'label', 'border', 'muted'];
@@ -239,11 +239,17 @@ export function StageBanner({ columns, t, ref = null, rows = null }) {
       marginBottom: 0,
     },
       ...stageGalaxy(columns, t),
-      ...STAGE_ART.map((line, i) => h(Text, {
+      h(Box, {
+        key: 'stage-art',
+        width: STAGE_ART_WIDTH,
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+        flexShrink: 0,
+      }, ...STAGE_ART.map((line, i) => h(Text, {
         key: `logo-${i}`,
         color: t[STAGE_ART_COLORS[i]] || t.muted,
         wrap: 'truncate-end',
-      }, line)),
+      }, line))),
       showHelp ? h(StageHelp, { columns, t }) : null);
   }
   return h(Box, {

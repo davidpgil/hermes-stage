@@ -14,9 +14,10 @@ no recorded targets (older persisted bare `STAGE` messages) follow the member wh
 spoke most recently before them; before anyone has spoken, they appear in every lens.
 
 When a message routes to a member, its pending bubble appears immediately with
-the animated dots indicator, before session creation/resume or the first token
-arrives. A failed or cancelled turn removes the pending bubble and records the
-error.
+a bright `thinking…` line and animated dots, before session creation/resume or
+the first token arrives. A failed or cancelled turn removes the pending bubble
+and records the error. A turn interrupted by a thread switch or reconnect keeps
+the bubble with `*[interrupted]*` so the empty frame is not mistaken for a reply.
 
 The left rail reorders at render time. Profiles with a landed notification float
 to the top in the order those notifications arrived (newest first), including
@@ -26,7 +27,7 @@ behind the spoken ones. The room roster itself never changes order. Opening a
 thread clears its unread marker but keeps its notification rank, so the rail
 does not resort when you click a profile. Every seated profile
 keeps its rail button while asleep, so its lens and historical dialogue bubbles
-stay visible. A sleeping button renders the dim empty-circle state; selecting it
+stay visible. A sleeping button renders a muted empty-circle state; selecting it
 shows that profile's history without waking it. `STAGE` shows every stored bubble.
 A mention, `@focus`, a member turn, or a cron wake wakes a sleeping profile.
 
@@ -63,12 +64,12 @@ session. The leaf is not a prompt target; the leaf panel's composer sends a
 deterministic `Steer leaf <delegation_id>/<subagent_id>: <text>` message to the
 parent profile's Stage session, and the parent model must call
 `delegate_task(action='steer')`. The request is indirect and not guaranteed.
-A `history · N` sub-row opens a clickable panel of recent completed and failed
+A `leaves·N` sub-row opens a clickable panel of recent completed and failed
 leaves from the durable delegation ledger. A `worker · <kind>` sub-row opens a
 read-only panel of the bee-marked profile's worker session reasoning; the
 sub-row appears only for a bee-marked profile. A
 `↳ <child>` sub-row opens the child profile's thread for a delegated Kanban
-card. A nested leaf, whose `parent_session_id` matches another leaf's session,
+card. The row is a shortcut to that profile's thread, not a chat participant. A nested leaf, whose `parent_session_id` matches another leaf's session,
 is indented under that leaf; nested leaves are rare because
 `delegation.max_spawn_depth` defaults to 1. A member click uses the current member order, so a
 notification or speech reorder does not leave the previous occupant on that row. Solo profile buttons touch

@@ -4,6 +4,27 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.3] - 2026-12-26
+
+### Fixed
+
+- Title logotype: the block-letter rows are drawn inside one fixed-width column,
+  so the two shorter middle rows no longer shift one column right. The bottom
+  row's stray `──` is restored to the four spaces between the two `S` glyphs.
+- Composer hint: the direct paint path truncates the hint to the composer width.
+  A long last-response hint no longer wraps past the composer and leaves its tail
+  in the lower left of the profile rail.
+- Pending turns: a member bubble with no text yet shows a bright `thinking…` line
+  with animated dots instead of a dim empty frame. An interrupted turn keeps the
+  bubble and shows `*[interrupted]*` rather than an empty body.
+
+### Changed
+
+- Sleeping profile buttons use a brighter border and a muted label instead of a
+  dim gray label, so an asleep profile remains readable without waking it.
+- The rail delegation-history row is labelled `leaves·N` instead of
+  `history · N`; it still opens the durable delegation ledger panel.
+
 ## [1.22.2] - 2026-12-25
 
 ### Changed

@@ -188,8 +188,8 @@ function SingleRoomSidebar({
     const activeBg = item.active ? '#262626' : undefined;
     const borderColor = item.active
       ? (t.primary || '#FFD700')
-      : item.pending ? (t.accent || '#f22c3b') : item.asleep ? '#2f2f2f' : '#3f3f3f';
-    const fg = item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text;
+      : item.pending ? (t.accent || '#f22c3b') : item.asleep ? '#4a4a4a' : '#3f3f3f';
+    const fg = item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? t.muted : t.text;
     return React.createElement(Box, {
       key: `sidebar-${index}`,
       width: buttonWidth,
@@ -204,7 +204,7 @@ function SingleRoomSidebar({
     },
       React.createElement(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
       isRoom ? null : React.createElement(Text, { color: item.color }, '██'),
-      React.createElement(Text, { color: fg, bold: item.active || item.pending, underline: item.pending, dimColor: item.asleep }, ` ${label}`));
+      React.createElement(Text, { color: fg, bold: item.active || item.pending, underline: item.pending }, ` ${label}`));
   };
 
   return React.createElement(Box, {
@@ -418,8 +418,8 @@ export function MultiRoomSidebar({
     const activeBg = item.active ? '#262626' : undefined;
     const borderColor = item.active
       ? (t.primary || '#FFD700')
-      : item.pending ? (t.accent || '#f22c3b') : item.asleep ? '#2f2f2f' : '#3f3f3f';
-    const fg = item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? 'gray' : t.text;
+      : item.pending ? (t.accent || '#f22c3b') : item.asleep ? '#4a4a4a' : '#3f3f3f';
+    const fg = item.active ? t.text : item.pending ? (t.primary || '#FFD700') : item.asleep ? t.muted : t.text;
     return React.createElement(Box, {
       key: `sidebar-${item.key}`,
       width: buttonWidth,
@@ -434,7 +434,7 @@ export function MultiRoomSidebar({
     },
       React.createElement(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
       React.createElement(Text, { color: item.color }, '██'),
-      React.createElement(Text, { color: fg, bold: item.active || item.pending, underline: item.pending, dimColor: item.asleep }, ` ${label}`));
+      React.createElement(Text, { color: fg, bold: item.active || item.pending, underline: item.pending }, ` ${label}`));
   };
 
   return React.createElement(Box, {
@@ -791,8 +791,8 @@ export function ThreadSidebar({
     const activeBg = block.active ? '#262626' : undefined;
     const borderColor = block.active
       ? (t.primary || '#FFD700')
-      : block.pending ? (t.accent || '#f22c3b') : block.asleep ? '#2f2f2f' : '#3f3f3f';
-    const fg = block.active ? t.text : block.pending ? (t.primary || '#FFD700') : block.asleep ? 'gray' : t.text;
+      : block.pending ? (t.accent || '#f22c3b') : block.asleep ? '#4a4a4a' : '#3f3f3f';
+    const fg = block.active ? t.text : block.pending ? (t.primary || '#FFD700') : block.asleep ? t.muted : t.text;
     const button = React.createElement(Box, {
       key: `sidebar-${block.key}`,
       width: buttonWidth,
@@ -807,7 +807,7 @@ export function ThreadSidebar({
     },
       React.createElement(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
       React.createElement(Text, { color: block.color }, '██'),
-      React.createElement(Text, { color: fg, bold: block.active || block.pending, underline: block.pending, dimColor: block.asleep }, ` ${label}`));
+      React.createElement(Text, { color: fg, bold: block.active || block.pending, underline: block.pending }, ` ${label}`));
     const leafWidth = Math.max(3, buttonWidth - 5);
     const leafRows = (block.leaves || []).map((leaf, i) => {
       const leafKey = `leaf:${block.threadId}:${leaf.delegationId}:${leaf.subagentId}`;
@@ -837,7 +837,7 @@ export function ThreadSidebar({
       React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.text, bold: pending, underline: pending, wrap: 'truncate-end' },
         fitText(label, leafWidth).padEnd(leafWidth, ' ')));
     const historyRows = (block.history || []).length
-      ? [subRow(`history-${block.key}`, '⧗', `history · ${block.history.length}`,
+      ? [subRow(`history-${block.key}`, '⧗', `leaves·${block.history.length}`,
         cursor === `history:${block.threadId}:${block.owner}`)]
       : [];
     const workerRows = (block.workers || []).length
@@ -858,7 +858,7 @@ export function ThreadSidebar({
       const label = fitText(member.label, labelWidth).padEnd(labelWidth, ' ');
       const indicator = member.indicator || { glyph: '', color: t.muted, dim: false };
       const glyph = fitText(indicator.glyph || '', 3).padEnd(3, ' ');
-      const fg = member.active ? t.text : member.pending ? (t.primary || '#FFD700') : member.asleep ? 'gray' : t.text;
+      const fg = member.active ? t.text : member.pending ? (t.primary || '#FFD700') : member.asleep ? t.muted : t.text;
       return React.createElement(Box, {
         key: `sidebar-${member.key}`,
         width: buttonWidth - 2,
@@ -869,7 +869,7 @@ export function ThreadSidebar({
       },
         React.createElement(Text, { color: indicator.color, dimColor: indicator.dim }, glyph),
         React.createElement(Text, { color: member.color }, '██'),
-        React.createElement(Text, { color: fg, bold: member.active || member.pending, underline: member.pending, dimColor: member.asleep }, ` ${label}`));
+        React.createElement(Text, { color: fg, bold: member.active || member.pending, underline: member.pending }, ` ${label}`));
     });
     return React.createElement(Box, {
       key: `sidebar-box-${block.key}`,

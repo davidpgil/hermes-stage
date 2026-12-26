@@ -60,7 +60,7 @@ export let MAX_ROOM_MEMBERS = 8;
 // The room id this launch serves; the registry (plugin_db) holds its explicit
 // membership. Unset keeps the single default room.
 export let ROOM_ID = 'stage';
-export const STAGE_VERSION = '1.22.2';
+export const STAGE_VERSION = '1.22.3';
 
 // Runtime scaling: idle session eviction, per-profile wake rate limit, and a
 // rolling hourly token budget per room. The budget is the plugin's own

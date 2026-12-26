@@ -12,7 +12,7 @@ import { slashCatalogItems, composerToken, isAtWord, isPathWord, mergeAtItems } 
 import { ComposerView, layoutComposer, sanitizeComposerInput, wordLeft, wordRight } from './composer.mjs';
 import { scrollbarLines } from './transcript-model.mjs';
 import { measureBox } from './box-metrics.mjs';
-import { ansiFg, sliceGraphemes, graphemeOffset, graphemeIndex } from './text-utils.mjs';
+import { ansiFg, sliceGraphemes, graphemeOffset, graphemeIndex, fitText } from './text-utils.mjs';
 import {
   shouldCollapsePaste, pasteTokenLabel, pasteChips, shiftSpan, expandPasteChip,
   collapsePasteSpan, capPasteBody, graphemeLength,
@@ -42,10 +42,11 @@ function composerRowAnsi(line, active, cursorIndex, t, width) {
   return padAnsi(ansi, visible, width);
 }
 
-function hintAnsi(promptSymbol, hint, t, width) {
+export function hintAnsi(promptSymbol, hint, t, width) {
   const prefix = `${promptSymbol} `;
-  const visible = `${prefix}${hint}`;
-  const ansi = ansiFg(t.label, prefix) + `\x1b[90m\x1b[3m${hint}\x1b[23m\x1b[39m`;
+  const body = fitText(String(hint || ''), Math.max(1, width - stringWidth(prefix)));
+  const visible = `${prefix}${body}`;
+  const ansi = ansiFg(t.label, prefix) + `\x1b[90m\x1b[3m${body}\x1b[23m\x1b[39m`;
   return padAnsi(ansi, visible, width);
 }
 

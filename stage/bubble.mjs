@@ -316,12 +316,17 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
           const text = trimTrailingSpaces(rawText);
           if (displayText != null && hasDiff && i !== lastTextIndex) return null;
           if (!text) {
-            return hasDiff ? null : h(Text, {
+            if (hasDiff) return null;
+            const pending = !b.done;
+            const body = pending ? `thinking${dots}` : (b.interrupted ? '*[interrupted]*' : '');
+            if (!body) return null;
+            return h(Text, {
               key: `part-${i}`,
-              color: machine ? 'gray' : (user ? t.label : t.text),
+              color: pending ? (t.primary || '#FFD700') : t.muted,
               wrap: 'wrap',
-              dimColor: true,
-            }, dots);
+              dimColor: !pending,
+              bold: pending,
+            }, body);
           }
           return h(Box, {
             key: `part-${i}`,
