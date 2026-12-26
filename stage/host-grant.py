@@ -27,6 +27,9 @@ import socket
 import subprocess
 import sys
 
+from broker_paths import broker_socket
+from cli_env import cli_env
+
 USAGE = ("usage: host-grant.py <home> [--url URL --protocol PROTOCOL "
          "--prefix PREFIX --instance INSTANCE]")
 START_TIMEOUT = "30"
@@ -35,20 +38,7 @@ START_TIMEOUT = "30"
 CACHE_STALE_RC = 3
 
 # The CLI needs paths and its runtime, not the launch profile's provider secrets.
-CLI_ENV_KEEP = {
-    "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR",
-    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
-    "HERMES_INSTALL_DIR", "HERMES_STAGE_HERMES_BIN",
-    "PYTHONPATH", "HERMES_PYTHON_SRC_ROOT", "VIRTUAL_ENV", "NODE_PATH",
-}
-
-
-def cli_env(home: str) -> dict[str, str]:
-    """Environment for the documented Hermes CLI, scoped to one profile home."""
-    env = {k: v for k, v in os.environ.items()
-           if k in CLI_ENV_KEEP or k.startswith("HERMES_STAGE_")}
-    env["HERMES_HOME"] = home
-    return env
+# `cli_env` is shared with ticket-broker.py in stage/cli_env.py.
 
 
 def hermes_binary() -> str:
@@ -111,10 +101,6 @@ def mint_ticket(binary: str, env: dict[str, str]) -> tuple[int, dict | None, dic
     return code, last_json(out), first_hello(out), err
 
 
-def broker_socket(home: str) -> str:
-    return os.path.join(home, "state", "hs-ticket.sock")
-
-
 def mint_for_host(home: str, binary: str, env: dict[str, str]) -> tuple[int, dict | None, dict | None, str, bool]:
     """Prefer the warm broker; fall back to the documented CLI ticket call."""
     reply = broker_request(home)
@@ -122,7 +108,7 @@ def mint_for_host(home: str, binary: str, env: dict[str, str]) -> tuple[int, dic
         # The broker is detached. Give it one short chance before the CLI
         # ticket call, which loads the Hermes command stack.
         spawn_broker(home, binary)
-        reply = broker_request(home, timeout=1.0)
+        reply = broker_request(home, timeout=5.0)
     if reply:
         return 0, reply, {"type": "hello", "endpoint": {"instance_id": reply.get("instance", "")}}, "", True
     code, reply, hello, err = mint_ticket(binary, env)

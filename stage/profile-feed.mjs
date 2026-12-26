@@ -227,23 +227,28 @@ export function speechRows(dbPath, cursor = { ts: 0, id: 0 }) {
  * profile's state.db. Match the user message text and return the last
  * non-empty assistant message after it.
  */
+function escapeLike(value) {
+  return String(value).replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
 export function recoverRoomReply(dbPath, { roomId, userText }) {
   if (!dbPath || !roomId || !userText) return null;
   let db = null;
   try {
     db = openFeedDb(dbPath);
+    const pattern = `Group: ${escapeLike(roomId)} · %`;
     const rows = db.prepare(`
       SELECT m.role, m.content, m.timestamp
       FROM messages AS m
       JOIN sessions AS s ON s.id = m.session_id
-      WHERE s.title LIKE ?
+      WHERE s.title LIKE ? ESCAPE '\\'
         AND m.role IN ('user', 'assistant')
         AND m.content IS NOT NULL AND TRIM(m.content) <> ''
         AND (m.display_kind IS NULL OR m.display_kind NOT IN ('hidden', 'failed_turn'))
       ORDER BY m.timestamp ASC, m.id ASC
-    `).all(`Group: ${roomId} · %`);
+    `).all(pattern);
     let start = -1;
-    for (let i = 0; i < rows.length; i += 1) {
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
       if (rows[i].role === 'user' && String(rows[i].content || '').includes(userText)) {
         start = i;
         break;
@@ -280,10 +285,13 @@ export function readDelegations(dbPath) {
       WHERE state IN ('running','stalling','finalizing')
     `).all();
     if (!delegations.length) return { active: false, leaves: [] };
+    const ids = delegations.map((d) => d.delegation_id);
+    const placeholders = ids.map(() => '?').join(',');
     const subagents = db.prepare(`
       SELECT subagent_id, state, record_json
       FROM resumable_subagents
-    `).all();
+      WHERE json_extract(record_json, '$.delegation_id') IN (${placeholders})
+    `).all(...ids);
     const byDelegation = new Map();
     for (const row of subagents) {
       let rec = null;

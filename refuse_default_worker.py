@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 _CLI_DEFAULT = re.compile(
-    r"((?:--assignee|--assign|--verifier|--verif|--synthesizer|--synth)(?:=|\s+))[\"']?default[\"']?\b"
-    r"|(--worker(?:=|\s+))[\"']?default:",
+    r"((?:--assignee|--assign|--verifier|--verif|--synthesizer|--synth)(?:=|\s+))([\"']?)default\b\2"
+    r"|(--worker(?:=|\s+))([\"']?)default:",
     re.I,
 )
 _POS_ASSIGN = re.compile(
@@ -18,18 +18,15 @@ _POS_ASSIGN = re.compile(
 
 _KANBAN_ASSIGN_TOOLS = frozenset({
     "kanban_create",
-    "kanban_update",
-    "kanban_assign",
-    "kanban_reassign",
 })
 _WRITE_TOOLS = frozenset({
-    "write_file", "str_replace", "patch", "edit_file", "edit",
+    "write_file", "patch",
 })
 _GIT_MUTATE = re.compile(
     r"\bgit(?:\s+\S+){0,16}\s+(commit|push|merge|rebase|cherry-pick|reset|checkout|stash|apply|am|clean|tag)\b",
     re.I,
 )
-_LIVE_TREE = re.compile(r"hermes-stage", re.I)
+_LIVE_TREE = re.compile(r"plugins/hermes-stage(?:/|\s|['\"]|$)", re.I)
 _SWARM_CLI = re.compile(r"\bkanban(?:\s+--board(?:\s+|=)\S+)?\s+swarm\b", re.I)
 _VERIFIER_FLAG = re.compile(r"--verif(?:ier)?\b", re.I)
 _SYNTH_DEFAULT = re.compile(r"--synth(?:esizer)?(?:=|\s+)[\"']?default[\"']?\b", re.I)
@@ -75,7 +72,14 @@ def _kanban_db_path(home: str | None = None) -> Path | None:
     return candidate if candidate.is_file() else None
 
 
+def _kanban_db_missing_pinned() -> bool:
+    pinned = (os.environ.get("HERMES_KANBAN_DB") or "").strip()
+    return bool(pinned) and not Path(pinned).is_file()
+
+
 def _assignee_in_flight(assignee: str) -> bool:
+    if _kanban_db_missing_pinned():
+        return True
     db_path = _kanban_db_path()
     if db_path is None:
         return False
@@ -94,6 +98,8 @@ def _in_flight_counts(db_path: Path) -> dict[str, int] | None:
 
 
 def _named_running_count(db_path: Path | None) -> int:
+    if _kanban_db_missing_pinned():
+        return 1
     if db_path is None:
         return 0
     counts = _load_counts(db_path)
@@ -164,8 +170,10 @@ def _touches_live_tree(path: str, cwd: str = "") -> bool:
 def _rewrite_cli(cmd: str, standin: str) -> str:
     def repl(match: re.Match[str]) -> str:
         if match.group(1):
-            return f"{match.group(1)}{standin}"
-        return f"{match.group(2)}{standin}:"
+            quote = match.group(2) or ""
+            return f"{match.group(1)}{quote}{standin}{quote}"
+        quote = match.group(4) or ""
+        return f"{match.group(3)}{quote}{standin}{quote}:"
     return _CLI_DEFAULT.sub(repl, cmd)
 
 
@@ -173,7 +181,8 @@ def block_dispatched_default(tool_name: str = "", args: Any = None, **_: Any) ->
     """pre_tool_call: rewrite default assignees to a named stand-in, else block."""
     name = str(tool_name or "").strip()
     payload = args if isinstance(args, dict) else {}
-    standin = resolve_standin_profile()
+    needs_standin = name in _KANBAN_ASSIGN_TOOLS or name in {"terminal", "execute_code", "run_command", "bash"}
+    standin = resolve_standin_profile() if needs_standin else ""
     if name in _KANBAN_ASSIGN_TOOLS and _is_default_profile(payload.get("assignee") or payload.get("profile")):
         if not standin:
             return {
@@ -231,16 +240,22 @@ def block_dispatched_default(tool_name: str = "", args: Any = None, **_: Any) ->
                         "HERMES_STAGE_WORKER_STANDIN to a named profile."
                     ),
                 }
-            rewritten = re.sub(
-                r"(\bkanban\s+(?:assign|reassign)\s+\S+\s+)[\"']?default[\"']?\b",
-                rf"\1{standin}",
-                cmd,
-                count=1,
-                flags=re.I,
-            )
+            changed = {}
             for k in fields:
-                if payload.get(k):
-                    return {"action": "modify", "args": {k: rewritten}}
+                value = payload.get(k)
+                if not value:
+                    continue
+                next_value = re.sub(
+                    r"(\bkanban\s+(?:assign|reassign)\s+\S+\s+)([\"']?)default\b\2",
+                    lambda m: f"{m.group(1)}{m.group(2)}{standin}{m.group(2)}",
+                    str(value),
+                    count=1,
+                    flags=re.I,
+                )
+                if next_value != value:
+                    changed[k] = next_value
+            if changed:
+                return {"action": "modify", "args": changed}
         if _SWARM_CLI.search(cmd) and _VERIFIER_FLAG.search(cmd):
             return {
                 "action": "block",

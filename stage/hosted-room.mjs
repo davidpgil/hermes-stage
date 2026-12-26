@@ -4,6 +4,7 @@
  * Extracted verbatim from entry.mjs at v0.93.0.
  */
 import React from 'react';
+import { Worker } from 'node:worker_threads';
 import { useStdout } from 'ink';
 import { tryPaintStableStream } from './stream-paint.mjs';
 import { normalizeEndpoint, makeGate, roomMode } from './capacity.mjs';
@@ -11,8 +12,8 @@ import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
 import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PENDING_GRACE_MS, pendingCronProfiles } from './cron-watch.mjs';
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
-import { startProfileFeed, recoverRoomReply, readDelegations, readLeafMessages, readDelegationHistory, readWorkerExecutions, readWorkerMessages } from './profile-feed.mjs';
-import { startKanbanMirror, kanbanDbPath, boardSummary, readWorkerMarks, readDelegatedProfiles, kanbanRoute, kanbanHistoryFor, KANBAN_MIRROR_MS, countNamedRunning } from './kanban-mirror.mjs';
+import { startProfileFeed, recoverRoomReply, readLeafMessages, readDelegationHistory, readWorkerMessages } from './profile-feed.mjs';
+import { startKanbanMirror, kanbanDbPath, boardSummary, kanbanRoute, kanbanHistoryFor, KANBAN_MIRROR_MS } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
 import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
@@ -20,7 +21,7 @@ import { connectRaw, abortSocket } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { loadRoomSnapshot, persistRoomState, appendRoomBubble, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
-import { DEFAULT_HOME, MAX_STATE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
+import { DEFAULT_HOME, MAX_STATE_MESSAGES, MAX_LIVE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
 import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, threadsModel } from './room-registry.mjs';
 import { resolveMentions } from './room-protocol.mjs';
 import { writeGroup } from './group-write.mjs';
@@ -122,9 +123,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const setLog = React.useCallback((updater, paint = false) => {
     const prev = bubblesRef.current;
     const next = typeof updater === 'function' ? updater(prev) : updater;
-    const trimmed = MAX_STATE_MESSAGES > 0 && next.length > MAX_STATE_MESSAGES
-      ? next.slice(-MAX_STATE_MESSAGES)
-      : next;
+    const cap = MAX_STATE_MESSAGES > 0 ? MAX_STATE_MESSAGES : MAX_LIVE_MESSAGES;
+    const trimmed = next.length > cap ? next.slice(-cap) : next;
     bubblesRef.current = trimmed;
     if (paint && tryPaintStableStream(stdoutRef.current, prev, trimmed)) return;
     settledBubblesRef.current = trimmed;
@@ -172,7 +172,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const catalogPreloadRef = React.useRef(null);
   const [skinRevision, setSkinRevision] = React.useState(0);
   const defaultAgentRef = React.useRef('');
-  const themeRef = React.useRef(null);
   const seenRef = React.useRef(new Set());
   const finalizedTurnsRef = React.useRef(new Set());
   const pruneSet = (set, limit = 2000) => {
@@ -370,6 +369,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       seenRef.current.add(ev.event_id);
       pruneSet(seenRef.current);
       const at = ev.created_at ? ev.created_at * 1000 : Date.now();
+      if (at > bootAtRef.current && (ev.kind === 'message.user' || ev.kind === 'message.member')) {
+        lastActivityRef.current = Date.now();
+      }
       const payload = ev.payload || {};
       if (ev.kind === 'message.user') {
         const text = String(payload.text || '');
@@ -389,6 +391,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           const key = normCron(text);
           if (!cronSeenRef.current.has(key)) {
             cronSeenRef.current.add(key);
+            pruneSet(cronSeenRef.current);
             appendBubble(machineBubble(`⚙ cron · ${job} · ${text}`, ev.event_id, at));
           }
           continue;
@@ -789,6 +792,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         const key = normCron(bubble.text);
         if (cronSeenRef.current.has(key)) return false;
         cronSeenRef.current.add(key);
+        pruneSet(cronSeenRef.current);
         const row = rosterRef.current.find((r) => r.name === bubble.speaker);
         if (row) markAwake(row.profile, { holdMs: CRON_REPORT_HOLD_MS });
         return true;
@@ -825,54 +829,58 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   React.useEffect(() => {
     const dbPath = kanbanDbPath(DEFAULT_HOME);
     if (!dbPath) return undefined;
+    const worker = new Worker(new URL('./feed-worker.mjs', import.meta.url));
+    let cancelled = false;
     const poll = () => {
-      try {
-        const raw = readWorkerMarks(dbPath);
-        const roster = rosterRef.current || [];
-        const next = {};
-        for (const [key, kind] of Object.entries(raw || {})) {
-          next[key] = kind;
-          const row = roster.find((r) => (
-            r.profile === key || String(r.profile || '').toLowerCase() === String(key).toLowerCase()
-          ));
-          if (row) {
-            next[row.profile] = kind;
-            next[row.name] = kind;
-            markAwake(row.profile, { holdMs: 120000 });
-          }
-        }
-        const delegatorMarks = {};
-        const leaves = {};
-        const history = {};
-        const workers = {};
-        for (const p of profilesRef.current) {
-          if (!p.path) continue;
-          const stateDb = `${p.path}/state.db`;
-          const result = readDelegations(stateDb);
-          if (result.active) {
-            delegatorMarks[p.name] = 'delegator';
-            leaves[p.name] = result.leaves;
-          }
-          const recent = readDelegationHistory(stateDb, 20);
-          if (recent.length) history[p.name] = recent;
-          const executions = readWorkerExecutions(stateDb, 20);
-          if (executions.length) workers[p.name] = executions;
-        }
-        const delegated = readDelegatedProfiles(dbPath);
-        setWorkerMarks({ ...next, ...delegatorMarks });
-        setLeavesByProfile(leaves);
-        setHistoryByProfile(history);
-        setWorkersByProfile(workers);
-        setDelegatedByProfile(delegated);
-        if (!swarmLoadWarnedRef.current && countNamedRunning(dbPath) > 0) {
-          swarmLoadWarnedRef.current = true;
-          setNotice('Kanban workers are running on this gateway. Keep one Stage process; do not edit their tree.');
-        }
-      } catch { /* board absent */ }
+      if (cancelled) return;
+      worker.postMessage({
+        kanbanDb: dbPath,
+        profiles: profilesRef.current.map((p) => ({ name: p.name, path: p.path })),
+      });
     };
+    worker.on('message', (result) => {
+      if (cancelled) return;
+      if (result && result.error) {
+        setNotice(`feed: ${result.error}`);
+        return;
+      }
+      const roster = rosterRef.current || [];
+      const next = {};
+      for (const [key, kind] of Object.entries(result.workerMarks || {})) {
+        next[key] = kind;
+        const row = roster.find((r) => (
+          r.profile === key || String(r.profile || '').toLowerCase() === String(key).toLowerCase()
+        ));
+        if (row) {
+          next[row.profile] = kind;
+          next[row.name] = kind;
+          markAwake(row.profile, { holdMs: 120000 });
+        }
+      }
+      const delegatorMarks = {};
+      for (const [name, leaves] of Object.entries(result.leaves || {})) {
+        if (leaves.length) delegatorMarks[name] = 'delegator';
+      }
+      setWorkerMarks({ ...next, ...delegatorMarks });
+      setLeavesByProfile(result.leaves || {});
+      setHistoryByProfile(result.history || {});
+      setWorkersByProfile(result.workers || {});
+      setDelegatedByProfile(result.delegated || {});
+      if (!swarmLoadWarnedRef.current && result.namedRunning > 0) {
+        swarmLoadWarnedRef.current = true;
+        setNotice('Kanban workers are running on this gateway. Keep one Stage process; do not edit their tree.');
+      }
+    });
+    worker.on('error', (e) => {
+      if (!cancelled) setNotice(`feed worker: ${e.message}`);
+    });
     poll();
     const timer = setInterval(poll, KANBAN_MIRROR_MS);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      worker.terminate();
+    };
   }, [markAwake]);
 
   // Due cron jobs wake their profile for the old hold window, then it sleeps again.
@@ -1016,7 +1024,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     });
     void writeGroup(DEFAULT_HOME, 'upsert', {
       id: threadId, name: names.join(', '), members: next, status: 'active', updated_at: Date.now(),
-    }).then(() => setRegistryRooms(readRooms(roomDbPath(DEFAULT_HOME))));
+    }).then(() => setRegistryRooms(readRooms(roomDbPath(DEFAULT_HOME))))
+      .catch((e) => setNotice(`group registry: ${e.message}`));
     applyThreadMembers(next);
     lastActivityRef.current = Date.now();
     return added;
@@ -1035,7 +1044,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     const leaving = current.filter((profile) => profile !== keep);
     for (const profile of leaving) client?.removeMember(profile);
     void writeGroup(DEFAULT_HOME, 'archive', { id: threadId, updated_at: Date.now() })
-      .then(() => setRegistryRooms(readRooms(roomDbPath(DEFAULT_HOME))));
+      .then(() => setRegistryRooms(readRooms(roomDbPath(DEFAULT_HOME))))
+      .catch((e) => setNotice(`group registry: ${e.message}`));
     applyThreadMembers([keep]);
     lastActivityRef.current = Date.now();
   }, [applyThreadMembers]);
@@ -1119,6 +1129,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         routeText,
       });
       if (result && result.event) applyEvents([result.event]);
+      lastActivityRef.current = Date.now();
       return true;
     } catch (e) {
       setNotice(`send: ${e.message}`);
@@ -1166,7 +1177,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       if (result && result.timestamps !== undefined && result.profile) {
         const prev = profileSettingsRef.current.get(result.profile) || {};
         profileSettingsRef.current.set(result.profile, { ...prev, timestamps: result.timestamps });
-        setBubbles((rows) => rows.map((bubble) => (
+        setLog((rows) => rows.map((bubble) => (
           bubble && bubble.profile === result.profile
             ? { ...bubble, timestamps: result.timestamps }
             : bubble
@@ -1318,8 +1329,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       }
       try { clientRef.current?.handleEvent(params); } catch { /* a frame must not break the room */ }
     };
-    const handleClose = (err) => {
+    const handleClose = (err, ws) => {
       if (cancelled) return;
+      if (ws && wsRef.current && ws !== wsRef.current) return;
       setOnline(false);
       if (connRef.current) connRef.current.online = false;
       setNotice(`gateway closed: ${err.message}; reconnecting…`);
@@ -1330,28 +1342,33 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         if (!cancelled) setBootPhase(phase);
       });
       if (cancelled) { abortSocket(raw.ws); return; }
-      setBootPhase('roster');
       wsRef.current = raw.ws;
-      skinRef.current = raw.skin || {};
-      profileSkinsRef.current = skinMapFromReady(raw);
-      const palette = buildTheme(skinRef.current);
-      themeRef.current = palette;
-      setTheme(palette);
-      defaultAgentRef.current = skinAgentName(skinRef.current);
-      const profs = await raw.rpc('profiles.list', { include_sessions: false });
-      const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
-      profilesRef.current = rows;
-      const maps = loadThreadMaps(rows, ROOM_STATE_PATH);
-      setThreadMaps(maps);
-      const seeded = {};
-      for (const [name, count] of Object.entries(maps.unread || {})) {
-        if (Number(count) > 0) seeded[name] = maps.unreadAt[name] ?? maps.lastAt[name] ?? Date.now();
+      try {
+        setBootPhase('roster');
+        skinRef.current = raw.skin || {};
+        profileSkinsRef.current = skinMapFromReady(raw);
+        const palette = buildTheme(skinRef.current);
+        setTheme(palette);
+        defaultAgentRef.current = skinAgentName(skinRef.current);
+        const profs = await raw.rpc('profiles.list', { include_sessions: false });
+        const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
+        profilesRef.current = rows;
+        const maps = loadThreadMaps(rows, ROOM_STATE_PATH);
+        setThreadMaps(maps);
+        const seeded = {};
+        for (const [name, count] of Object.entries(maps.unread || {})) {
+          if (Number(count) > 0) seeded[name] = maps.unreadAt[name] ?? maps.lastAt[name] ?? Date.now();
+        }
+        setNotifiedAt(seeded);
+        connRef.current = { rpc: raw.rpc, online: true };
+        reconnectAttempt = 0;
+        setOnline(true);
+        setConnEpoch((n) => n + 1);
+      } catch (err) {
+        if (wsRef.current === raw.ws) wsRef.current = null;
+        abortSocket(raw.ws);
+        throw err;
       }
-      setNotifiedAt(seeded);
-      connRef.current = { rpc: raw.rpc, online: true };
-      reconnectAttempt = 0;
-      setOnline(true);
-      setConnEpoch((n) => n + 1);
     };
     const scheduleReconnect = () => {
       if (cancelled || reconnectTimer) return;
@@ -1430,11 +1447,12 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     };
     if (builtThreadRef.current === roomId && clientRef.current) {
       deadRef.current = false;
-      setBubbles((list) => (list || []).map((b) => (
+      setLog((list) => (list || []).map((b) => (
         b && b.done === false ? { ...b, done: true, interrupted: true, streaming: false } : b
       )));
       setThinking({});
       setTools({});
+      boundedRef.current = null;
       clientRef.current.resetForReconnect(connRef.current.rpc);
       startPolling(clientRef.current);
       return stopPolling;
@@ -1444,6 +1462,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     // Thread switch: load this thread's snapshot and drop the previous
     // thread's transcript, cursors, presence, and status before it boots.
     const snapshot = loadRoomSnapshot(statePath);
+    if (snapshot.corrupt) setNotice('room state was corrupt; restored from backup');
     initialSnapshotRef.current = snapshot;
     seenRef.current = new Set();
     finalizedTurnsRef.current = new Set();
@@ -1769,6 +1788,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           }
           if (cancelled) return;
           gatesRef.current = gates;
+          clientRef.current?.setCapacity(gates);
           setCapacity({
             mode: roomMode(gates),
             slots: Number.isFinite(minSlots) ? minSlots : 1,
@@ -1800,6 +1820,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           setNotice(isTerminalError(e)
             ? `gateway bootstrap failed: ${e.message}`
             : `hosted room: ${e.message}`);
+          setTimeout(() => {
+            if (!cancelled) setConnEpoch((n) => n + 1);
+          }, 3000);
         }
       }
     })();

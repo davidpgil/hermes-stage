@@ -222,6 +222,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
     key: `retry:${b.id}`,
     kind: 'retry',
     registerClickArea: b.retryProfile ? registerClickArea : undefined,
+    offset: Number(hitOffset || 0),
     build: () => ({ retryProfile: b.retryProfile }),
     deps: [b.retryProfile],
   });

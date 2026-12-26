@@ -99,13 +99,19 @@ def main() -> int:
             print(json.dumps({"ok": True, "id": room_id, "members": members, "status": status}))
         elif op == "archive":
             room_id = str(args.get("id") or "").strip()
-            conn.execute("UPDATE rooms SET status = 'archived', updated_at = ? WHERE id = ?", (now, room_id))
+            cur = conn.execute("UPDATE rooms SET status = 'archived', updated_at = ? WHERE id = ?", (now, room_id))
             conn.commit()
+            if cur.rowcount == 0:
+                print(json.dumps({"ok": False, "error": f"room not found: {room_id}"}))
+                return 1
             print(json.dumps({"ok": True, "id": room_id, "status": "archived"}))
         elif op == "touch":
             room_id = str(args.get("id") or "").strip()
-            conn.execute("UPDATE rooms SET updated_at = ? WHERE id = ?", (now, room_id))
+            cur = conn.execute("UPDATE rooms SET updated_at = ? WHERE id = ?", (now, room_id))
             conn.commit()
+            if cur.rowcount == 0:
+                print(json.dumps({"ok": False, "error": f"room not found: {room_id}"}))
+                return 1
             print(json.dumps({"ok": True, "id": room_id}))
         else:
             print(json.dumps({"ok": False, "error": f"unknown op: {op}"}))

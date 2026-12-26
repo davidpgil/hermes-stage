@@ -11,7 +11,7 @@ export function finishDiscussion(room, disc) {
     room.bounded.delete(disc.eventId);
   }
 
-export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0 } = {}) {
+export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0, startProfile = '' } = {}) {
     if (!disc) return;
     try {
     if (disc.cancelled) {
@@ -37,10 +37,12 @@ export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0
         finishDiscussion(room, disc);
         return;
       }
-      const firstIndex = round === startRound ? startIndex : 0;
       const pool = round === 0
         ? disc.responders
         : [...disc.cited].filter((p) => !disc.heard.has(p));
+      const firstIndex = round === startRound
+        ? (startProfile ? Math.max(0, pool.indexOf(startProfile)) : startIndex)
+        : 0;
       const responders = pool.slice(firstIndex);
       if (!responders.length) {
         room._append('room.activity', {
@@ -69,6 +71,7 @@ export async function runDiscussion(room, disc, { startRound = 0, startIndex = 0
           disc.bounded = true;
           disc.pausedRound = round;
           disc.pausedIndex = firstIndex + offset;
+          disc.pausedProfile = responders[offset];
           room.bounded.set(disc.eventId, disc);
           room._append('room.activity', {
             discussion_event_id: disc.eventId,

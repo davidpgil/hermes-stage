@@ -5,10 +5,11 @@
  */
 import { graphemes } from './text-utils.mjs';
 import { MAX_ROOM_MEMBERS } from './stage-config.mjs';
+import { isTombstoneProfile } from './room-registry.mjs';
 
 export const ROOM_NAME = 'Hermes Stage Room';
 export const MAX_ROUNDS = 3;
-export const MAX_MESSAGES_FLOOR = 10;
+export const MAX_MESSAGES_FLOOR = 2;
 const DEFAULT_TIMEOUT_MS = 1800000;
 export const TURN_TIMEOUT_MS = (() => {
   const raw = Number(process.env.HERMES_STAGE_TURN_TIMEOUT_MS);
@@ -84,12 +85,6 @@ export const generationOf = (value) => {
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
-
-function isTombstoneProfile(profile) {
-  const name = String(profile || '').trim().toLowerCase();
-  if (!name) return true;
-  return name.startsWith('.') || name.includes('.deleted');
-}
 
 /**
  * Handle index for one roster: canonical profile name first, friendly display
@@ -167,7 +162,7 @@ export function citedPeers(text, members, heard, speaker) {
 }
 
 export function budgetFor(rosterSize) {
-  return Math.max(MAX_MESSAGES_FLOOR, rosterSize * MAX_ROUNDS);
+  return Math.max(MAX_MESSAGES_FLOOR, Math.floor(rosterSize / 2));
 }
 
 export const MAX_PROMPT_CHARS = 32000;
@@ -264,9 +259,9 @@ function memberPromptBody({
   lines.push('', instruction);
   if (omitted) lines.push(TRUNCATION_MARK);
   const text = lines.join('\n');
-  const header = roleLine.length + instruction.length;
-  const summary = head.length;
-  const delta = Math.max(0, text.length - header - summary);
+  const header = graphemes(roleLine).length + graphemes(instruction).length;
+  const summary = graphemes(head).length;
+  const delta = Math.max(0, graphemes(text).length - header - summary);
   return { text, parts: { header, summary, delta } };
 }
 
@@ -302,16 +297,20 @@ export function planMemberPrompt({
   if (graphemes(full.text).length <= cap) {
     return { text: full.text, included: list, omitted: 0, parts: full.parts };
   }
-  let start = list.length;
-  for (let i = list.length - 1; i >= 0; i -= 1) {
-    const candidate = list.slice(i);
+  // The prompt shrinks monotonically as older entries are dropped, so binary
+  // search for the smallest start that fits instead of rebuilding every slice.
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
     const body = memberPromptBody({
-      roomName, member, members, recent: candidate, roundIndex, omitted: i > 0,
+      roomName, member, members, recent: list.slice(mid), roundIndex, omitted: mid > 0,
       addressedOnly, excludedRounds: notes, summaryHead, coordinator, roomId,
     });
-    if (graphemes(body.text).length > cap) break;
-    start = i;
+    if (graphemes(body.text).length <= cap) hi = mid;
+    else lo = mid + 1;
   }
+  const start = lo;
   if (start < list.length) {
     const included = list.slice(start);
     const body = memberPromptBody({
@@ -339,7 +338,7 @@ export function planMemberPrompt({
     text,
     included: [],
     omitted: list.length,
-    parts: { header: raw.parts.header, summary: raw.parts.summary, delta: Math.max(0, text.length - raw.parts.header - raw.parts.summary) },
+    parts: { header: raw.parts.header, summary: raw.parts.summary, delta: Math.max(0, graphemes(text).length - raw.parts.header - raw.parts.summary) },
   };
 }
 

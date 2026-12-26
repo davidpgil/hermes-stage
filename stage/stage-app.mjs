@@ -9,8 +9,10 @@ import { slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePaste
 import { parseStockComposerCommand } from './stock-commands.mjs';
 import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { readableColor, fitText, fitTail } from './text-utils.mjs';
-import { ProfileSidebar, sidebarWidthFor, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, profileColorMap, SCROLLBAR_WIDTH, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
-import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, ActivityPanel, LeafPanel, LeafHistoryPanel, WorkerPanel } from './status-board.mjs';
+import { ProfileSidebar, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, profileColorMap, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
+import { stageWidths, memoFrom, hashText } from './stage-layout.mjs';
+export { stageWidths };
+import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, boardPanelRows, ActivityPanel, LeafPanel, LeafHistoryPanel, WorkerPanel } from './status-board.mjs';
 import { wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, COMPOSER_MAX_LINES } from './composer.mjs';
 import { ComposerHost, createComposerStore, slashModel } from './composer-host.mjs';
 import { expandTokens, stripPasteChips } from './paste.mjs';
@@ -64,54 +66,6 @@ const h = React.createElement;
 
 
 
-
-/**
- * Widths for the Stage body. `bodyWidth` is the full row area to the right of
- * the profile rail, including the right rail itself, so the composer and data
- * row span the terminal; the transcript is the body minus the right rail.
- *
- * A narrow terminal drops the timeline and keeps only the gap plus scrollbar.
- */
-export function stageWidths(columns, view = 'stage') {
-  const sidebarWidth = sidebarWidthFor(columns);
-  const fullWidth = Math.max(20, columns - 2 - sidebarWidth);
-  let rightRailWidth = RIGHT_GAP + TIMELINE_WIDTH + RIGHT_GAP + SCROLLBAR_WIDTH;
-  const bodyWidth = fullWidth;
-  let reserveTimeline = true;
-  let showTimeline = view === 'stage';
-  if (bodyWidth - rightRailWidth < 60) {
-    // A narrow terminal cannot hold the timeline; keep the same gap + scrollbar.
-    rightRailWidth = RIGHT_GAP + SCROLLBAR_WIDTH;
-    reserveTimeline = false;
-    showTimeline = false;
-  }
-  const transcriptWidth = Math.max(20, bodyWidth - rightRailWidth);
-  return {
-    sidebarWidth,
-    rightRailWidth,
-    bodyWidth,
-    reserveTimeline,
-    showTimeline,
-    transcriptWidth,
-    bubbleWidth: Math.max(20, transcriptWidth - 6),
-  };
-}
-
-/**
- * Keep one derived value across renders until a dependency changes. This is a
- * ref comparison, not a hook, so it is safe in the render body after the early
- * boot returns. Dependencies are compared with Object.is.
- */
-function memoFrom(holder, deps, compute) {
-  const prev = holder.current;
-  if (prev && prev.deps.length === deps.length
-    && prev.deps.every((value, index) => Object.is(value, deps[index]))) {
-    return prev.value;
-  }
-  const value = compute();
-  holder.current = { deps, value };
-  return value;
-}
 
 function Stage({ redraw } = {}) {
   const app = useApp();
@@ -216,7 +170,9 @@ function Stage({ redraw } = {}) {
   const [approvalSel, setApprovalSel] = React.useState(0);
   const approvalSelRef = React.useRef(0);
   const approvalNames = new Set(room.approvals.map((a) => a && a.bot && a.bot.name).filter(Boolean));
-  const approvalsForView = approvalsForProfile(room.approvals, view);
+  const approvalsForView = view === 'stage'
+    ? approvalsForProfile(room.approvals, room.focusName)
+    : approvalsForProfile(room.approvals, view);
   const viewApproval = approvalsForView[0] || null;
   const approvalKey = viewApproval ? viewApproval.request_id : '';
   React.useEffect(() => {
@@ -381,13 +337,14 @@ function Stage({ redraw } = {}) {
   const promptSizeVisible = !!promptSizeEntry;
   const boardEntry = boardEnabled() ? room.boardState() : null;
   const boardVisible = !!boardEntry;
+  const boardRows = boardVisible ? boardPanelRows(boardEntry) : 0;
   const activityRowsList = activityEnabled() ? (room.activity || []) : [];
   const activityMaxRows = 8;
   const activityVisible = activityRowsList.length > 0;
   const activityRows = activityVisible
     ? Math.min(activityRowsList.length, activityMaxRows) + (activityRowsList.length > activityMaxRows ? 1 : 0)
     : 0;
-  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + (promptSizeVisible ? 1 : 0) + (boardVisible ? 1 : 0) + activityRows + composerRows + 1 + (room.notice ? 1 : 0) + (queuedImageVisible ? 1 : 0);
+  const fixedChromeRows = 1 + 1 + (statusBarMode !== 'off' ? 1 : 0) + (promptSizeVisible ? 1 : 0) + boardRows + activityRows + composerRows + 1 + (room.notice ? 1 : 0) + (queuedImageVisible ? 1 : 0);
   const menuBudget = Math.max(0, rows - 1 - fixedChromeRows - 3);
   const approval = viewApproval;
   const maxApprovalRows = approval
@@ -428,6 +385,7 @@ function Stage({ redraw } = {}) {
     skillCatalogState,
     skillCatalogError,
     atItems,
+    cursor: draft.cursor,
   }).items;
 
   React.useEffect(() => {
@@ -622,6 +580,16 @@ function Stage({ redraw } = {}) {
         resetComposerAfterSend();
         room.setNotice(`asked ${coordinator ? coordinator.name : 'the coordinator'} to comment on ${taskId}`);
       }
+      return;
+    }
+    if (view === 'leaf' && leafTarget && commandText === '/stop') {
+      const stopped = await room.interruptProfile(leafTarget.profile);
+      if (!stopped) {
+        room.setNotice('no active turn for this leaf');
+        resetComposerAfterSend();
+        return;
+      }
+      resetComposerAfterSend();
       return;
     }
     if (view === 'leaf' && leafTarget) {
@@ -1358,7 +1326,7 @@ function Stage({ redraw } = {}) {
     }
     if (String(input).startsWith('\u001b')) return;
 
-    if (key.return) {
+    if (isEnterKey(input, key)) {
       if (ctrl || key.meta || key.shift) { draft.insertText('\n'); return; }
       if (/\\$/.test(draft.text)) {
         const next = draft.text.slice(0, -1) + '\n';
@@ -1562,7 +1530,7 @@ function Stage({ redraw } = {}) {
   const contentViewportHeight = viewportHeight;
   const bannerHeight = 0;
   const leafMessages = view === 'leaf' && leafTarget
-    ? memoFrom(leafMessagesRef, [leafTarget.profile, leafTarget.sessionId], () =>
+    ? memoFrom(leafMessagesRef, [leafTarget.profile, leafTarget.sessionId, room.leavesByProfile], () =>
       room.readLeaf(leafTarget.profile, leafTarget.sessionId))
     : [];
   const historyLeaves = view === 'history' && historyTarget
@@ -1573,7 +1541,7 @@ function Stage({ redraw } = {}) {
     ? (room.workersByProfile[workerTarget] || [])[0] || null
     : null;
   const workerMessages = view === 'worker' && workerRow
-    ? memoFrom(workerMessagesRef, [workerTarget, workerRow.sessionId], () =>
+    ? memoFrom(workerMessagesRef, [workerTarget, workerRow.sessionId, room.workersByProfile], () =>
       room.readWorker(workerTarget, workerRow.sessionId))
     : [];
   const leafPanel = view === 'leaf' && leafTarget
@@ -1615,14 +1583,14 @@ function Stage({ redraw } = {}) {
     const display = b.done ? shown.text : displayTextFor(b);
     const partsKey = (Array.isArray(shown.parts) ? shown.parts : []).map((part) => [
       part.kind,
-      String(part.text || '').length,
+      hashText(part.text),
       String(part.name || ''),
       String(part.tool_id || part.id || ''),
       String(part.status || ''),
-      String(part.diff || '').length,
-      String(part.summary || part.result_text || '').length,
+      hashText(part.diff),
+      hashText(part.summary || part.result_text),
     ].join(':')).join('|');
-    const stamp = `${bubbleWidth}\u001f${transcriptWidth}\u001f${activePerBubble}\u001f${b.done ? 1 : 0}\u001f${shown.machine ? 1 : 0}\u001f${shown.tag || ''}\u001f${partsKey}\u001f${String(display).length}`;
+    const stamp = `${bubbleWidth}\u001f${transcriptWidth}\u001f${activePerBubble}\u001f${b.done ? 1 : 0}\u001f${shown.machine ? 1 : 0}\u001f${shown.tag || ''}\u001f${partsKey}\u001f${hashText(display)}`;
     let byStamp = heightCacheRef.current.get(b);
     const cached = byStamp && byStamp.get(stamp);
     if (cached != null) return cached;

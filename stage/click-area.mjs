@@ -27,6 +27,6 @@ export function useClickArea(ref, {
       ...build(box),
     });
     return () => registerClickArea(key, null);
-  }, [registerClickArea, key, kind, offset, padX, padY, metrics.width, metrics.height, metrics.hasMeasured, ...deps]);
+  }, [registerClickArea, key, kind, offset, padX, padY, metrics.x, metrics.y, metrics.width, metrics.height, metrics.hasMeasured, ...deps]);
   return metrics;
 }

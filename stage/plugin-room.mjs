@@ -25,7 +25,8 @@ import { RoomEventStore } from './room-event-store.mjs';
 import { RoomDialogueLog } from './room-dialogue.mjs';
 import { runDiscussion, finishDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
-import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens, sliceGraphemes } from './paste.mjs';
+import { MAX_PASTE_CHARS, MAX_PASTE_TOKENS, expandTokens } from './paste.mjs';
+import { sliceGraphemes } from './text-utils.mjs';
 import { showReasoning, CATALOG_TTL_MS, promptSizeEnabled, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, addressFilterEnabled, SESSION_IDLE_MS, SESSION_CAP, WAKE_RATE_MAX, WAKE_RATE_WINDOW_MS, ROOM_TOKENS_PER_HOUR, SPEAK_CAP_MIN, SPEAK_CAP_MAX, SPEAK_CAP_START } from './stage-config.mjs';
 import { WakeLimiter, HourlyTokenBudget, SpeakCap } from './runtime-budget.mjs';
 import { estimateTokens } from './prompt-ledger.mjs';
@@ -161,6 +162,13 @@ export class PluginRoom {
     this.rpc = rpc;
     this.store.reset();
     this.dialogueLog.resetForReconnect();
+    for (const disc of new Set([
+      ...this.discussions.values(),
+      ...this.discussionByEvent.values(),
+      ...this.bounded.values(),
+    ])) {
+      disc.cancelled = true;
+    }
     this.sessions.clear();
     this.sessionSubs.clear();
     this.sessionLastUsed.clear();
@@ -205,9 +213,11 @@ export class PluginRoom {
     this.outboundBusy = true;
     const startRound = disc.startRound || 0;
     const startIndex = disc.startIndex || 0;
+    const startProfile = disc.startProfile || '';
     disc.startRound = 0;
     disc.startIndex = 0;
-    this.runDiscussion(disc, { startRound, startIndex }).catch((err) => {
+    disc.startProfile = '';
+    this.runDiscussion(disc, { startRound, startIndex, startProfile }).catch((err) => {
       this._append('member.unavailable', {
         error: `Discussion failed: ${err.message}`,
         reason_code: 'discussion_failed',
@@ -437,6 +447,15 @@ export class PluginRoom {
     }
   }
 
+  setCapacity(gates) {
+    const list = gates instanceof Map ? [...gates.values()] : Array.isArray(gates) ? gates : [];
+    const min = list.length
+      ? Math.min(...list.map((gate) => Math.max(1, Number(gate && gate.max) || 1)))
+      : SPEAK_CAP_MAX;
+    const max = Math.max(SPEAK_CAP_MIN, Math.min(SPEAK_CAP_MAX, min));
+    this.speakCap = new SpeakCap({ min: SPEAK_CAP_MIN, max, start: max });
+  }
+
   /** Mark a profile's session as used now (LRU and idle-TTL input). */
   touchSession(profile, now = Date.now()) {
     if (profile) this.sessionLastUsed.set(profile, now);
@@ -477,6 +496,7 @@ export class PluginRoom {
   }
 
   _dropSession(profile) {
+    void this.detachSession(profile, 'idle');
     const sessionId = this.sessions.get(profile);
     this.sessions.delete(profile);
     this.sessionSubs.delete(profile);
@@ -584,11 +604,13 @@ export class PluginRoom {
   }
 
   async _openSession(member) {
+    const title = this.memberSessionTitles.get(member.profile) || this.sessionTitle;
     const snap = await this.rpc('session.create', {
       profile: member.profile,
       source: 'tui',
-      title: this.memberSessionTitles.get(member.profile) || this.sessionTitle,
+      title,
       hidden: true,
+      request_id: `stage-create-${member.profile}-${title}`,
     });
     const sessionId = snap.session_id;
     this.sessions.set(member.profile, sessionId);
@@ -702,13 +724,16 @@ export class PluginRoom {
     if (!disc.bounded) return {};
     const resumeRound = disc.pausedRound || 0;
     const resumeIndex = disc.pausedIndex || 0;
+    const resumeProfile = disc.pausedProfile || '';
     disc.bounded = false;
     disc.cancelled = false;
     disc.messages = 0;
     disc.pausedRound = 0;
     disc.pausedIndex = 0;
+    disc.pausedProfile = '';
     disc.startRound = resumeRound;
     disc.startIndex = resumeIndex;
+    disc.startProfile = resumeProfile;
     this.bounded.delete(eventId);
     this._append('room.activity', {
       status: 'continued',
@@ -717,7 +742,7 @@ export class PluginRoom {
       thread_id: disc.threadId,
     });
     this.enqueueDiscussion(disc);
-    return { resumed: true, eventId, round: resumeRound, index: resumeIndex };
+    return { resumed: true, eventId, round: resumeRound, index: resumeIndex, profile: resumeProfile };
   }
 
   async approve(action, choice) {
@@ -995,6 +1020,9 @@ export class PluginRoom {
   }
 
   async resetMemberSession(member, title = '') {
+    if (this.activeRowFor(member.profile)) {
+      return this._logCommand(member, 'new', '/new', 'cannot replace a session while a turn is active');
+    }
     await this.detachSession(member.profile, 'new_session');
     this._dropSession(member.profile);
     const nextTitle = String(title || '').trim() || this._mintSessionTitle();
@@ -1105,6 +1133,9 @@ export class PluginRoom {
       return this._logCommand(member, name, display, task ? `${name} ${task}` : `${name} started`);
     }
     if (name === 'branch') {
+      if (this.activeRowFor(member.profile)) {
+        return this._logCommand(member, 'branch', display, 'cannot branch while a turn is active');
+      }
       const runtime = this.runtimes.get(member.profile) || {};
       const result = await this.rpc('session.mutate', {
         session_id: sessionId,
@@ -1158,6 +1189,9 @@ export class PluginRoom {
     }
     if (name === 'resume') {
       if (!arg) return this._logCommand(member, 'resume', display, 'usage: /resume <session_id>');
+      if (this.activeRowFor(member.profile)) {
+        return this._logCommand(member, 'resume', display, 'cannot resume while a turn is active');
+      }
       const result = await this.rpc('session.resume', { session_id: arg, profile: member.profile });
       const nextId = (result && result.session_id) || arg;
       await this.detachSession(member.profile, 'resume');

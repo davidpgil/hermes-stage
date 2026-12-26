@@ -76,13 +76,18 @@ creation and progress go through the `kanban_*` tools or the `hermes kanban`
 CLI. Stage owns no task table, claim, lease, or dispatcher.
 
 The Python plugin host registers `read_room`, `search_room`, `room_state`,
-`list_members`, `stage_rooms`, and `board_state` (toolset `hermes-stage`). The
+`list_members`, `stage_rooms`, `board_state`, and `stage_comment` (toolset
+`hermes-stage`). The
 room tools read the caller's thread state file under the active profile home:
 the active group thread that holds the profile, else its own `solo-<profile>`
 thread (`state/hermes-stage-room-<thread id>.json`; the default room keeps
-`state/hermes-stage-room.json`). `list_members` lists the install roster on
+`state/hermes-stage-room.json`). A profile name that normalizes lossily (spaces
+or punctuation) carries an encoded suffix so two profiles never share a thread
+file. `read_room` and `search_room` page forward with `next_seq` when a cursor is
+supplied. `list_members` lists the install roster on
 demand (paged by `query` and `limit`, tombstones excluded); `stage_rooms` lists
-or proposes a room in `plugin_db("hermes-stage")`; `board_state` reads
+or proposes a room in `plugin_db("hermes-stage")` and refuses to resurrect an
+archived room; `board_state` reads
 room-tagged Kanban cards read-only. Results are bounded and carry an explicit
 truncation marker.
 
@@ -187,7 +192,7 @@ The plugin schedules responders: every member named by a resolved `@handle` in t
 user message, or the member who spoke last for a bare `STAGE` message (the default
 profile only before anyone has spoken). A member reply cites peers only by opening
 with a peer's `@handle`. It runs up to
-three rounds and uses `max(10, members × 3)` messages per discussion.
+three rounds and uses `max(2, floor(members / 2))` messages per discussion.
 
 ## Runtime scaling
 
@@ -213,7 +218,7 @@ The plugin's own backpressure is a per-profile wake rate limit
 rolling hourly token budget per room (`HERMES_STAGE_ROOM_TOKENS_PER_HOUR`). A
 turn over either limit is deferred with `turn.deferred` (`wake_rate_limited` or
 `token_budget`) before the pending bubble, and the cursor does not advance. The
-capacity probe is display-only; admission is the gateway's per-session busy FIFO
+capacity probe clamps the room's SpeakCap; admission is still the gateway's per-session busy FIFO
 and the Kanban board bounds work processes. A room trigger runs only the
 addressed set, never the whole membership.
 
@@ -389,8 +394,8 @@ arbitrary app-level text selection does not.
 ## Performance
 
 Completed bubbles are memoized. Event notifications replace only the changed
-status and bubbles. The room history keeps the full log up to the 64 MB persisted
-state byte budget; `MAX_STATE_MESSAGES` is zero, so there is no bubble-count cap.
+status and bubbles. The persisted log is trimmed by the 64 MB state byte budget;
+the in-memory transcript is capped at `MAX_LIVE_MESSAGES` (2000) bubbles.
 State writes wait until no turn is still streaming, then debounce for 1 s, so a
 mid-turn update does not serialize the full transcript.
 
@@ -481,14 +486,14 @@ usage frames. The plugin driver refreshes the focused profile on the status
 interval.
 
 The plugin room roster has no gateway cap and uses no sharding. Its message
-budget scales with the roster as `max(10, members × 3)`.
+budget scales with the roster as `max(2, floor(members / 2))`.
 
 Known limits for 1.0: approval cards are unit-tested but no live approval turn was
 exercised in the 1.0 verification; gateway member sessions do not resume across a
 relaunch (the local transcript and bounded dialogue recap are the persistence
 boundary); the profile feed covers only public Bot Chat, cron, and `bot_room`
 sessions, so other sessions, subagents, and dispatcher workers stay invisible;
-capacity and slot labels are display-only; nothing pushes outside the TUI; cron
+capacity and slot labels are display-only; the probed gates clamp SpeakCap; nothing pushes outside the TUI; cron
 wake is presence only; and an unanswered approval card closes on timeout.
 
 See also: [Development](development.md), [Security and disclosures](security.md).

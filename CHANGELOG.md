@@ -4,6 +4,42 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.1] - 2026-12-25
+
+### Fixed
+
+- Turn orchestration: the bounded discussion pause is reachable
+  (`budgetFor(n) = max(2, floor(n / 2))`), resume stores the paused profile
+  rather than an index, and `SpeakCap` is clamped by the probed capacity gates.
+  `/new`, `/branch`, and `/resume` refuse while a turn is active; `/stop`
+  cancels queued turns; reconnect marks every discussion cancelled.
+- Gateway lifecycle: a stale socket close no longer knocks a healthy reconnect
+  offline, group threads update activity on send and message events, the lock
+  race is closed, and corrupt room state falls back to a `.bak` with a notice.
+- Composer and input: the composer listener is a `Set`, slash completion passes
+  the cursor, the leaf view handles `/stop` before steering, approval cards
+  render in the STAGE view, and raw LF/CRLF chunks submit.
+- Python and tool surface: `stage-fold` strips matching quotes, non-numeric
+  `seq`/`round`/timestamps use `_safe_int`, string `members` is normalized,
+  Python and JS room-id sanitizers match, a pinned missing Kanban DB blocks,
+  and `resolve_standin_profile` runs only for relevant tools.
+- Data and feed: the Kanban mirror uses an explicit `seeded` flag.
+- P2 hardening: content-hashed height stamps, a finite-clip stream paint path,
+  a timeline that resumes following activity, feed-state invalidation for leaf
+  and worker reads, bounded cron and transcript memory, a `0600` prompt ledger,
+  a bounded thread cache, collision-free thread ids, `/queue add` as a prompt,
+  escaped and latest-match room reply recovery, bounded delegation reads,
+  in-place final text, surfaced registry errors, cleared `boundedRef`, flushed
+  pending saves, idle session detach, boot retry, forward `read_room` and
+  `search_room` cursors, the `stage` board default, archived-room refusal,
+  loopback-only capacity keys, broker child reaping, a tighter live-tree match,
+  all command fields rewritten, and a guarded `stage_comment`.
+- P3 hardening: config values are recomputed by `reloadConfig()`, the event,
+  prompt, and dialogue logs use ring buffers, board and profile-state reads run
+  in `feed-worker.mjs`, pure rail helpers live in `rail-cursors.mjs`, dead
+  exports and duplicate helpers are removed, and `npm run lint` gates JS and
+  Python syntax.
+
 ## [1.22.0] - 2026-12-25
 
 ### Added

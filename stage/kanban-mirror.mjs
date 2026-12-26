@@ -312,6 +312,7 @@ export function kanbanHistoryFor(dbPath, assignee, roster = [], limit = 80) {
  */
 export function startKanbanMirror({ dbPath, roster = [], addBubble, intervalMs = KANBAN_MIRROR_MS, onError, tenant = '' } = {}) {
   let cursor = 0;
+  let seeded = false;
   let timer = null;
   let stopped = false;
   const room = String(tenant || '').trim();
@@ -321,7 +322,12 @@ export function startKanbanMirror({ dbPath, roster = [], addBubble, intervalMs =
     try {
       db = openKanbanDb(dbPath);
       const latest = latestKanbanEventId(db);
-      if (!cursor || latest < cursor) cursor = latest;
+      if (!seeded) {
+        cursor = latest;
+        seeded = true;
+      } else if (latest < cursor) {
+        cursor = latest;
+      }
       const events = kanbanEventsOn(db, cursor, room);
       for (const event of events) {
         cursor = Math.max(cursor, Number(event.id) || 0);

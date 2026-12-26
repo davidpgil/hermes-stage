@@ -10,7 +10,8 @@ Install once from [Getting started](docs/getting-started.md), then launch:
 NODE_ENV=production hermes-stage
 ```
 
-Do not run `hermes stage`. That two-word form is not a plugin-host command.
+The plugin also registers `hermes stage` as a CLI command; both forms launch the
+same room.
 
 - Space enters the room when the gateway is ready.
 - Type a message and press Enter. A bare `STAGE` line goes to the last speaker (or the default profile if nobody has spoken).
@@ -41,7 +42,7 @@ flowchart LR
 
 Stage is an Ink host. Member turns run through the gateway. The room file is local. Durable work lives on the Kanban board, not in the transcript.
 
-Current release: **1.22.0**
+Current release: **1.22.1**
 
 [Changelog](CHANGELOG.md) · [docs/index.md](docs/index.md) · [Getting started](docs/getting-started.md) · [Using Stage](docs/using-stage.md) · [Configuration](docs/configuration.md) · [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Security](docs/security.md)
 

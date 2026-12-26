@@ -33,6 +33,7 @@ export { clipboardEscape, copyToClipboard } from './clipboard.mjs';
 export { isEnterKey, isEscapeKey, approvalAction, approvalAnswer, approvalCommandLines, approvalCardRows, approvalLayout, ApprovalCard } from './approval-card.mjs';
 export { TranscriptScrollbar, BlankColumn, TimelineRail } from './scroll-columns.mjs';
 export { admitDelta, lensBubbles, displayBubble, turnBubbleId, makeTurnBubble, applyTurnStream, finalizeTurnBubble, resolveUserTargets, approvalsForProfile } from './stage-model.mjs';
+import { flushThreadSaves } from './stage-model.mjs';
 export { bootPhaseLabel, bootStep, StageHelp, StageBanner, StageTitleScreen } from './stage-chrome.mjs';
 export { useTransientNotice, useHostedRoom } from './hosted-room.mjs';
 export { Stage };
@@ -82,11 +83,13 @@ function main() {
   // so writing the pre-render line must not shift it one row down.
   process.stdout.write('\x1b[H');
   process.on('exit', () => {
+    try { flushThreadSaves(); } catch {}
     try { abortGatewaySocket(); } catch {}
     try { releaseLock(); } catch {}
     disableMouseTracking();
   });
   const cleanup = (code = 1) => {
+    try { flushThreadSaves(); } catch {}
     try { releaseLock(); } catch {}
     try { abortGatewaySocket(); } catch {}
     try { disableMouseTracking(); } catch {}

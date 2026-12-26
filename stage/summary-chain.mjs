@@ -29,6 +29,13 @@ export function emptyHead() {
 }
 
 const HEAD_KEYS = ['decisions', 'owners', 'open_questions', 'file_paths', 'unresolved_failures'];
+const HEAD_LABELS = {
+  decisions: 'Decisions',
+  owners: 'Owners',
+  open_questions: 'Open questions',
+  file_paths: 'Files',
+  unresolved_failures: 'Unresolved failures',
+};
 
 function stringList(value, limit = 40) {
   if (!Array.isArray(value)) return [];
@@ -75,13 +82,16 @@ export function headText(head) {
 /** Trim the oldest items until the rendered head fits the cap. */
 export function capHead(head) {
   const h = normalizeHead(head);
-  while (headText(h).length > MAX_HEAD_CHARS) {
+  let total = headText(h).length;
+  while (total > MAX_HEAD_CHARS) {
     let longest = null;
     for (const key of HEAD_KEYS) {
       if (h[key].length && (longest === null || h[key].length > h[longest].length)) longest = key;
     }
     if (longest === null) break;
-    h[longest].shift();
+    const item = h[longest].shift();
+    total -= (`- ${item}`).length + 1;
+    if (h[longest].length === 0) total -= (`${HEAD_LABELS[longest]}:`).length + 1;
   }
   return h;
 }

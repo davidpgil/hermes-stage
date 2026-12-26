@@ -31,25 +31,12 @@ import sys
 import time
 from pathlib import Path
 
+from broker_paths import LOCK_NAME, SOCKET_NAME
+from cli_env import cli_env
+
 IDLE_SECONDS = 3600
 READ_TIMEOUT = 10.0
 HELLO_TIMEOUT = 90.0
-SOCKET_NAME = "hs-ticket.sock"
-LOCK_NAME = "hs-ticket.lock"
-
-CLI_ENV_KEEP = {
-    "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR",
-    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
-    "HERMES_INSTALL_DIR", "HERMES_STAGE_HERMES_BIN",
-    "PYTHONPATH", "HERMES_PYTHON_SRC_ROOT", "VIRTUAL_ENV", "NODE_PATH",
-}
-
-
-def cli_env(home: str) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items()
-           if k in CLI_ENV_KEEP or k.startswith("HERMES_STAGE_")}
-    env["HERMES_HOME"] = home
-    return env
 
 
 class LineReader:
@@ -60,9 +47,13 @@ class LineReader:
         self.buf = b""
 
     def readline(self, timeout: float = READ_TIMEOUT) -> str | None:
+        deadline = time.monotonic() + timeout
         while b"\n" not in self.buf:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
             try:
-                ready, _, _ = select.select([self.fd], [], [], timeout)
+                ready, _, _ = select.select([self.fd], [], [], remaining)
             except (OSError, ValueError):
                 return None
             if not ready:
@@ -190,6 +181,10 @@ class TicketChild:
             try:
                 self.proc.kill()
             except OSError:
+                pass
+            try:
+                self.proc.wait(timeout=2)
+            except Exception:
                 pass
             self.proc = None
 

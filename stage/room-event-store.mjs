@@ -10,8 +10,14 @@ export class RoomEventStore {
     this.maxEvents = maxEvents;
     this.seq = 0;
     this.cursor = 0;
-    this.events = [];
+    this._events = [];
+    this._head = 0;
     this.listeners = new Set();
+  }
+
+  /** Live view of the ring, oldest first. */
+  get events() {
+    return this._events.slice(this._head);
   }
 
   /** Observe newly appended room events without the UI polling the local log. */
@@ -35,29 +41,24 @@ export class RoomEventStore {
       event_id: `${kind}:${this.seq}:${Math.random().toString(36).slice(2, 10)}`,
       kind,
       actor,
-      authority_epoch: 1,
       payload,
       created_at: now(),
     };
-    this.events.push(event);
-    if (this.events.length > this.maxEvents) {
-      this.events.splice(0, this.events.length - this.maxEvents);
+    this._events.push(event);
+    if (this._events.length - this._head > this.maxEvents) this._head += 1;
+    if (this._head > this.maxEvents) {
+      this._events = this._events.slice(this._head);
+      this._head = 0;
     }
     this.notify(event);
     return event;
-  }
-
-  /** Return events after the cursor and advance it to the last returned event. */
-  poll() {
-    const events = this.events.filter((e) => e.seq > this.cursor);
-    if (events.length) this.cursor = events[events.length - 1].seq;
-    return events;
   }
 
   /** Clear the log and sequence; subscribers are deliberately kept. */
   reset() {
     this.seq = 0;
     this.cursor = 0;
-    this.events = [];
+    this._events = [];
+    this._head = 0;
   }
 }

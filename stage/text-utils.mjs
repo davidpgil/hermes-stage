@@ -7,6 +7,32 @@ export function graphemes(value) {
   return Array.from(graphemeSegmenter.segment(String(value)), (part) => part.segment);
 }
 
+/** Slice a string by grapheme count, without a truncation marker. */
+export function sliceGraphemes(value, max) {
+  const limit = Math.max(0, Math.floor(Number(max) || 0));
+  return graphemes(String(value ?? '')).slice(0, limit).join('');
+}
+
+/** Slice by grapheme count and append a truncation marker when cut. */
+export function truncateGraphemes(value, max, marker = ' … [truncated]') {
+  const chars = graphemes(String(value ?? ''));
+  if (chars.length <= max) return String(value ?? '');
+  return `${chars.slice(0, max).join('')}${marker}`;
+}
+
+/** ANSI 24-bit foreground for a hex color; gray maps to the dim gray code. */
+export function ansiFg(color, text) {
+  if (!text) return '';
+  if (typeof color === 'string' && color.startsWith('#') && color.length >= 7) {
+    const r = Number.parseInt(color.slice(1, 3), 16);
+    const g = Number.parseInt(color.slice(3, 5), 16);
+    const b = Number.parseInt(color.slice(5, 7), 16);
+    return `\x1b[38;2;${r};${g};${b}m${text}\x1b[39m`;
+  }
+  if (color === 'gray') return `\x1b[90m${text}\x1b[39m`;
+  return text;
+}
+
 export function trimTrailingSpaces(text) {
   return String(text || '').split('\n').map((line) => line.replace(/[ \t]+$/, '')).join('\n');
 }

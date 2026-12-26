@@ -1,10 +1,9 @@
 /**
- * Display-only capacity helpers for Hermes Stage.
+ * Capacity gates for Hermes Stage.
  *
- * Stage does not throttle member turns by brain slots. The gateway owns
- * admission; these helpers only render the `cap n/n serial` label and normalize
- * endpoint strings. The old admission queue was removed because no live caller
- * used it.
+ * The probed gates clamp the room's SpeakCap; the gateway still owns per-session
+ * admission. These helpers also render the `cap n/n serial` label and normalize
+ * endpoint strings.
  */
 
 const DEFAULT_RESERVED_SLOTS = 1;

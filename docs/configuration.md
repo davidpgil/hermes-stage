@@ -54,9 +54,9 @@ profile wakes when its job enters the lead window. The gateway runs the job.
 ## Discussion limits
 
 The plugin sets `MAX_ROUNDS = 3` and
-`budgetFor(rosterSize) = max(10, rosterSize × 3)`. There is no gateway
-`hosted_rooms` setting and no six-member cap. A full round of the seated roster
-fits the budget.
+`budgetFor(rosterSize) = max(2, floor(rosterSize / 2))`. There is no gateway
+`hosted_rooms` setting and no six-member cap. A discussion pauses after half the
+seated roster, and `/continue` resumes it with a fresh budget.
 
 ## Runtime scaling
 
@@ -74,7 +74,7 @@ fits the budget.
 
 A turn over the wake limit or the token budget is deferred with `turn.deferred`
 (`wake_rate_limited` or `token_budget`) and does not advance the member cursor.
-The capacity probe is display-only; admission is the gateway's per-session busy
+The capacity probe clamps the room's SpeakCap; admission is still the gateway's per-session busy
 FIFO and the Kanban board bounds work processes.
 
 ## Threads and groups
@@ -180,7 +180,7 @@ probe only and is never returned. Remote endpoints are not probed; the probe
 falls back to a one-slot label, and every HTTP redirect is refused. Slot counts
 are a llama-server feature.
 
-The probe is display-only. The gateway's discussion policy owns admission. A
+The probe clamps the room's SpeakCap. The gateway's discussion policy still owns admission. A
 probe failure gives a single-slot label rather than blocking the room. Probes
 run through a bounded pool (`HERMES_STAGE_CAPACITY_CONCURRENCY`, default 4) and
 results are cached for 30 seconds.
@@ -333,7 +333,9 @@ The Python plugin host registers `read_room`, `search_room`, `room_state`,
 `list_members`, `stage_rooms`, and `board_state` (toolset `hermes-stage`). The
 room tools read the caller's thread state file under the active profile home
 (`state/hermes-stage-room-<thread id>.json`; the default room keeps
-`state/hermes-stage-room.json`). Results are bounded
+`state/hermes-stage-room.json`). `read_room` and `search_room` page forward with
+`next_seq` when a cursor is supplied; `stage_rooms` refuses to resurrect an
+archived room. Results are bounded
 and carry an explicit truncation marker.
 
 ## Room membership and the roster tax

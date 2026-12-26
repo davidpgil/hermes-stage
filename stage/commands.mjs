@@ -148,7 +148,7 @@ export function parseQueueCommand(text) {
   const match = trimmed.match(/^\/queue(?:\s+([\s\S]*))?$/i);
   if (!match) return null;
   const payload = (match[1] || '').trim();
-  const control = /^(list|edit|rm|move|clear|add)\b/i.test(payload);
+  const control = /^(list|clear)$/i.test(payload) || /^(edit|rm|move)\s+\d+$/i.test(payload);
   return { payload, control };
 }
 

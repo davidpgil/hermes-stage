@@ -28,24 +28,47 @@ export function normalizeUnread(raw) {
   return out;
 }
 
+function parseSnapshot(raw) {
+  const data = JSON.parse(raw);
+  const list = Array.isArray(data) ? data : (data && Array.isArray(data.bubbles) ? data.bubbles : []);
+  const object = data && !Array.isArray(data) ? data : {};
+  const hasDialogue = Array.isArray(object.dialogue) && object.dialogue.length > 0;
+  return {
+    bubbles: restoreRoomBubbles(list, MAX_STATE_MESSAGES),
+    dialogue: hasDialogue ? normalizeDialogueEntries(object.dialogue) : [],
+    memberCursors: normalizeMemberCursors(object.memberCursors),
+    hasDialogue,
+    unread: normalizeUnread(object.unread),
+  };
+}
+
 export function loadRoomSnapshot(path = ROOM_STATE_PATH) {
-  const empty = { bubbles: [], dialogue: [], memberCursors: {}, hasDialogue: false, unread: {} };
+  const empty = { bubbles: [], dialogue: [], memberCursors: {}, hasDialogue: false, unread: {}, corrupt: false };
   if (!path) return empty;
+  let raw;
   try {
-    const raw = readFileSync(path, 'utf8');
-    const data = JSON.parse(raw);
-    const list = Array.isArray(data) ? data : (data && Array.isArray(data.bubbles) ? data.bubbles : []);
-    const object = data && !Array.isArray(data) ? data : {};
-    const hasDialogue = Array.isArray(object.dialogue) && object.dialogue.length > 0;
-    return {
-      bubbles: restoreRoomBubbles(list, MAX_STATE_MESSAGES),
-      dialogue: hasDialogue ? normalizeDialogueEntries(object.dialogue) : [],
-      memberCursors: normalizeMemberCursors(object.memberCursors),
-      hasDialogue,
-      unread: normalizeUnread(object.unread),
-    };
+    raw = readFileSync(path, 'utf8');
   } catch {
-    return empty;
+    try {
+      raw = readFileSync(`${path}.bak`, 'utf8');
+    } catch {
+      return empty;
+    }
+    try {
+      return { ...parseSnapshot(raw), corrupt: true };
+    } catch {
+      return { ...empty, corrupt: true };
+    }
+  }
+  try {
+    return { ...parseSnapshot(raw), corrupt: false };
+  } catch {
+    try {
+      const backup = readFileSync(`${path}.bak`, 'utf8');
+      return { ...parseSnapshot(backup), corrupt: true };
+    } catch {
+      return { ...empty, corrupt: true };
+    }
   }
 }
 
@@ -79,6 +102,7 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
     const dir = dirname(path);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const tmp = `${path}.tmp`;
+    try { renameSync(path, `${path}.bak`); } catch { /* no previous snapshot */ }
     writeFileSync(tmp, JSON.stringify({
       version: 1,
       savedAt,
@@ -88,6 +112,14 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
       unread,
     }), { mode: 0o600 });
     renameSync(tmp, path);
+    cancelThreadSave(path);
+    cacheThread(path, {
+      bubbles: clean,
+      dialogue,
+      memberCursors,
+      unread,
+      hasDialogue: dialogue.length > 0,
+    });
   } catch {
     // Persistence is best-effort; a failed save must never break the room.
   }
@@ -95,6 +127,29 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
 
 const threadCache = new Map();
 const threadSaves = new Map();
+const MAX_THREAD_CACHE = 64;
+
+function cacheThread(path, snap) {
+  threadCache.set(path, snap);
+  while (threadCache.size > MAX_THREAD_CACHE) {
+    threadCache.delete(threadCache.keys().next().value);
+  }
+}
+
+function cancelThreadSave(path) {
+  const entry = threadSaves.get(path);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  threadSaves.delete(path);
+}
+
+function saveThreadSnapshot(path, snap) {
+  saveRoomState(
+    snap.bubbles,
+    { dialogue: snap.dialogue, memberCursors: snap.memberCursors, unread: snap.unread },
+    path,
+  );
+}
 
 /** Flush a coalesced thread-file write. Empty path flushes every pending path. */
 export function flushThreadSaves(path = '') {
@@ -102,14 +157,8 @@ export function flushThreadSaves(path = '') {
   for (const target of paths) {
     const entry = threadSaves.get(target);
     if (!entry) continue;
-    clearTimeout(entry.timer);
-    threadSaves.delete(target);
-    const snap = entry.snap;
-    saveRoomState(
-      snap.bubbles,
-      { dialogue: snap.dialogue, memberCursors: snap.memberCursors, unread: snap.unread },
-      target,
-    );
+    cancelThreadSave(target);
+    saveThreadSnapshot(target, entry.snap);
   }
 }
 
@@ -121,13 +170,8 @@ function scheduleThreadSave(path, snap) {
   }
   const entry = { snap, timer: null };
   entry.timer = setTimeout(() => {
-    threadSaves.delete(path);
-    const next = entry.snap;
-    saveRoomState(
-      next.bubbles,
-      { dialogue: next.dialogue, memberCursors: next.memberCursors, unread: next.unread },
-      path,
-    );
+    cancelThreadSave(path);
+    saveThreadSnapshot(path, entry.snap);
   }, 50);
   threadSaves.set(path, entry);
 }
@@ -138,7 +182,7 @@ export function appendRoomBubble(bubble, path = ROOM_STATE_PATH) {
   let snap = threadCache.get(path);
   if (!snap) {
     snap = loadRoomSnapshot(path);
-    threadCache.set(path, snap);
+    cacheThread(path, snap);
   }
   if (snap.bubbles.some((row) => row && row.id === bubble.id)) return false;
   snap.bubbles = [...snap.bubbles, bubble];

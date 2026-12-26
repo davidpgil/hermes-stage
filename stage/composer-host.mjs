@@ -12,25 +12,14 @@ import { slashCatalogItems, composerToken, isAtWord, isPathWord, mergeAtItems } 
 import { ComposerView, layoutComposer, sanitizeComposerInput, wordLeft, wordRight } from './composer.mjs';
 import { scrollbarLines } from './transcript-model.mjs';
 import { measureBox } from './box-metrics.mjs';
+import { ansiFg, sliceGraphemes } from './text-utils.mjs';
 import {
   shouldCollapsePaste, pasteTokenLabel, pasteChips, shiftSpan, expandPasteChip,
-  collapsePasteSpan, capPasteBody, graphemeLength, sliceGraphemes,
+  collapsePasteSpan, capPasteBody, graphemeLength,
   stripTrailingPasteNewlines, MAX_PASTE_CHARS, MAX_PASTE_TOKENS,
 } from './paste.mjs';
 
 const h = React.createElement;
-
-function ansiFg(color, text) {
-  if (!text) return '';
-  if (typeof color === 'string' && color.startsWith('#') && color.length >= 7) {
-    const r = Number.parseInt(color.slice(1, 3), 16);
-    const g = Number.parseInt(color.slice(3, 5), 16);
-    const b = Number.parseInt(color.slice(5, 7), 16);
-    return `\x1b[38;2;${r};${g};${b}m${text}\x1b[39m`;
-  }
-  if (color === 'gray') return `\x1b[90m${text}\x1b[39m`;
-  return text;
-}
 
 function padAnsi(ansi, visible, width) {
   const gap = width - stringWidth(visible);
@@ -82,10 +71,10 @@ export function createComposerStore(depsRef) {
   let historyDraft = '';
   let historyTokens = [];
   let historySpan = null;
-  let listener = null;
+  const listeners = new Set();
 
   const deps = () => depsRef.current || {};
-  const emit = () => { if (listener) listener(); };
+  const emit = () => { for (const fn of listeners) fn(); };
   const snapshot = () => ({
     text,
     cursor,
@@ -358,8 +347,8 @@ export function createComposerStore(depsRef) {
     get cursor() { return cursor; },
     get tokens() { return tokens; },
     subscribe(fn) {
-      listener = fn;
-      return () => { if (listener === fn) listener = null; };
+      listeners.add(fn);
+      return () => listeners.delete(fn);
     },
     setText,
     insertText,

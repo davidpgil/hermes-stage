@@ -63,6 +63,7 @@ export function TimelineRail({
 }) {
   const ref = React.useRef(null);
   const manualRef = React.useRef(false);
+  const lastActiveRef = React.useRef(activeBucket);
   const initial = buckets.length
     ? buckets[Math.max(0, Math.min(buckets.length - 1, Number(activeBucket) || 0))]
     : null;
@@ -92,6 +93,10 @@ export function TimelineRail({
   const bucketsKey = buckets.map((bucket) => bucket.key || `${bucket.level}:${bucket.label}:${bucket.index}`).join('\u001f');
 
   React.useEffect(() => {
+    if (lastActiveRef.current !== activeBucket) {
+      lastActiveRef.current = activeBucket;
+      manualRef.current = false;
+    }
     if (manualRef.current) return;
     const bucket = buckets[Math.max(0, Math.min(buckets.length - 1, Number(activeBucket) || 0))];
     if (!bucket) return;

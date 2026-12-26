@@ -194,7 +194,7 @@ function dialGrant(grant, onEvent, onRequest, onClose, onPhase, readyMs) {
       waiting.length = 0;
       if (!readyDone) settleReadyReject(err);
       if (!connected) { reject(err); return; }
-      try { onClose?.(err); } catch {}
+      try { onClose?.(err, ws); } catch {}
     };
     const readyTimer = setTimeout(() => close(new Error('gateway ready timeout')), readyMs);
 

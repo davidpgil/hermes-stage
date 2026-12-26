@@ -7,7 +7,7 @@
  * chip back into editable text and folds it back.
  */
 
-import { graphemes } from './text-utils.mjs';
+import { graphemes, sliceGraphemes } from './text-utils.mjs';
 
 export const LARGE_PASTE_LINES = 5;
 export const LARGE_PASTE_CHARS = 2000;
@@ -18,11 +18,6 @@ const WS_RE = /\s+/g;
 
 export function graphemeLength(value) {
   return graphemes(String(value ?? '')).length;
-}
-
-export function sliceGraphemes(value, max) {
-  const limit = Math.max(0, Math.floor(Number(max) || 0));
-  return graphemes(String(value ?? '')).slice(0, limit).join('');
 }
 
 /** Stock strips incidental trailing newlines from a clipboard paste. */

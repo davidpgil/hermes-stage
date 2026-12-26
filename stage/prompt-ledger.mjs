@@ -10,7 +10,7 @@
  * character counts ride alongside so the estimate is auditable. The ledger is
  * observability only; it never changes prompt assembly or delivery.
  */
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, chmodSync } from 'node:fs';
 
 export const PROMPT_LEDGER_MAX = 200;
 export const CHARS_PER_TOKEN = 4;
@@ -60,34 +60,47 @@ export function makeLedgerEntry({
 export class PromptLedger {
   constructor({ max = PROMPT_LEDGER_MAX, logPath = '', enabled = false } = {}) {
     this.max = Math.max(1, count(max) || PROMPT_LEDGER_MAX);
-    this.entries = [];
+    this._entries = [];
+    this._head = 0;
     this.logPath = logPath || '';
     this.enabled = enabled === true;
+  }
+
+  /** Live view of the ring, oldest first. */
+  get entries() {
+    return this._entries.slice(this._head);
   }
 
   /** Append one entry, trim the ring, and mirror it to the debug log when on. */
   record(entry) {
     if (!entry || typeof entry !== 'object') return null;
-    this.entries.push(entry);
-    if (this.entries.length > this.max) {
-      this.entries.splice(0, this.entries.length - this.max);
+    this._entries.push(entry);
+    if (this._entries.length - this._head > this.max) this._head += 1;
+    if (this._head > this.max) {
+      this._entries = this._entries.slice(this._head);
+      this._head = 0;
     }
     if (this.enabled && this.logPath) this._appendLog(entry);
     return entry;
   }
 
   last() {
-    return this.entries.length ? this.entries[this.entries.length - 1] : null;
+    return this._entries.length > this._head ? this._entries[this._entries.length - 1] : null;
   }
 
   recent(limit = 20) {
     const n = Math.max(1, count(limit) || 20);
-    return this.entries.slice(-n);
+    const start = Math.max(this._head, this._entries.length - n);
+    return this._entries.slice(start);
   }
 
   _appendLog(entry) {
     try {
-      appendFileSync(this.logPath, `${JSON.stringify(entry)}\n`);
+      appendFileSync(this.logPath, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+      if (!this._logModeFixed) {
+        try { chmodSync(this.logPath, 0o600); } catch { /* best effort */ }
+        this._logModeFixed = true;
+      }
     } catch {
       // A debug log must never break a member turn.
     }

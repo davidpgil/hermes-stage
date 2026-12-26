@@ -436,6 +436,13 @@ export function PromptSizePanel({ entry, t, columns }) {
     React.createElement(Text, { color: t.muted, wrap: 'truncate-end' }, text));
 }
 
+/** Rows a board panel actually renders: header, cards, and the comment hint. */
+export function boardPanelRows(board, maxRows = 5) {
+  if (!board) return 0;
+  const cards = Array.isArray(board.cards) ? board.cards : [];
+  return 2 + Math.min(cards.length, Math.max(0, maxRows));
+}
+
 /** Debug-only board panel: room-tagged card counts plus open cards and a comment hint. */
 export function BoardPanel({ board, t, columns, maxRows = 5 }) {
   if (!board) return null;
@@ -479,6 +486,18 @@ export function ActivityPanel({ activity, t, columns, maxRows = 8 }) {
     }, line)));
 }
 
+/** Rendered rows for a wrapped text block at a given inner width. */
+function wrappedRows(text, width) {
+  const inner = Math.max(1, width);
+  const value = String(text == null ? '' : text);
+  if (!value) return 1;
+  let rows = 0;
+  for (const line of value.split('\n')) {
+    rows += Math.max(1, Math.ceil(stringWidth(line) / inner));
+  }
+  return rows;
+}
+
 /**
  * Read-only reasoning panel for one delegated leaf. The leaf is a subagent
  * session under the delegating profile, not a profile and not a board card.
@@ -487,6 +506,7 @@ export function ActivityPanel({ activity, t, columns, maxRows = 8 }) {
 export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
   if (!leaf) return null;
   const width = Math.max(10, columns - 2);
+  const inner = Math.max(8, width - 4);
   const rows = [];
   const indent = leaf.nested ? '  ' : '';
   rows.push(React.createElement(Text, {
@@ -498,20 +518,29 @@ export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
   rows.push(React.createElement(Text, {
     color: t.muted, dimColor: true, wrap: 'truncate-end',
   }, 'ask parent to steer: type below and press Enter'));
-  const list = Array.isArray(messages) ? messages.slice(0, maxRows) : [];
+  const list = Array.isArray(messages) ? messages : [];
+  let used = 0;
   for (const m of list) {
+    if (used >= maxRows) break;
     if (m.reasoning_content) {
+      const text = `💭 ${String(m.reasoning_content)}`;
       rows.push(React.createElement(Text, {
         color: t.muted, dimColor: true, wrap: 'wrap',
-      }, `💭 ${String(m.reasoning_content)}`));
+      }, text));
+      used += wrappedRows(text, inner);
     }
+    if (used >= maxRows) break;
     if (m.content) {
-      rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, String(m.content)));
+      const text = String(m.content);
+      rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, text));
+      used += wrappedRows(text, inner);
     }
+    if (used >= maxRows) break;
     if (m.tool_name) {
       rows.push(React.createElement(Text, {
         color: t.muted, dimColor: true, wrap: 'truncate-end',
       }, `⚙ ${m.tool_name}`));
+      used += 1;
     }
   }
   if (!list.length) {
@@ -568,6 +597,7 @@ export function LeafHistoryPanel({ leaves, t, columns, maxRows = 12, onSelect, r
 export function WorkerPanel({ worker, messages, t, columns, maxRows = 12 }) {
   if (!worker) return null;
   const width = Math.max(10, columns - 2);
+  const inner = Math.max(8, width - 4);
   const rows = [];
   rows.push(React.createElement(Text, {
     color: t.primary, bold: true, wrap: 'truncate-end',
@@ -575,20 +605,29 @@ export function WorkerPanel({ worker, messages, t, columns, maxRows = 12 }) {
   rows.push(React.createElement(Text, {
     color: t.muted, dimColor: true, wrap: 'truncate-end',
   }, `${worker.executionId || ''} · ${worker.sessionId || ''}`));
-  const list = Array.isArray(messages) ? messages.slice(0, maxRows) : [];
+  const list = Array.isArray(messages) ? messages : [];
+  let used = 0;
   for (const m of list) {
+    if (used >= maxRows) break;
     if (m.reasoning_content) {
+      const text = `💭 ${String(m.reasoning_content)}`;
       rows.push(React.createElement(Text, {
         color: t.muted, dimColor: true, wrap: 'wrap',
-      }, `💭 ${String(m.reasoning_content)}`));
+      }, text));
+      used += wrappedRows(text, inner);
     }
+    if (used >= maxRows) break;
     if (m.content) {
-      rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, String(m.content)));
+      const text = String(m.content);
+      rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, text));
+      used += wrappedRows(text, inner);
     }
+    if (used >= maxRows) break;
     if (m.tool_name) {
       rows.push(React.createElement(Text, {
         color: t.muted, dimColor: true, wrap: 'truncate-end',
       }, `⚙ ${m.tool_name}`));
+      used += 1;
     }
   }
   if (!list.length) {

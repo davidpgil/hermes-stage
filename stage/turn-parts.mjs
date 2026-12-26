@@ -88,8 +88,16 @@ export function ensureFinalText(parts, explicit) {
   const current = partsText(next).trim();
   if (current === text) return next;
   if (current && text.startsWith(current)) {
-    const tools = next.filter((p) => p && p.kind !== 'text');
-    return [{ kind: 'text', text }, ...tools];
+    const textIndexes = next
+      .map((part, index) => (part && part.kind === 'text' ? index : -1))
+      .filter((index) => index >= 0);
+    if (textIndexes.length) {
+      const last = textIndexes[textIndexes.length - 1];
+      next[last] = { ...next[last], text };
+      for (let i = textIndexes.length - 2; i >= 0; i -= 1) next.splice(textIndexes[i], 1);
+      return next;
+    }
+    return appendTextPart(next, text);
   }
   let lastText = -1;
   for (let i = next.length - 1; i >= 0; i -= 1) {

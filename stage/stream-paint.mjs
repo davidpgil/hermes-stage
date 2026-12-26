@@ -6,6 +6,7 @@
 import stringWidth from 'string-width';
 import wrapAnsi from 'wrap-ansi';
 import { measureBox, clipBounds } from './box-metrics.mjs';
+import { ansiFg } from './text-utils.mjs';
 
 const slots = new Map();
 
@@ -52,17 +53,6 @@ function visualLines(text, width) {
   return lines.length ? lines : [''];
 }
 
-function ansiFg(color, text) {
-  if (!text) return '';
-  if (typeof color === 'string' && color.startsWith('#') && color.length >= 7) {
-    const r = Number.parseInt(color.slice(1, 3), 16);
-    const g = Number.parseInt(color.slice(3, 5), 16);
-    const b = Number.parseInt(color.slice(5, 7), 16);
-    return `\x1b[38;2;${r};${g};${b}m${text}\x1b[39m`;
-  }
-  return text;
-}
-
 export function tryPaintStableStream(stdout, before, after) {
   if (!stdout || !stdout.isTTY) return false;
   if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length) return false;
@@ -88,8 +78,15 @@ export function tryPaintStableStream(stdout, before, after) {
   // are 1-indexed, so the cursor row is slot.y + slot.height.
   const row = slot.y + slot.height;
   const clip = slot.clip;
-  if (clip && (Number.isFinite(clip.x1) || Number.isFinite(clip.x2))) return false;
-  if (clip && (row - 1 < clip.y1 || row - 1 >= clip.y2)) return true;
+  if (clip) {
+    const rowIndex = row - 1;
+    if (Number.isFinite(clip.y1) && rowIndex < clip.y1) return true;
+    if (Number.isFinite(clip.y2) && rowIndex >= clip.y2) return true;
+    const colStart = slot.x + 1;
+    const colEnd = colStart + slot.width;
+    if (Number.isFinite(clip.x1) && colStart < clip.x1) return false;
+    if (Number.isFinite(clip.x2) && colEnd > clip.x2) return false;
+  }
   const col = slot.x + 1;
   stdout.write(`\x1b7\x1b[${row};${col}H${ansiFg(slot.color, padded)}\x1b8`);
   return true;

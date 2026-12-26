@@ -129,9 +129,11 @@ reason: it is an in-memory ring in the room driver, not a `plugin_db()` table.
 under the active profile home (`get_hermes_home()`): the active group thread
 that holds the profile, else its own `solo-<profile>` thread
 (`state/hermes-stage-room-<thread id>.json`), which the Node room driver
-writes; `list_members` lists
+writes; `read_room` and `search_room` page forward with `next_seq` when a cursor
+is supplied; `list_members` lists
 the install roster on demand (paged by `query` and `limit`, tombstones
-excluded); `stage_rooms` lists or proposes a room in `plugin_db("hermes-stage")`;
+excluded); `stage_rooms` lists or proposes a room in `plugin_db("hermes-stage")`
+and refuses to resurrect an archived room;
 `board_state` reads the room-tagged Kanban cards read-only (tenant = room id,
 counts by status, parents, last comment). Results are bounded (50 entries, 2,000
 characters per entry) and carry an explicit truncation marker. History is a tool

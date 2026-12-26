@@ -2,7 +2,7 @@
 
 Hermes Stage is a local terminal client. It does not change Hermes core. It
 opens loopback WebSocket connections to local gateways and, for local or LAN
-model endpoints, a display-only HTTP probe. Capacity is read by a plugin-local,
+model endpoints, a read-only HTTP probe. Capacity is read by a plugin-local,
 profile-scoped broker. Each probe runs inside that profile's home, binds the
 profile's own secret scope through the public `agent.secret_scope` API, reads
 the configured `key_env` with `get_secret`, and returns slot and context numbers
@@ -21,14 +21,16 @@ to Stage. Stage never receives a profile credential.
   creates the directory `0700` when absent). Tickets cross that socket only and
   are never logged or written to disk. The broker exits after an hour without
   requests.
-- `stage/profile-capacity.py` once per profile home for the display-only capacity
+- `stage/profile-capacity.py` once per profile home for the capacity
   label. It reads only the profile's top-level `model:` block, binds the profile's
   own secret scope, reads `key_env` with `get_secret`, and probes only a local or
-  LAN endpoint. It uses the key for that probe only and never prints, caches, or
-  returns it to Stage. The plugin does not read `.env` directly. Stage does not
-  probe remote endpoints and refuses every redirect.
-- Stage holds the host-scoped gateway ticket it dials. The ticket is never printed
-  or logged.
+  LAN endpoint. The key is sent only to a loopback endpoint; a LAN endpoint is
+  probed without the credential. It uses the key for that probe only and never
+  prints, caches, or returns it to Stage. The plugin does not read `.env` directly.
+  Stage does not probe remote endpoints and refuses every redirect.
+- Stage holds the host-scoped gateway ticket it dials. The broker prints the
+  dial target, including the ticket, to the room driver's stdout; the ticket is
+  never logged or written to disk.
 
 ## Environment and storage
 
@@ -37,7 +39,7 @@ secrets do not pass through Stage's environment.
 
 Stage writes the room transcript, dialogue recap, member cursors, and unread
 counts to a per-thread file `$HERMES_HOME/state/hermes-stage-room-<thread id>.json`
-(the default hall uses `hermes-stage-room-solo-default.json`).
+(the default hall uses `hermes-stage-room.json`).
 `HERMES_STAGE_ROOM_STATE` overrides that path. Stage bounds saved text, parts, and paste bodies, and
 the state file has a byte budget.
 

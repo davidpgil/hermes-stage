@@ -208,6 +208,7 @@ export function runMember(room, disc, member, roundIndex, options = {}) {
   }
 
 export async function runMemberNow(room, disc, member, roundIndex, { promptOverride = null, noPeers = false, fanOut = 0 } = {}) {
+    if (!disc || disc.cancelled) return false;
     const turnId = room.turnIdFor(member, disc, roundIndex);
     // Plan the prompt before the pending bubble so the plugin's own
     // backpressure (wake rate limit, hourly token budget) can defer the turn
@@ -230,10 +231,11 @@ export async function runMemberNow(room, disc, member, roundIndex, { promptOverr
     const prompt = promptOverride || planned.text;
     const included = planned && Array.isArray(planned.included) ? planned.included : [];
     const lastIncluded = included.length ? included[included.length - 1].seq : null;
-    // Delivery id: the same delivery (profile, discussion, round, last delivered
-    // entry) reuses the same submission_id, so the gateway's idempotency key
-    // dedupes a retry instead of re-injecting or double-advancing.
-    const deliveryId = `delivery:${member.profile}:${disc.eventId}:${roundIndex}:${lastIncluded ?? 0}`;
+    // Delivery id: the same delivery (profile, discussion, round) reuses the same
+    // submission_id, so the gateway's idempotency key dedupes a retry instead of
+    // re-injecting or double-advancing. The cursor position is not part of the
+    // key: new dialogue between a failure and its retry must not change it.
+    const deliveryId = `delivery:${member.profile}:${disc.eventId}:${roundIndex}`;
     let admission = room.admitTurn(member, prompt);
     if (!admission.ok && admission.reason === 'speak_cap') {
       const deadline = Date.now() + BUSY_MAX_WAIT_MS;

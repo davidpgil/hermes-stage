@@ -14,19 +14,35 @@ import { dirname, join } from 'node:path';
 export const ROOM_KINDS = ['coordinator', 'work', 'bulletin', 'group'];
 export const ROOM_CAP = { coordinator: 8, work: 6, bulletin: 8, group: 4 };
 export const DEFAULT_ROOM_ID = 'stage';
-export const DEFAULT_ROOM_NAME = 'Hermes Stage Room';
 export const THREAD_KIND = 'group';
 export const SOLO_PREFIX = 'solo-';
 
 /** A profile's own thread id. A thread that gains members keeps this id. */
 export function threadIdFor(profile) {
-  const name = String(profile || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
-  return `${SOLO_PREFIX}${name || 'default'}`;
+  const raw = String(profile || '').trim();
+  const lower = raw.toLowerCase();
+  const name = lower.replace(/[^a-z0-9_-]+/g, '-');
+  if (lower === name) return `${SOLO_PREFIX}${name || 'default'}`;
+  // A lossy normalization (spaces, punctuation) can collide (`Foo Bar` and
+  // `foo-bar`). Encode the raw name so the id stays unique and threadOwner can
+  // recover it. Case-only differences keep the normalized id.
+  const encoded = Buffer.from(raw, 'utf8').toString('base64url');
+  return `${SOLO_PREFIX}${name || 'default'}~${encoded}`;
 }
 
 export function threadOwner(threadId) {
   const id = String(threadId || '');
-  return id.startsWith(SOLO_PREFIX) ? id.slice(SOLO_PREFIX.length) : '';
+  if (!id.startsWith(SOLO_PREFIX)) return '';
+  const rest = id.slice(SOLO_PREFIX.length);
+  const sep = rest.indexOf('~');
+  if (sep >= 0) {
+    try {
+      return Buffer.from(rest.slice(sep + 1), 'base64url').toString('utf8');
+    } catch {
+      return rest.slice(0, sep);
+    }
+  }
+  return rest;
 }
 
 /**
@@ -89,10 +105,6 @@ export function railTargetsFor(threads) {
     }
   }
   return map;
-}
-
-export function isThreadId(threadId) {
-  return String(threadId || '').startsWith(SOLO_PREFIX);
 }
 
 export function roomDbPath(home = '') {
@@ -226,58 +238,4 @@ export function threadsModel({
     });
   }
   return list;
-}
-
-export function defaultRoom() {
-  return {
-    id: DEFAULT_ROOM_ID,
-    name: DEFAULT_ROOM_NAME,
-    kind: 'coordinator',
-    coordinator: 'default',
-    board: '',
-    members: [],
-  };
-}
-
-/**
- * Rail model: the launch room when it is not in the registry, then every
- * registered room in registry order. The active room's members come from the
- * live roster; an inactive room's members come from the registry.
- */
-export function railRoomsModel({
-  registry = [], activeRoomId = DEFAULT_ROOM_ID, launchRoomId = DEFAULT_ROOM_ID,
-  launchMembers = [], activeMembers = [], memberRow = () => null,
-} = {}) {
-  const list = Array.isArray(registry) ? registry : [];
-  const rooms = [];
-  const activeInList = list.some((room) => room.id === activeRoomId);
-  if (!activeInList) {
-    rooms.push({
-      id: launchRoomId,
-      name: launchRoomId === DEFAULT_ROOM_ID ? 'STAGE' : launchRoomId,
-      kind: 'coordinator',
-      members: activeRoomId === launchRoomId
-        ? activeMembers
-        : launchMembers.map(memberRow).filter(Boolean),
-    });
-  }
-  for (const room of list) {
-    rooms.push({
-      id: room.id,
-      name: room.id === DEFAULT_ROOM_ID ? 'STAGE' : room.name,
-      kind: room.kind,
-      members: room.id === activeRoomId ? activeMembers : room.members.map(memberRow).filter(Boolean),
-    });
-  }
-  return rooms;
-}
-
-/** The room by id, else the first registered room, else the default room. */
-export function roomById(rooms, id) {
-  const list = Array.isArray(rooms) ? rooms : [];
-  if (id) {
-    const found = list.find((room) => room.id === id);
-    if (found) return found;
-  }
-  return list[0] || defaultRoom();
 }

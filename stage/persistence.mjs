@@ -7,21 +7,15 @@
  * can never finish.
  */
 
-import { graphemes } from './text-utils.mjs';
+import { MAX_STATE_MESSAGES } from './stage-config.mjs';
+import { graphemes, truncateGraphemes } from './text-utils.mjs';
 
 // The room history is not cut by a bubble count. The byte budget below still
 // trims the oldest bubbles if the persisted file exceeds MAX_STATE_BYTES.
-export const MAX_STATE_MESSAGES = 0;
 export const MAX_PERSISTED_PASTE_CHARS = 64000;
 export const MAX_BUBBLE_TEXT_CHARS = 32000;
 export const MAX_PART_CHARS = 8000;
 export const MAX_STATE_BYTES = 64_000_000;
-
-function sliceGraphemes(value, max) {
-  const chars = graphemes(String(value ?? ''));
-  if (chars.length <= max) return String(value ?? '');
-  return `${chars.slice(0, max).join('')} … [truncated]`;
-}
 
 function validBubble(b) {
   return b && typeof b === 'object'
@@ -35,7 +29,7 @@ function trimPart(part) {
   const out = { ...part };
   for (const key of ['text', 'summary', 'result_text', 'context', 'args_text', 'diff']) {
     if (typeof out[key] === 'string' && out[key].length > MAX_PART_CHARS) {
-      out[key] = sliceGraphemes(out[key], MAX_PART_CHARS);
+      out[key] = truncateGraphemes(out[key], MAX_PART_CHARS);
     }
   }
   return out;
@@ -68,7 +62,7 @@ export function serializeRoomBubbles(bubbles, limit = MAX_STATE_MESSAGES, reserv
     .map((b) => {
       const next = {
         ...b,
-        text: sliceGraphemes(b.text, MAX_BUBBLE_TEXT_CHARS),
+        text: truncateGraphemes(b.text, MAX_BUBBLE_TEXT_CHARS),
         done: true,
         interrupted: Boolean(b.interrupted || b.done === false),
       };

@@ -12,11 +12,16 @@ __init__.py                Plugin host: CLI, room tools, stage-fold, hooks
 refuse_default_worker.py   pre_tool_call stand-in rewrite and dispatch guards
 skills/stage-protocol/SKILL.md  Bundled coordinator and worker protocol skill
 stage/entry.mjs            Bootstrap, main loop, and test re-export surface
-stage/stage-config.mjs     Environment, roster, and path constants
+stage/stage-config.mjs     Environment, roster, and path constants; `reloadConfig()` recomputes them
+stage/stage-layout.mjs     Pure body widths, render memoization, and cache hashing
+stage/check-syntax.mjs     Deterministic JS and Python syntax gate (`npm run lint`)
+stage/cli_env.py           Shared CLI environment for host-grant.py and ticket-broker.py
+stage/broker_paths.py      Shared broker socket and lock paths
 stage/gateway-client.mjs   Gateway ticket, grant cache, and WebSocket RPC client
 stage/stage-model.mjs      Transcript persistence, skin theme, turn bubbles, lens model
 stage/stage-chrome.mjs     Boot banner and boot frame
 stage/hosted-room.mjs      Hosted-room React hook (gateway, turns, presence, feed, cron)
+stage/feed-worker.mjs      Off-main-thread board and profile-state reads
 stage/stage-app.mjs        Stage root component (frame, rail, transcript, composer, input)
 stage/plugin-room.mjs      PluginRoom driver (sessions, approvals, dispatch)
 stage/room-protocol.mjs    Room constants, runtime projections, mentions, prompt assembly
@@ -44,6 +49,7 @@ stage/text-utils.mjs       Width, truncation, wrapping, and contrast helpers
 stage/click-area.mjs       Shared Ink click-area measurement hook
 stage/tool-labels.mjs      Tool-name and activity labels
 stage/rail.mjs             Profile rail, tab order, and indicators
+stage/rail-cursors.mjs     Pure rail colors, tab indicators, metrics, and ordering
 stage/status-board.mjs     Panel bar, focused-profile data row, and leaf panel
 stage/composer.mjs         Composer editing helpers and composer view
 stage/composer-host.mjs    Composer draft store and the host that paints it
@@ -87,13 +93,15 @@ hook refuses any tree that contains them, and `.gitignore` keeps them out.
 
 ```sh
 node --check stage/entry.mjs
+npm --prefix stage run lint
 npm --prefix stage test
 hermes plugins validate .
 git diff --check
 ```
 
-`npm test` also runs the local Python checks. The tests cover turn-part assembly, tool-part updates, approval dispatch and
-answers, mention parsing, display-only capacity gates, reconnect policy, status
+`npm run lint` runs `node --check` over every Stage `.mjs` and `py_compile` over
+the plugin Python sources. `npm test` also runs the local Python checks. The tests cover turn-part assembly, tool-part updates, approval dispatch and
+answers, mention parsing, capacity gates, reconnect policy, status
 resolution, RPC retry, lazy profile loading, persistence, room-dialogue catch-up
 and restored-recap seeding, the 0.99.11 room-state migration, idle refresh, dialog
 sizing, the skill catalog and skill-turn request shape, the profile-lens peer

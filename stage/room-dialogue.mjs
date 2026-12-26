@@ -22,6 +22,11 @@ function capMessageText(value) {
   return `${chars.slice(0, MAX_RECENT_MESSAGE_CHARS).join('')} ${TRUNCATION_MARK}`;
 }
 
+function entrySize(entry) {
+  return graphemes(String(entry && entry.text || '')).length
+    + graphemes(String(entry && entry.speaker || '')).length + 64;
+}
+
 /** Keep the newest bounded window: one newest entry survives, older ones trim. */
 export function trimDialogueEntries(entries, maxEntries = MAX_DIALOGUE_ENTRIES, maxChars = MAX_DIALOGUE_CHARS) {
   const list = Array.isArray(entries) ? entries : [];
@@ -30,8 +35,7 @@ export function trimDialogueEntries(entries, maxEntries = MAX_DIALOGUE_ENTRIES, 
   let start = list.length;
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const entry = list[i];
-    const size = String(entry && entry.text || '').length
-      + String(entry && entry.speaker || '').length + 64;
+    const size = entrySize(entry);
     if (keep > 0 && (total + size > maxChars || keep >= maxEntries)) break;
     total += size;
     keep += 1;
@@ -150,13 +154,20 @@ export class RoomDialogueLog {
         entry && (entry.kind === 'user' || allowed.has(entry.profile))
       ))
       : entries;
-    this.entries = normalizeDialogueEntries(filtered);
-    this.seq = this.entries.length ? this.entries[this.entries.length - 1].seq : 0;
+    this._entries = normalizeDialogueEntries(filtered);
+    this._head = 0;
+    this._totalChars = this._entries.reduce((sum, entry) => sum + entrySize(entry), 0);
+    this.seq = this._entries.length ? this._entries[this._entries.length - 1].seq : 0;
     this.cursors = new Map(Object.entries(normalizeMemberCursors(memberCursors)));
     const maxSeq = this.seq;
     for (const [profile, cursor] of this.cursors) {
       if (cursor > maxSeq) this.cursors.set(profile, maxSeq);
     }
+  }
+
+  /** Live view of the ring, oldest first. */
+  get entries() {
+    return this._entries.slice(this._head);
   }
 
   /** Record one room event when it is dialogue; all other event kinds are ignored. */
@@ -211,8 +222,17 @@ export class RoomDialogueLog {
       return null;
     }
     this.seq += 1;
-    this.entries.push(entry);
-    this.entries = trimDialogueEntries(this.entries);
+    this._entries.push(entry);
+    this._totalChars += entrySize(entry);
+    while (this._entries.length - this._head > 1
+      && (this._totalChars > MAX_DIALOGUE_CHARS || this._entries.length - this._head > MAX_DIALOGUE_ENTRIES)) {
+      this._totalChars -= entrySize(this._entries[this._head]);
+      this._head += 1;
+    }
+    if (this._head > MAX_DIALOGUE_ENTRIES) {
+      this._entries = this._entries.slice(this._head);
+      this._head = 0;
+    }
     return entry;
   }
 

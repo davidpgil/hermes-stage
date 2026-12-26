@@ -214,25 +214,65 @@ def _thread_id_for_profile(profile: str) -> str:
     return f"solo-{profile}"
 
 
+def _short_id_hash(value: str) -> str:
+    h = 5381
+    for ch in str(value):
+        code = ord(ch)
+        units = (code,) if code <= 0xFFFF else (
+            0xD800 + ((code - 0x10000) >> 10),
+            0xDC00 + ((code - 0x10000) & 0x3FF),
+        )
+        for unit in units:
+            h = ((h << 5) + h + unit) & 0xFFFFFFFF
+    return f"{h:08x}"
+
+
 def _safe_room_id(value: str) -> str:
-    raw = re.sub(r"[^a-z0-9_-]+", "-", str(value or "").strip().lower()).strip("-")
-    return raw or "stage"
+    original = str(value or "").strip()
+    if not original:
+        return "stage"
+    raw = re.sub(r"[^a-z0-9_-]+", "-", original.lower()).strip("-")
+    base = raw or "stage"
+    if base == original:
+        return base
+    return f"{base}-{_short_id_hash(original)}"
 
 
-def _room_state_path() -> Path:
+def _room_state_path(thread: str = "") -> Path:
     """The caller's thread state file (solo-<profile> or its active group thread)."""
     profile = _active_profile()
-    thread = _thread_id_for_profile(profile)
-    safe = _safe_room_id(thread)
+    thread_id = thread or _thread_id_for_profile(profile)
+    safe = _safe_room_id(thread_id)
     home = Path(get_hermes_home())
     if safe == "stage":
         return home / "state" / "hermes-stage-room.json"
     return home / "state" / f"hermes-stage-room-{safe}.json"
 
 
-def _load_room_state() -> dict:
+def _resolve_room_thread(room: str) -> str:
+    """Resolve a room name or id to its thread id; fall back to the raw value."""
+    name = str(room or "").strip()
+    if not name:
+        return ""
     try:
-        data = json.loads(_room_state_path().read_text(encoding="utf-8"))
+        conn = _room_db()
+        try:
+            row = conn.execute(
+                "SELECT id FROM rooms WHERE id = ? OR name = ? ORDER BY updated_at DESC LIMIT 1",
+                (name, name),
+            ).fetchone()
+            if row and row[0]:
+                return str(row[0])
+        finally:
+            conn.close()
+    except Exception:
+        pass
+    return name
+
+
+def _load_room_state(room: str = "") -> dict:
+    try:
+        data = json.loads(_room_state_path(_resolve_room_thread(room)).read_text(encoding="utf-8"))
     except Exception:
         return {}
     return data if isinstance(data, dict) else {}
@@ -252,8 +292,8 @@ def _truncate(text: str, limit: int = MAX_TOOL_TEXT_CHARS) -> str:
 
 def _entry_row(entry: dict) -> dict:
     return {
-        "seq": int(entry.get("seq") or 0),
-        "round": int(entry.get("round") or 0),
+        "seq": _safe_int(entry.get("seq"), 0),
+        "round": _safe_int(entry.get("round"), 0),
         "kind": entry.get("kind"),
         "speaker": entry.get("speaker"),
         "text": _truncate(entry.get("text")),
@@ -261,7 +301,8 @@ def _entry_row(entry: dict) -> dict:
 
 
 def _handle_read_room(args: dict, **kwargs) -> str:
-    state = _load_room_state()
+    room_arg = str(args.get("room") or "").strip()
+    state = _load_room_state(room_arg)
     entries = _dialogue_entries(state)
     profile = _active_profile()
     since_seq = args.get("since_seq")
@@ -288,26 +329,41 @@ def _handle_read_room(args: dict, **kwargs) -> str:
                 continue
         out.append(_entry_row(entry))
     truncated = len(out) > limit
-    out = out[-limit:]
+    if since_seq is not None or since_round is not None:
+        # Forward page: the oldest entries after the cursor, with a next cursor.
+        out = out[:limit]
+        next_seq = out[-1]["seq"] if out else None
+    else:
+        # No cursor: the most recent entries.
+        out = out[-limit:]
+        next_seq = None
     return json.dumps({
-        "room": str(args.get("room") or "Hermes Stage Room"),
+        "room": room_arg or "Hermes Stage Room",
         "entries": out,
         "truncated": truncated,
+        "next_seq": next_seq,
     }, ensure_ascii=False)
 
 
 def _handle_search_room(args: dict, **kwargs) -> str:
     query = str(args.get("query") or "").strip().lower()
     limit = max(1, min(_safe_int(args.get("limit"), 20), MAX_TOOL_ENTRIES))
+    since_seq = args.get("since_seq")
     if not query:
-        return json.dumps({"query": "", "entries": [], "truncated": False})
+        return json.dumps({"query": "", "entries": [], "truncated": False, "next_seq": None})
     hits = []
-    for entry in _dialogue_entries(_load_room_state()):
+    for entry in _dialogue_entries(_load_room_state(str(args.get("room") or ""))):
+        seq = _safe_int(entry.get("seq"), 0)
+        if since_seq is not None and seq <= _safe_int(since_seq, -1):
+            continue
         if query in str(entry.get("text") or "").lower():
             hits.append(_entry_row(entry))
     truncated = len(hits) > limit
-    hits = hits[-limit:]
-    return json.dumps({"query": query, "entries": hits, "truncated": truncated}, ensure_ascii=False)
+    hits = hits[:limit]
+    next_seq = hits[-1]["seq"] if hits else None
+    return json.dumps({
+        "query": query, "entries": hits, "truncated": truncated, "next_seq": next_seq,
+    }, ensure_ascii=False)
 
 
 def _handle_room_state(args: dict, **kwargs) -> str:
@@ -315,7 +371,7 @@ def _handle_room_state(args: dict, **kwargs) -> str:
     entries = _dialogue_entries(state)
     cursors = state.get("memberCursors") if isinstance(state.get("memberCursors"), dict) else {}
     unread = state.get("unread") if isinstance(state.get("unread"), dict) else {}
-    last_seq = max((int(e.get("seq") or 0) for e in entries), default=0)
+    last_seq = max((_safe_int(e.get("seq"), 0) for e in entries), default=0)
     profiles = sorted({str(e.get("profile")) for e in entries if e.get("profile")} | set(cursors))
     return json.dumps({
         "room": str(args.get("room") or "Hermes Stage Room"),
@@ -373,7 +429,7 @@ def _kanban_db_path() -> Path:
 
 
 def _handle_board_state(args: dict, **kwargs) -> str:
-    room = str(args.get("room") or "").strip() or "solo-default"
+    room = str(args.get("room") or "").strip() or "stage"
     status = str(args.get("status") or "").strip().lower()
     limit = max(1, min(_safe_int(args.get("limit"), 20), MAX_TOOL_ENTRIES))
     path = _kanban_db_path()
@@ -408,25 +464,37 @@ def _handle_board_state(args: dict, **kwargs) -> str:
         params.append(limit + 1)
         rows = conn.execute(sql, tuple(params)).fetchall()
         truncated = len(rows) > limit
+        page = rows[:limit]
+        ids = [str(row["id"]) for row in page]
+        parents_by: dict[str, list[str]] = {}
+        comments_by: dict[str, sqlite3.Row] = {}
+        if ids:
+            placeholders = ",".join("?" for _ in ids)
+            for r in conn.execute(
+                f"SELECT child_id, parent_id FROM task_links WHERE child_id IN ({placeholders}) ORDER BY parent_id",
+                tuple(ids),
+            ):
+                parents_by.setdefault(str(r["child_id"]), []).append(str(r["parent_id"]))
+            for r in conn.execute(
+                f"SELECT task_id, author, body FROM task_comments WHERE task_id IN ({placeholders}) ORDER BY id DESC",
+                tuple(ids),
+            ):
+                key = str(r["task_id"])
+                if key not in comments_by:
+                    comments_by[key] = r
         cards = []
-        for row in rows[:limit]:
+        for row in page:
             task_id = str(row["id"])
-            parents = [str(r[0]) for r in conn.execute(
-                "SELECT parent_id FROM task_links WHERE child_id = ? ORDER BY parent_id", (task_id,),
-            )]
-            comment = conn.execute(
-                "SELECT author, body FROM task_comments WHERE task_id = ? ORDER BY id DESC LIMIT 1",
-                (task_id,),
-            ).fetchone()
+            comment = comments_by.get(task_id)
             cards.append({
                 "id": task_id,
                 "title": _truncate(row["title"], 200),
                 "assignee": row["assignee"] or "",
                 "status": row["status"],
-                "parents": parents,
-                "created_at": int(row["created_at"] or 0),
-                "started_at": int(row["started_at"] or 0),
-                "completed_at": int(row["completed_at"] or 0),
+                "parents": parents_by.get(task_id, []),
+                "created_at": _safe_int(row["created_at"], 0),
+                "started_at": _safe_int(row["started_at"], 0),
+                "completed_at": _safe_int(row["completed_at"], 0),
                 "last_comment": (
                     {"author": comment["author"], "body": _truncate(comment["body"], 200)}
                     if comment else None
@@ -474,6 +542,8 @@ _SEARCH_ROOM_SCHEMA = {
         "type": "object",
         "properties": {
             "query": {"type": "string", "description": "Case-insensitive keyword to match in dialogue text."},
+            "room": {"type": "string", "description": "Room name or id (default: the caller's active room)."},
+            "since_seq": {"type": "integer", "description": "Return hits with seq greater than this (forward cursor)."},
             "limit": {"type": "integer", "description": "Maximum entries to return (default 20, max 50)."},
         },
         "required": ["query"],
@@ -558,6 +628,8 @@ def _result_field(result, name, default=None):
 
 def _handle_stage_fold(raw_args: str, **kwargs) -> str:
     path = str(raw_args or "").strip()
+    if len(path) >= 2 and path[0] == path[-1] and path[0] in "\"'":
+        path = path[1:-1].strip()
     if not path:
         return json.dumps({"error": "missing request path"})
     try:
@@ -625,9 +697,15 @@ _ROOM_KIND_CAP = {"coordinator": 8, "work": 6, "bulletin": 8}
 _PROPOSE_KINDS = frozenset(_ROOM_KIND_CAP)
 
 
+_ROOM_SCHEMA_READY = False
+
+
 def _room_db():
+    global _ROOM_SCHEMA_READY
     from plugins.plugin_storage import plugin_db
     conn = plugin_db("hermes-stage")
+    if _ROOM_SCHEMA_READY:
+        return conn
     conn.execute(
         "CREATE TABLE IF NOT EXISTS rooms ("
         "id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, "
@@ -643,6 +721,7 @@ def _room_db():
         conn.execute("ALTER TABLE rooms ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
     if "updated_at" not in cols:
         conn.execute("ALTER TABLE rooms ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
+    _ROOM_SCHEMA_READY = True
     return conn
 
 
@@ -673,9 +752,15 @@ def _handle_stage_rooms(args: dict, **kwargs) -> str:
                 return json.dumps({"error": "room id must not use the solo- thread prefix"})
             name = str(args.get("name") or room_id).strip()
             coordinator = str(args.get("coordinator") or "default").strip() or "default"
-            members = [str(m).strip() for m in (args.get("members") or []) if str(m).strip()]
+            members = args.get("members") or []
+            if isinstance(members, str):
+                members = [members]
+            members = [str(m).strip() for m in members if str(m).strip()]
             members = [m for m in dict.fromkeys(members) if not m.startswith(".") and ".deleted" not in m]
             members = members[:_ROOM_KIND_CAP[kind]]
+            existing = conn.execute("SELECT status FROM rooms WHERE id = ?", (room_id,)).fetchone()
+            if existing and str(existing[0]) == "archived":
+                return json.dumps({"error": f"room {room_id} is archived; unarchive it first"})
             conn.execute(
                 "INSERT INTO rooms (id, name, kind, coordinator, board, status, updated_at) VALUES (?, ?, ?, ?, ?, 'active', 0) "
                 "ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, "
@@ -742,7 +827,10 @@ def _handle_stage_comment(args: dict, **kwargs) -> str:
         result = _CTX.dispatch_tool("kanban_comment", {"task_id": task_id, "body": body})
     except Exception as exc:
         return json.dumps({"error": f"kanban_comment failed: {exc}"})
-    return json.dumps({"task_id": task_id, "result": result}, ensure_ascii=False)
+    try:
+        return json.dumps({"task_id": task_id, "result": result}, ensure_ascii=False)
+    except TypeError:
+        return json.dumps({"task_id": task_id, "result": str(result)}, ensure_ascii=False)
 
 
 def register(ctx) -> None:

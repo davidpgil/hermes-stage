@@ -1,12 +1,13 @@
 {
   "name": "hermes-stage",
-  "version": "1.22.0",
+  "version": "1.22.1",
   "private": true,
   "type": "module",
   "description": "Hermes Stage - multi-speaker Ink chat host over the canonical Hermes gateway",
   "license": "MIT",
   "scripts": {
     "start": "node entry.mjs",
+    "lint": "node check-syntax.mjs",
     "test": "node --test tests/*.test.mjs && python3 tests/refuse-default-worker.test.py && python3 tests/room-tools.test.py",
     "test:py": "python3 tests/refuse-default-worker.test.py && python3 tests/room-tools.test.py"
   },

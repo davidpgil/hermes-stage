@@ -1,7 +1,7 @@
 /** Stock Hermes composer commands Stage runs itself (slash.exec refuses them). */
 
 import { splitSlashCommand } from './commands.mjs';
-import { sliceGraphemes } from './paste.mjs';
+import { graphemes, sliceGraphemes } from './text-utils.mjs';
 export { STAGE_GATEWAY_COMMANDS } from './commands.mjs';
 
 const RPC_NAMES = new Set([
@@ -45,12 +45,12 @@ export function formatHistory(result, preview = 400, maxMessages = 50, maxChars 
   const body = slice.map((message, index) => {
     const role = message.role === 'user' ? 'You' : message.role === 'assistant' ? 'Hermes' : (message.role || 'row');
     const text = historyText(message.text != null ? message.text : message.content);
-    const clipped = text.length > preview ? `${sliceGraphemes(text, preview).trimEnd()}…` : (text || '(empty)');
+    const clipped = graphemes(text).length > preview ? `${sliceGraphemes(text, preview).trimEnd()}…` : (text || '(empty)');
     return `[${role} ${index + 1 + omitted}]\n${clipped}`;
   }).join('\n\n');
   const prefix = omitted > 0 ? `(${omitted} earlier messages omitted)\n\n` : '';
   const text = `${prefix}${body}`;
-  return text.length > maxChars ? `${sliceGraphemes(text, maxChars).trimEnd()}…` : text;
+  return graphemes(text).length > maxChars ? `${sliceGraphemes(text, maxChars).trimEnd()}…` : text;
 }
 
 export function formatConfig(result) {
@@ -73,7 +73,7 @@ export function formatConfig(result) {
   };
   walk(config, '');
   const text = lines.join('\n');
-  return text.length > 8000 ? `${sliceGraphemes(text, 8000).trimEnd()}…` : (text || '{}');
+  return graphemes(text).length > 8000 ? `${sliceGraphemes(text, 8000).trimEnd()}…` : (text || '{}');
 }
 
 export function formatCheckpoints(result) {

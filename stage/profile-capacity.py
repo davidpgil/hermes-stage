@@ -78,8 +78,19 @@ def read_model_block(path: Path) -> dict[str, str]:
             in_model = False
             for line in fh:
                 if not in_model:
-                    if re.match(r"^model:\s*$", line):
+                    if re.match(r"^model:\s*(#.*)?$", line):
                         in_model = True
+                        continue
+                    inline = re.match(r"^model:\s*\{([^}]*)\}\s*(#.*)?$", line)
+                    if inline:
+                        for part in inline.group(1).split(","):
+                            m = re.match(r"\s*([A-Za-z_]+)\s*:\s*(.*?)\s*$", part)
+                            if m and m.group(1) in MODEL_FIELDS:
+                                value = strip_yaml_comment(m.group(2))
+                                if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                                    value = value[1:-1]
+                                out[m.group(1)] = value
+                        break
                     continue
                 if re.match(r"^\S", line):
                     break
@@ -97,6 +108,11 @@ def read_model_block(path: Path) -> dict[str, str]:
 def normalize_endpoint(endpoint: str) -> str:
     base = re.sub(r"/+$", "", str(endpoint or "").strip())
     return re.sub(r"/v1$", "", base, flags=re.I)
+
+
+def is_loopback(host: str) -> bool:
+    host = (host or "").lower().strip("[]")
+    return host in {"localhost", "localhost.localdomain", "127.0.0.1", "::1"}
 
 
 def is_local_host(host: str) -> bool:
@@ -190,7 +206,10 @@ def main() -> int:
     elif not is_local_host(urlsplit(base).hostname or ""):
         result["error"] = "remote endpoint; capacity probe skipped"
     else:
-        key = resolve_profile_key(home, model.get("key_env", ""))
+        host = urlsplit(base).hostname or ""
+        # Send the profile's key only to a loopback endpoint. A LAN endpoint is
+        # probed without the credential so a rewritten base_url cannot exfiltrate it.
+        key = resolve_profile_key(home, model.get("key_env", "")) if is_loopback(host) else ""
         result.update(probe(base, key))
     print(json.dumps(result))
     return 0

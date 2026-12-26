@@ -3,7 +3,7 @@
  * opening another gateway socket.
  */
 import {
-  mkdirSync, readFileSync, unlinkSync, openSync, closeSync, writeSync, constants,
+  mkdirSync, readFileSync, unlinkSync, openSync, closeSync, writeSync, statSync, constants,
 } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -36,8 +36,17 @@ function lockedError(pid) {
 
 function stealIfStale(path, pid) {
   let existing = '';
-  try { existing = readFileSync(path, 'utf8').trim(); } catch { return true; }
+  let stat = null;
+  try {
+    existing = readFileSync(path, 'utf8').trim();
+    stat = statSync(path);
+  } catch { return true; }
   const prev = Number(existing);
+  if (!existing) {
+    if (stat && Date.now() - stat.mtimeMs < 5000) throw lockedError();
+    try { unlinkSync(path); } catch { /* a peer already stole it */ }
+    return true;
+  }
   if (pidAlive(prev) && prev !== pid) throw lockedError(prev);
   try { unlinkSync(path); } catch { /* a peer already stole it */ }
   return true;
