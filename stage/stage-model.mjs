@@ -13,7 +13,7 @@ import { cleanInlineDiff } from './text-utils.mjs';
 import { normalizeDialogueEntries, normalizeMemberCursors } from './room-dialogue.mjs';
 import { MAX_STATE_MESSAGES, ROOM_STATE_PATH, showReasoning } from './stage-config.mjs';
 import { isPass, passFlavor } from './room-protocol.mjs';
-import { threadOwner } from './room-registry.mjs';
+import { threadOwner, roomStatePathFor, threadIdFor } from './room-registry.mjs';
 
 
 export const newId = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -123,6 +123,52 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
   } catch {
     // Persistence is best-effort; a failed save must never break the room.
   }
+}
+
+/**
+ * Merge a group transcript and its dialogue into one member's solo thread.
+ *
+ * The group thread is the owner's solo thread. When a group dissolves, the
+ * leaving member returns to its own thread. The visible bubbles and the
+ * dialogue recap are copied into that solo thread so the member's next prompt
+ * includes the conversation it participated in. The member's cursor is reset to
+ * zero so the merged dialogue is delivered on the next turn; the prompt planner
+ * still applies the bounded 32K/8K caps.
+ */
+export function mergeGroupTranscript({ bubbles = [], dialogue = [], profile, basePath = ROOM_STATE_PATH } = {}) {
+  if (!profile) return null;
+  const path = roomStatePathFor(threadIdFor(profile), basePath);
+  if (!path) return null;
+  const snap = loadRoomSnapshot(path);
+  const byId = new Map();
+  for (const bubble of snap.bubbles) {
+    if (bubble && bubble.id) byId.set(bubble.id, bubble);
+  }
+  for (const bubble of Array.isArray(bubbles) ? bubbles : []) {
+    if (bubble && bubble.id && !byId.has(bubble.id)) byId.set(bubble.id, bubble);
+  }
+  const mergedBubbles = [...byId.values()].sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+  const keyOf = (entry) => [
+    entry && entry.kind, entry && entry.speaker, entry && entry.profile,
+    entry && entry.at, entry && entry.text,
+  ].join('|');
+  const byKey = new Map();
+  for (const entry of snap.dialogue) {
+    if (entry && entry.text) byKey.set(keyOf(entry), entry);
+  }
+  for (const entry of Array.isArray(dialogue) ? dialogue : []) {
+    if (entry && entry.text && !byKey.has(keyOf(entry))) byKey.set(keyOf(entry), entry);
+  }
+  const mergedDialogue = [...byKey.values()]
+    .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
+    .map((entry, index) => ({ ...entry, seq: index + 1 }));
+  const memberCursors = { ...snap.memberCursors, [profile]: 0 };
+  saveRoomState(mergedBubbles, {
+    dialogue: mergedDialogue,
+    memberCursors,
+    unread: snap.unread,
+  }, path);
+  return { bubbles: mergedBubbles.length, dialogue: mergedDialogue.length };
 }
 
 const threadCache = new Map();

@@ -556,8 +556,11 @@ export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
  * row opens that leaf's panel. The history is the durable ledger, so completed
  * and failed leaves stay reachable after their live state clears.
  */
-export function LeafHistoryPanel({ leaves, t, columns, maxRows = 12, onSelect, registerClickArea }) {
-  const list = Array.isArray(leaves) ? leaves.slice(0, maxRows) : [];
+export function LeafHistoryPanel({ leaves, t, columns, maxRows = 12, onSelect, registerClickArea, scroll = 0 }) {
+  const all = Array.isArray(leaves) ? leaves : [];
+  const total = all.length;
+  const start = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - maxRows)));
+  const list = all.slice(start, start + maxRows);
   const width = Math.max(10, columns - 2);
   const ref = React.useRef(null);
   const rows = list.map((leaf, i) => {
@@ -573,19 +576,20 @@ export function LeafHistoryPanel({ leaves, t, columns, maxRows = 12, onSelect, r
     kind: 'panel',
     registerClickArea,
     build: () => ({
-      rows: list.map((leaf, i) => ({ start: i + 3, rows: 1, index: i })),
-      onSelect: (index) => onSelect?.(list[index]),
+      rows: list.map((leaf, i) => ({ start: i + 3, rows: 1, index: start + i })),
+      onSelect: (index) => onSelect?.(all[index]),
     }),
-    deps: [list.length],
+    deps: [list.length, start, total],
   });
+  const range = total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0';
   return React.createElement(Box, {
     ref, width, flexDirection: 'column', flexShrink: 0,
     borderStyle: 'round', borderColor: t.border, paddingX: 1,
   },
     React.createElement(Text, { color: t.primary, bold: true, wrap: 'truncate-end' },
-      `⧗ leaf history · ${list.length}`),
+      `⧗ leaf history · ${total}`),
     React.createElement(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
-      'click a row to open the leaf panel'),
+      `PgUp/PgDn scroll · ${range}`),
     ...rows,
     list.length ? null : React.createElement(Text, { color: t.muted, dimColor: true }, 'no delegation history'));
 }
@@ -596,7 +600,7 @@ export function LeafHistoryPanel({ leaves, t, columns, maxRows = 12, onSelect, r
  * The panel shows the card, its parent, tenant, session id, and any worker
  * messages so an archived card with no run is not an empty click.
  */
-export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 12 }) {
+export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 12, scroll = 0 }) {
   if (!card) return null;
   const width = Math.max(10, columns - 2);
   const inner = Math.max(8, width - 4);
@@ -619,7 +623,14 @@ export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 1
       color: t.muted, dimColor: true, wrap: 'truncate-end',
     }, `worker ${worker.executionId || ''} · ${worker.kind || ''} · ${worker.status || ''}`));
   }
-  const list = Array.isArray(messages) ? messages : [];
+  const all = Array.isArray(messages) ? messages : [];
+  const total = all.length;
+  const start = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - maxRows)));
+  const list = all.slice(start, start + maxRows);
+  const range = total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0';
+  rows.push(React.createElement(Text, {
+    color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, `PgUp/PgDn scroll · ${range}`));
   let used = 0;
   for (const m of list) {
     if (used >= maxRows) break;
@@ -656,7 +667,7 @@ export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 1
  * Read-only worker panel for one bee-marked profile. The worker session is the
  * admission worker's execution, not a delegation leaf and not a board card.
  */
-export function WorkerPanel({ worker, messages, t, columns, maxRows = 12 }) {
+export function WorkerPanel({ worker, messages, t, columns, maxRows = 12, scroll = 0 }) {
   if (!worker) return null;
   const width = Math.max(10, columns - 2);
   const inner = Math.max(8, width - 4);
@@ -667,7 +678,14 @@ export function WorkerPanel({ worker, messages, t, columns, maxRows = 12 }) {
   rows.push(React.createElement(Text, {
     color: t.muted, dimColor: true, wrap: 'truncate-end',
   }, `${worker.executionId || ''} · ${worker.sessionId || ''}`));
-  const list = Array.isArray(messages) ? messages : [];
+  const all = Array.isArray(messages) ? messages : [];
+  const total = all.length;
+  const start = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - maxRows)));
+  const list = all.slice(start, start + maxRows);
+  const range = total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0';
+  rows.push(React.createElement(Text, {
+    color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, `PgUp/PgDn scroll · ${range}`));
   let used = 0;
   for (const m of list) {
     if (used >= maxRows) break;

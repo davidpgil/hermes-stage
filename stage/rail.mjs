@@ -837,7 +837,7 @@ export function ThreadSidebar({
       React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.text, bold: pending, underline: pending, wrap: 'truncate-end' },
         fitText(label, leafWidth).padEnd(leafWidth, ' ')));
     const historyRows = (block.history || []).length
-      ? [subRow(`history-${block.key}`, '⧗', `leaves·${block.history.length}`,
+      ? [subRow(`history-${block.key}`, '⧗', 'leaves',
         cursor === `history:${block.threadId}:${block.owner}`)]
       : [];
     const workerRows = (block.workers || []).length

@@ -65,14 +65,18 @@ session. The leaf is not a prompt target; the leaf panel's composer sends a
 deterministic `Steer leaf <delegation_id>/<subagent_id>: <text>` message to the
 parent profile's Stage session, and the parent model must call
 `delegate_task(action='steer')`. The request is indirect and not guaranteed.
-A `leaves·N` sub-row opens a clickable panel of recent completed and failed
-leaves from the durable delegation ledger. A `worker · <kind>` sub-row opens a
-read-only panel of the bee-marked profile's worker session reasoning; the
-sub-row appears only for a bee-marked profile. A
+A `leaves` sub-row opens a clickable panel of recent completed and failed
+leaves from the durable delegation ledger. The panel title shows the count. A
+`worker · <kind>` sub-row opens a read-only panel of the bee-marked profile's
+worker session reasoning; the sub-row appears only for a bee-marked profile. A
 `↳ <child>` sub-row opens a read-only delegated-card panel with the card id,
 title, status, parent, tenant, session id, and any worker messages. An archived
 card that never ran shows `session none (card archived before run)`. The row is
-a card shortcut, not a chat participant.
+a card shortcut, not a chat participant. The history, worker, and delegated
+panels scroll with PgUp/PgDn and Shift+Up/Down; the header shows the visible
+range. The delegated panel reads the live board and worker session, so it
+remains available while the card and session exist. The leaf history panel reads
+the durable delegation ledger, bounded to the recent 20 leaves.
 A nested leaf, whose `parent_session_id` matches another leaf's session,
 is indented under that leaf; nested leaves are rare because
 `delegation.max_spawn_depth` defaults to 1. A member click uses the current member order, so a
@@ -80,10 +84,12 @@ notification or speech reorder does not leave the previous occupant on that row.
 vertically. Clicking a member button opens that member's lens in the current
 thread. Clicking a solo profile button opens that profile's thread. A group
 header opens the group thread. A group quiet for `HERMES_STAGE_GROUP_QUIET_MS` archives and its members return
-to their own threads. Each thread keeps its own transcript, cursors, and summary
-head in its own state file (`hermes-stage-room-<thread id>.json`). Switching
-threads reuses the open gateway connection. `hermes-stage --activity` shows the
-all-profile activity panel.
+to their own threads. The shared transcript and dialogue are merged into each
+leaving member's solo thread, so the member's next prompt includes the
+conversation it participated in. Each thread keeps its own transcript, cursors,
+and summary head in its own state file (`hermes-stage-room-<thread id>.json`).
+Switching threads reuses the open gateway connection. `hermes-stage --activity`
+shows the all-profile activity panel.
 
 A mention and a due cron job both wake a sleeping profile. Cron wake scans every roster profile and wakes a profile two minutes before that profile's job is due. While a job
 is inside the lead window or still outstanding, a 10-second pending sweep extends

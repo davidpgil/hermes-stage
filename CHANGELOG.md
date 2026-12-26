@@ -4,6 +4,19 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.5] - 2026-12-26
+
+### Changed
+
+- Group dissolve now merges the shared transcript and dialogue into each leaving
+  member's solo thread. The member's cursor resets to zero so the next prompt
+  includes the conversation it participated in; the prompt planner still applies
+  the bounded 32K/8K caps. Bubbles and dialogue entries are deduplicated.
+- Leaf history, worker, and delegated panels scroll with PgUp/PgDn and
+  Shift+Up/Down. The panel header shows the visible range.
+- The rail `leaves` row no longer shows a count. The count appears only in the
+  leaf history panel title.
+
 ## [1.22.4] - 2026-12-26
 
 ### Changed

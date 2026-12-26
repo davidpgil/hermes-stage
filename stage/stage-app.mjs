@@ -215,6 +215,10 @@ function Stage({ redraw } = {}) {
   const [atItems, setAtItems] = React.useState([]);
   const [composerRev, setComposerRev] = React.useState(0);
   const [scrollUp, setScrollUp] = React.useState(0);
+  const [panelScroll, setPanelScroll] = React.useState(0);
+  const panelScrollBy = React.useCallback((delta) => {
+    setPanelScroll((s) => Math.max(0, s + delta));
+  }, []);
   const slashIndexRef = React.useRef(0);
   slashIndexRef.current = slashIndex;
   draftDepsRef.current = {
@@ -922,6 +926,7 @@ function Stage({ redraw } = {}) {
     // Fixed-frame layout: switching a lens is an ordinary re-render, not a
     // terminal clear — no screen jump.
     setScrollUp(0);
+    setPanelScroll(0);
     setView(target);
   }, [view, room.bots, room.clearUnread, room.setFocus, tabRoster, lensKey]);
 
@@ -936,6 +941,7 @@ function Stage({ redraw } = {}) {
     lastLensRef.current = target === 'stage' ? '' : target;
     setActiveRoomId(nextRoomId);
     setScrollUp(0);
+    setPanelScroll(0);
     setView(target);
     setTabCursor(key);
     tabCursorRef.current = key;
@@ -946,6 +952,7 @@ function Stage({ redraw } = {}) {
     setLeafTarget(leaf);
     setView('leaf');
     setScrollUp(0);
+    setPanelScroll(0);
     setTabCursor(key);
     tabCursorRef.current = key;
   }, []);
@@ -954,6 +961,7 @@ function Stage({ redraw } = {}) {
     setHistoryTarget(profile);
     setView('history');
     setScrollUp(0);
+    setPanelScroll(0);
     setTabCursor(key);
     tabCursorRef.current = key;
   }, []);
@@ -962,6 +970,7 @@ function Stage({ redraw } = {}) {
     setWorkerTarget(profile);
     setView('worker');
     setScrollUp(0);
+    setPanelScroll(0);
     setTabCursor(key);
     tabCursorRef.current = key;
   }, []);
@@ -970,6 +979,7 @@ function Stage({ redraw } = {}) {
     setDelegatedTarget(card);
     setView('delegated');
     setScrollUp(0);
+    setPanelScroll(0);
     setTabCursor(key);
     tabCursorRef.current = key;
   }, []);
@@ -1179,6 +1189,7 @@ function Stage({ redraw } = {}) {
       viewportHeightRef,
       rows,
       scrollBy,
+      panelScrollBy,
       cycleView,
       switchView,
       moveView,
@@ -1368,6 +1379,7 @@ function Stage({ redraw } = {}) {
       columns: bodyWidth,
       maxRows: Math.max(4, contentViewportHeight - 4),
       registerClickArea,
+      scroll: panelScroll,
       onSelect: (leaf) => openLeaf(leaf, `leaf:${activeThread}:${leaf.delegationId}:${leaf.subagentId}`),
     })
     : null;
@@ -1378,6 +1390,7 @@ function Stage({ redraw } = {}) {
       t,
       columns: bodyWidth,
       maxRows: Math.max(4, contentViewportHeight - 4),
+      scroll: panelScroll,
     })
     : null;
   const delegatedWorker = view === 'delegated' && delegatedTarget
@@ -1401,6 +1414,7 @@ function Stage({ redraw } = {}) {
       t,
       columns: bodyWidth,
       maxRows: Math.max(4, contentViewportHeight - 6),
+      scroll: panelScroll,
     })
     : null;
 

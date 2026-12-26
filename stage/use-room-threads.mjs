@@ -4,7 +4,8 @@
  * Extracted from hosted-room.mjs.
  */
 import React from 'react';
-import { buildTheme, displayName, profileIcon, skinPassAck } from './stage-model.mjs';
+import { buildTheme, displayName, profileIcon, skinPassAck, mergeGroupTranscript } from './stage-model.mjs';
+import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { writeGroup } from './group-write.mjs';
 import { readRooms, roomDbPath, threadOwner, threadsModel } from './room-registry.mjs';
@@ -150,13 +151,25 @@ export function useRoomThreads({
     const owner = threadOwner(threadId);
     const keep = owner && current.includes(owner) ? owner : current[0];
     const leaving = current.filter((profile) => profile !== keep);
+    const groupDialogue = client && typeof client.exportDialogueState === 'function'
+      ? client.exportDialogueState()
+      : { dialogue: [], memberCursors: {} };
+    const rebuilt = dialogueFromBubbles(bubbles, [...membersRef.current.values()]);
+    const dialogue = [...(groupDialogue.dialogue || []), ...rebuilt];
+    for (const profile of leaving) {
+      try {
+        mergeGroupTranscript({ bubbles, dialogue, profile });
+      } catch (e) {
+        setNotice(`merge: ${e.message}`);
+      }
+    }
     for (const profile of leaving) client?.removeMember(profile);
     void writeGroup(DEFAULT_HOME, 'archive', { id: threadId, updated_at: Date.now() })
       .then(() => setRegistryRooms(readRooms(roomDbPath(DEFAULT_HOME))))
       .catch((e) => setNotice(`group registry: ${e.message}`));
     applyThreadMembers([keep]);
     lastActivityRef.current = Date.now();
-  }, [applyThreadMembers, clientRef, threadIdRef, membersRef, setRegistryRooms, setNotice, lastActivityRef]);
+  }, [applyThreadMembers, clientRef, threadIdRef, membersRef, setRegistryRooms, setNotice, lastActivityRef, bubbles]);
 
   React.useEffect(() => {
     const timer = setInterval(() => {

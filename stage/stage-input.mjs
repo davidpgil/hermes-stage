@@ -44,6 +44,7 @@ export function handleStageInput(input, key, ctx) {
     viewportHeightRef,
     rows,
     scrollBy,
+    panelScrollBy,
     cycleView,
     switchView,
     moveView,
@@ -210,6 +211,14 @@ export function handleStageInput(input, key, ctx) {
   if (!draft.text.trim() && tabCursor !== lensKey(view) && isEnterKey(input, key)) {
     activateRailKey(tabCursor);
     return;
+  }
+  if (view === 'history' || view === 'worker' || view === 'delegated') {
+    const viewport = viewportHeightRef.current || Math.max(6, rows - 8);
+    const step = Math.max(4, Math.floor(viewport / 2));
+    if (key.pageUp) { panelScrollBy(-step); return; }
+    if (key.pageDown) { panelScrollBy(step); return; }
+    if (key.shift && key.upArrow) { panelScrollBy(-1); return; }
+    if (key.shift && key.downArrow) { panelScrollBy(1); return; }
   }
   if (key.pageUp) {
     const viewport = viewportHeightRef.current || Math.max(6, rows - 8);
