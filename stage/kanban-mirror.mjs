@@ -202,7 +202,8 @@ export function readDelegatedProfiles(dbPath) {
     db = openKanbanDb(dbPath);
     const rows = db.prepare(`
       SELECT p.assignee AS parent, c.id AS child_id, c.assignee AS child,
-             c.title AS title, c.status AS status
+             c.title AS title, c.status AS status, c.session_id AS session_id,
+             c.tenant AS tenant
       FROM task_links AS l
       JOIN tasks AS p ON p.id = l.parent_id
       JOIN tasks AS c ON c.id = l.child_id
@@ -220,6 +221,9 @@ export function readDelegatedProfiles(dbPath) {
         profile: String(row.child || '').trim(),
         title: String(row.title || ''),
         status: String(row.status || ''),
+        parent,
+        sessionId: String(row.session_id || ''),
+        tenant: String(row.tenant || ''),
       });
     }
   } catch {

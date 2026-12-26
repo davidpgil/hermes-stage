@@ -591,6 +591,68 @@ export function LeafHistoryPanel({ leaves, t, columns, maxRows = 12, onSelect, r
 }
 
 /**
+ * Read-only panel for one delegated Kanban card. The card link is the board's
+ * parent-child relation; the child profile is a worker, not a chat participant.
+ * The panel shows the card, its parent, tenant, session id, and any worker
+ * messages so an archived card with no run is not an empty click.
+ */
+export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 12 }) {
+  if (!card) return null;
+  const width = Math.max(10, columns - 2);
+  const inner = Math.max(8, width - 4);
+  const rows = [];
+  rows.push(React.createElement(Text, {
+    color: t.primary, bold: true, wrap: 'truncate-end',
+  }, `↳ delegated · ${card.profile || 'unknown'} · ${card.status || 'unknown'}`));
+  rows.push(React.createElement(Text, {
+    color: t.text, wrap: 'truncate-end',
+  }, `card ${card.cardId || ''} · ${card.title || 'untitled'}`));
+  rows.push(React.createElement(Text, {
+    color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, `parent ${card.parent || '—'} · tenant ${card.tenant || '—'}`));
+  const sessionId = card.sessionId || (worker && worker.sessionId) || '';
+  rows.push(React.createElement(Text, {
+    color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, sessionId ? `session ${sessionId}` : 'session none (card archived before run)'));
+  if (worker) {
+    rows.push(React.createElement(Text, {
+      color: t.muted, dimColor: true, wrap: 'truncate-end',
+    }, `worker ${worker.executionId || ''} · ${worker.kind || ''} · ${worker.status || ''}`));
+  }
+  const list = Array.isArray(messages) ? messages : [];
+  let used = 0;
+  for (const m of list) {
+    if (used >= maxRows) break;
+    if (m.reasoning_content) {
+      const text = `💭 ${String(m.reasoning_content)}`;
+      rows.push(React.createElement(Text, {
+        color: t.muted, dimColor: true, wrap: 'wrap',
+      }, text));
+      used += wrappedRows(text, inner);
+    }
+    if (used >= maxRows) break;
+    if (m.content) {
+      const text = String(m.content);
+      rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, text));
+      used += wrappedRows(text, inner);
+    }
+    if (used >= maxRows) break;
+    if (m.tool_name) {
+      rows.push(React.createElement(Text, {
+        color: t.muted, dimColor: true, wrap: 'truncate-end',
+      }, `⚙ ${m.tool_name}`));
+      used += 1;
+    }
+  }
+  if (!list.length) {
+    rows.push(React.createElement(Text, { color: t.muted, dimColor: true }, 'no worker messages'));
+  }
+  return React.createElement(Box, {
+    width, flexDirection: 'column', flexShrink: 0, borderStyle: 'round', borderColor: t.border, paddingX: 1,
+  }, ...rows);
+}
+
+/**
  * Read-only worker panel for one bee-marked profile. The worker session is the
  * admission worker's execution, not a delegation leaf and not a board card.
  */

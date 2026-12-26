@@ -12,7 +12,7 @@ import { fitText } from './text-utils.mjs';
 import { ProfileSidebar, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, profileColorMap, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { stageWidths, memoFrom } from './stage-layout.mjs';
 export { stageWidths };
-import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, boardPanelRows, ActivityPanel, LeafPanel, LeafHistoryPanel, WorkerPanel } from './status-board.mjs';
+import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, boardPanelRows, ActivityPanel, LeafPanel, LeafHistoryPanel, WorkerPanel, DelegatedPanel } from './status-board.mjs';
 import { wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, COMPOSER_MAX_LINES } from './composer.mjs';
 import { ComposerHost, createComposerStore, slashModel } from './composer-host.mjs';
 import { expandTokens, stripPasteChips, graphemeLength } from './paste.mjs';
@@ -79,6 +79,7 @@ function Stage({ redraw } = {}) {
   const [leafTarget, setLeafTarget] = React.useState(null);
   const [historyTarget, setHistoryTarget] = React.useState(null);
   const [workerTarget, setWorkerTarget] = React.useState(null);
+  const [delegatedTarget, setDelegatedTarget] = React.useState(null);
   const [activeRoomId, setActiveRoomId] = React.useState(ROOM_ID);
   const [titleScreenOpen, setTitleScreenOpen] = React.useState(true);
   const pendingTitleEnterRef = React.useRef(false);
@@ -94,6 +95,7 @@ function Stage({ redraw } = {}) {
   const leafMessagesRef = React.useRef(null);
   const historyLeavesRef = React.useRef(null);
   const workerMessagesRef = React.useRef(null);
+  const delegatedMessagesRef = React.useRef(null);
   const visibleProfilesRef = React.useRef(new Set());
   const orderedRosterRef = React.useRef(null);
   const speakerColorsRef = React.useRef(null);
@@ -964,6 +966,14 @@ function Stage({ redraw } = {}) {
     tabCursorRef.current = key;
   }, []);
 
+  const openDelegated = React.useCallback((card, key) => {
+    setDelegatedTarget(card);
+    setView('delegated');
+    setScrollUp(0);
+    setTabCursor(key);
+    tabCursorRef.current = key;
+  }, []);
+
   const activateRailKey = React.useCallback((key) => {
     const target = railTargets.get(key);
     if (!target) return;
@@ -982,7 +992,7 @@ function Stage({ redraw } = {}) {
       return;
     }
     if (next.action === 'delegated') {
-      switchRoom(threadIdFor(next.profile), next.profile);
+      openDelegated(next.card, key);
       return;
     }
     if (next.action === 'lens') {
@@ -990,11 +1000,11 @@ function Stage({ redraw } = {}) {
       return;
     }
     switchRoom(next.roomId, next.lens);
-  }, [railTargets, activeThread, room.roster, switchRoom, switchView, openLeaf, openHistory, openWorker]);
+  }, [railTargets, activeThread, room.roster, switchRoom, switchView, openLeaf, openHistory, openWorker, openDelegated]);
 
   React.useEffect(() => {
     if (pendingLensRef.current) return;
-    if (view === 'stage' || view === 'leaf' || view === 'history' || view === 'worker') return;
+    if (view === 'stage' || view === 'leaf' || view === 'history' || view === 'worker' || view === 'delegated') return;
     if (!room.focusName || room.focusName === view) return;
     if (!room.bots.some((b) => b.name === room.focusName)) return;
     switchView(room.focusName);
@@ -1250,7 +1260,7 @@ function Stage({ redraw } = {}) {
   const focusShort = String(focusedName).split(' · ')[0];
   const composerHint = view === 'leaf'
     ? 'ask parent to steer · type the steer text and press Enter'
-    : view === 'history' || view === 'worker'
+    : view === 'history' || view === 'worker' || view === 'delegated'
       ? 'read-only panel · Escape returns to the room'
       : view === 'stage'
         ? 'Type your message to the room here. Directional Key or Tab to switch'
@@ -1368,6 +1378,29 @@ function Stage({ redraw } = {}) {
       t,
       columns: bodyWidth,
       maxRows: Math.max(4, contentViewportHeight - 4),
+    })
+    : null;
+  const delegatedWorker = view === 'delegated' && delegatedTarget
+    ? ((room.workersByProfile[delegatedTarget.profile] || [])
+      .find((w) => w.sessionId && w.sessionId === delegatedTarget.sessionId)
+      || (room.workersByProfile[delegatedTarget.profile] || [])[0]
+      || null)
+    : null;
+  const delegatedSessionId = delegatedTarget
+    ? (delegatedTarget.sessionId || (delegatedWorker && delegatedWorker.sessionId) || '')
+    : '';
+  const delegatedMessages = view === 'delegated' && delegatedTarget && delegatedSessionId
+    ? memoFrom(delegatedMessagesRef, [delegatedTarget.profile, delegatedSessionId, room.workersByProfile], () =>
+      room.readWorker(delegatedTarget.profile, delegatedSessionId))
+    : [];
+  const delegatedPanel = view === 'delegated' && delegatedTarget
+    ? h(DelegatedPanel, {
+      card: delegatedTarget,
+      worker: delegatedWorker,
+      messages: delegatedMessages,
+      t,
+      columns: bodyWidth,
+      maxRows: Math.max(4, contentViewportHeight - 6),
     })
     : null;
 
@@ -1495,7 +1528,8 @@ function Stage({ redraw } = {}) {
     view === 'leaf' ? leafPanel
       : view === 'history' ? historyPanel
         : view === 'worker' ? workerPanel
-          : h(Box, {
+          : view === 'delegated' ? delegatedPanel
+            : h(Box, {
       key: 'transcript-row',
       height: contentViewportHeight,
       flexShrink: 0,
@@ -1566,7 +1600,7 @@ function Stage({ redraw } = {}) {
       : null,
     room.notice ? h(Box, {}, h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, `${room.notice}${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
     queuedImageVisible ? h(Box, {}, h(Text, { color: t.accent, wrap: 'truncate-end' }, `\u{1F4CE} ${queuedImage.name} queued (${queuedImage.count}) - sends with next message${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
-    view === 'history' || view === 'worker' ? null : h(ComposerHost, {
+    view === 'history' || view === 'worker' || view === 'delegated' ? null : h(ComposerHost, {
       store: draft,
       bodyWidth,
       maxLines: composerMaxLines,

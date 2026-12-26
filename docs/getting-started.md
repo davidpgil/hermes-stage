@@ -36,6 +36,9 @@ hermes plugins enable hermes-stage
 hermes-stage
 ```
 
+The launcher defaults to the production React build. Set `NODE_ENV=development`
+to run the development build.
+
 Stage opens one gateway connection and one plugin room. Each roster profile
 becomes a member. The plugin creates member sessions with
 `session.create {profile}` and reads settled turns with `session.resume`. The

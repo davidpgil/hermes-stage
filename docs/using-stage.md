@@ -17,7 +17,8 @@ When a message routes to a member, its pending bubble appears immediately with
 a bright `thinking…` line and animated dots, before session creation/resume or
 the first token arrives. A failed or cancelled turn removes the pending bubble
 and records the error. A turn interrupted by a thread switch or reconnect keeps
-the bubble with `*[interrupted]*` so the empty frame is not mistaken for a reply.
+the bubble with `*[interrupted]* — send the message again` so the empty frame is
+not mistaken for a reply.
 
 The left rail reorders at render time. Profiles with a landed notification float
 to the top in the order those notifications arrived (newest first), including
@@ -68,8 +69,11 @@ A `leaves·N` sub-row opens a clickable panel of recent completed and failed
 leaves from the durable delegation ledger. A `worker · <kind>` sub-row opens a
 read-only panel of the bee-marked profile's worker session reasoning; the
 sub-row appears only for a bee-marked profile. A
-`↳ <child>` sub-row opens the child profile's thread for a delegated Kanban
-card. The row is a shortcut to that profile's thread, not a chat participant. A nested leaf, whose `parent_session_id` matches another leaf's session,
+`↳ <child>` sub-row opens a read-only delegated-card panel with the card id,
+title, status, parent, tenant, session id, and any worker messages. An archived
+card that never ran shows `session none (card archived before run)`. The row is
+a card shortcut, not a chat participant.
+A nested leaf, whose `parent_session_id` matches another leaf's session,
 is indented under that leaf; nested leaves are rare because
 `delegation.max_spawn_depth` defaults to 1. A member click uses the current member order, so a
 notification or speech reorder does not leave the previous occupant on that row. Solo profile buttons touch

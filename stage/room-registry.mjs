@@ -58,7 +58,7 @@ export function resolveRailActivation(target, { activeThread } = {}) {
   if (target.delegated) {
     return {
       action: 'delegated', roomId: target.roomId,
-      profile: target.profile, cardId: target.cardId,
+      profile: target.profile, cardId: target.cardId, card: target.card,
     };
   }
   if (target.roomId === activeThread) return { action: 'lens', lens: target.lens };
@@ -99,7 +99,7 @@ export function railTargetsFor(threads) {
       for (const child of t.delegated || []) {
         map.set(`delegated:${t.id}:${child.profile}:${child.cardId}`, {
           roomId: t.id, lens: 'delegated', delegated: true,
-          profile: child.profile, cardId: child.cardId,
+          profile: child.profile, cardId: child.cardId, card: child,
         });
       }
     }

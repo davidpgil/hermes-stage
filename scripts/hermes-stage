@@ -91,6 +91,9 @@ def stage_env(home: Path, root: Path) -> dict[str, str]:
     )
     env["HERMES_STAGE_HOME"] = str(home)
     env["HERMES_HOME"] = str(home)
+    # The React host defaults to the production build; set NODE_ENV=development
+    # explicitly to run the development build.
+    env.setdefault("NODE_ENV", "production")
     return env
 
 

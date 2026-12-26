@@ -4,6 +4,25 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.4] - 2026-12-26
+
+### Changed
+
+- Delegated rail rows now open a read-only delegated-card panel instead of
+  switching straight to the child profile's thread. The panel shows the card id,
+  title, status, parent, tenant, session id, and any worker messages. An archived
+  card that never ran shows `session none (card archived before run)` instead of
+  an empty click.
+- The launcher defaults `NODE_ENV=production`, so `hermes-stage` alone runs the
+  production React build. Set `NODE_ENV=development` explicitly to run the
+  development build.
+
+### Fixed
+
+- An interrupted turn now renders `*[interrupted]* — send the message again`
+  instead of an empty body. A cancelled turn row also suggests resending the
+  message.
+
 ## [1.22.3] - 2026-12-26
 
 ### Fixed

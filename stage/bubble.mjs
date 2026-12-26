@@ -318,7 +318,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
           if (!text) {
             if (hasDiff) return null;
             const pending = !b.done;
-            const body = pending ? `thinking${dots}` : (b.interrupted ? '*[interrupted]*' : '');
+            const body = pending ? `thinking${dots}` : (b.interrupted ? '*[interrupted]* — send the message again' : '');
             if (!body) return null;
             return h(Text, {
               key: `part-${i}`,

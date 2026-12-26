@@ -252,7 +252,7 @@ export function applyRoomEvents(events, ctx) {
       const m = memberFor(payload.member_id);
       if (payload.turn_id) { finalizedTurnsRef.current.add(payload.turn_id); pruneSet(finalizedTurnsRef.current); }
       if (payload.turn_id != null) ops.push({ kind: 'dropTurn', turnId: payload.turn_id });
-      appendBubble(machineBubble(`⏹ ${m ? m.name : 'member'}: cancelled — ${payload.reason || 'stopped'}`, ev.event_id, at));
+      appendBubble(machineBubble(`⏹ ${m ? m.name : 'member'}: cancelled — ${payload.reason || 'stopped'}; send the message again`, ev.event_id, at));
       if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
       continue;
     }
