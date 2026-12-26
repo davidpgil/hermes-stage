@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.7] - 2026-12-26
+
+### Fixed
+
+- Group merge no longer uses the join cursor to exclude the message that pulled
+  the member in. The address filter already keeps the member-addressed
+  conversation and its own replies, so the join-time filter is removed.
+
 ## [1.22.6] - 2026-12-26
 
 ### Fixed

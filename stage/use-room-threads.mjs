@@ -159,13 +159,9 @@ export function useRoomThreads({
     const groupDialogue = client && typeof client.exportDialogueState === 'function'
       ? client.exportDialogueState()
       : { dialogue: [], memberCursors: {} };
-    const groupEntries = groupDialogue.dialogue || [];
     const members = [...membersRef.current.values()];
     for (const profile of leaving) {
       try {
-        const cursor = (groupDialogue.memberCursors && groupDialogue.memberCursors[profile]) || 0;
-        const atCursor = groupEntries.find((entry) => Number(entry.seq) === cursor);
-        const joinAt = cursor > 0 ? (atCursor ? Number(atCursor.at) || 0 : 0) : 0;
         const member = membersRef.current.get(`m-${profile}`)
           || members.find((m) => m && m.profile === profile);
         const memberName = member ? member.name : profile;
@@ -173,7 +169,7 @@ export function useRoomThreads({
         const rebuilt = dialogueFromBubbles(memberBubbles, members);
         const dialogue = [...(groupDialogue.dialogue || []), ...rebuilt];
         mergeGroupTranscript({
-          bubbles: memberBubbles, dialogue, profile, joinAt, memberName,
+          bubbles: memberBubbles, dialogue, profile, memberName,
         });
       } catch (e) {
         setNotice(`merge: ${e.message}`);

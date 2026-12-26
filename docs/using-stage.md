@@ -87,8 +87,9 @@ header opens the group thread. A group quiet for `HERMES_STAGE_GROUP_QUIET_MS` a
 to their own threads. A pending member turn blocks the dissolve until it settles.
 The shared transcript and dialogue are merged into each leaving member's solo
 thread, limited to the conversation addressed to that member and its own replies,
-including the message that pulled it in. The member's next prompt includes that
-conversation. Each thread keeps its own transcript, cursors,
+including the message that pulled it in. The merge uses the address filter, not
+the join cursor, so the pull-in message is not dropped. The member's next prompt
+includes that conversation. Each thread keeps its own transcript, cursors,
 and summary head in its own state file (`hermes-stage-room-<thread id>.json`).
 Switching threads reuses the open gateway connection. `hermes-stage --activity`
 shows the all-profile activity panel.
