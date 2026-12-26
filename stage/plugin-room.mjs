@@ -22,6 +22,7 @@ import {
   pickRuntimeFields, generationOf, resolveMentions, resolveResponders,
 } from './room-protocol.mjs';
 import { RoomEventStore } from './room-event-store.mjs';
+import { SessionStore } from './room-sessions.mjs';
 import { RoomDialogueLog } from './room-dialogue.mjs';
 import { runDiscussion, finishDiscussion } from './discussion-scheduler.mjs';
 import { runMember, handleEvent } from './turn-runner.mjs';
@@ -80,11 +81,6 @@ export class PluginRoom {
     // cursor advances again after a successful submit.
     const bootCursors = Array.isArray(history) && history.length ? {} : memberCursors;
     this.dialogueLog = new RoomDialogueLog({ entries: history, memberCursors: bootCursors, members });
-    this.sessions = new Map();
-    this.sessionSubs = new Map();
-    this.sessionInflight = new Map();
-    this.sessionMembers = new Map();
-    this.reasoningSessions = new Set();
     this.active = new Map();
     this.byAdmission = new Map();
     this.pendingFrames = [];
@@ -125,9 +121,17 @@ export class PluginRoom {
     // and hourly token budget are the plugin's own backpressure; the capacity
     // probe is display-only, the gateway's per-session busy FIFO does
     // admission, and the Kanban board bounds work processes.
-    this.sessionLastUsed = new Map();
-    this.sessionIdleMs = SESSION_IDLE_MS;
-    this.sessionCap = SESSION_CAP;
+    this.sessionStore = new SessionStore({
+      rpc,
+      members,
+      active: this.active,
+      approvals: this.approvals,
+      sessionCap: SESSION_CAP,
+      sessionIdleMs: SESSION_IDLE_MS,
+      titleFor: (profile) => this.memberSessionTitles.get(profile) || this.sessionTitle,
+      onOpened: (profile) => { void this.refreshRuntime(profile); },
+      showsReasoning: (profile) => this.profileShowsReasoning(profile),
+    });
     this.wakeLimiter = new WakeLimiter({ max: WAKE_RATE_MAX, windowMs: WAKE_RATE_WINDOW_MS });
     this.tokenBudget = new HourlyTokenBudget({ limit: ROOM_TOKENS_PER_HOUR });
     this.speakCap = new SpeakCap({ min: SPEAK_CAP_MIN, max: SPEAK_CAP_MAX, start: SPEAK_CAP_START });
@@ -138,6 +142,17 @@ export class PluginRoom {
   _mintSessionTitle() {
     return `Group: ${this.roomId} · ${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   }
+
+  get sessions() { return this.sessionStore.sessions; }
+  get sessionSubs() { return this.sessionStore.sessionSubs; }
+  get sessionLastUsed() { return this.sessionStore.sessionLastUsed; }
+  get sessionInflight() { return this.sessionStore.sessionInflight; }
+  get sessionMembers() { return this.sessionStore.sessionMembers; }
+  get reasoningSessions() { return this.sessionStore.reasoningSessions; }
+  get sessionIdleMs() { return this.sessionStore.sessionIdleMs; }
+  set sessionIdleMs(value) { this.sessionStore.sessionIdleMs = value; }
+  get sessionCap() { return this.sessionStore.sessionCap; }
+  set sessionCap(value) { this.sessionStore.sessionCap = value; }
 
   /** Observe newly appended room events without the UI polling the local log. */
   subscribe(listener) {
@@ -160,6 +175,7 @@ export class PluginRoom {
    */
   resetForReconnect(rpc) {
     this.rpc = rpc;
+    this.sessionStore.rpc = rpc;
     this.store.reset();
     this.dialogueLog.resetForReconnect();
     for (const disc of new Set([
@@ -169,12 +185,7 @@ export class PluginRoom {
     ])) {
       disc.cancelled = true;
     }
-    this.sessions.clear();
-    this.sessionSubs.clear();
-    this.sessionLastUsed.clear();
-    this.sessionInflight.clear();
-    this.sessionMembers.clear();
-    this.reasoningSessions.clear();
+    this.sessionStore.reset();
     for (const row of this.active.values()) {
       if (row) row.cancelled = true;
     }
@@ -429,22 +440,7 @@ export class PluginRoom {
   }
 
   async ensureSession(member) {
-    if (!member || !member.profile) throw new Error('session create: profile missing');
-    const profile = member.profile;
-    if (this.sessions.has(profile)) {
-      this.touchSession(profile);
-      return this.sessions.get(profile);
-    }
-    const inflight = this.sessionInflight.get(profile);
-    if (inflight) return inflight;
-    this.evictIdleSessions();
-    const pending = this._openSession(member);
-    this.sessionInflight.set(profile, pending);
-    try {
-      return await pending;
-    } finally {
-      this.sessionInflight.delete(profile);
-    }
+    return this.sessionStore.ensureSession(member);
   }
 
   setCapacity(gates) {
@@ -458,72 +454,24 @@ export class PluginRoom {
 
   /** Mark a profile's session as used now (LRU and idle-TTL input). */
   touchSession(profile, now = Date.now()) {
-    if (profile) this.sessionLastUsed.set(profile, now);
+    this.sessionStore.touchSession(profile, now);
   }
 
-  /**
-   * Drop idle sessions past the idle TTL, then the least-recently-used idle
-   * sessions over the cache cap. A session with an active turn or a pending
-   * approval is never evicted. The room cursor and summary head live on the
-   * room, so the next turn re-creates the session and still receives the
-   * dialogue since the cursor.
-   */
+  /** Drop idle sessions past the idle TTL, then the least-recently-used over the cap. */
   evictIdleSessions(now = Date.now()) {
-    const busy = new Set();
-    for (const row of this.active.values()) {
-      if (row && row.member && row.sessionId) busy.add(row.member.profile);
-    }
-    for (const approval of this.approvals.values()) {
-      const member = approval && approval.session_id ? this.sessionMembers.get(approval.session_id) : null;
-      if (member) busy.add(member.profile);
-    }
-    let evicted = 0;
-    for (const [profile, at] of [...this.sessionLastUsed]) {
-      if (busy.has(profile)) continue;
-      if (now - at >= this.sessionIdleMs) {
-        this._dropSession(profile);
-        evicted += 1;
-      }
-    }
-    const idle = [...this.sessions.keys()]
-      .filter((profile) => !busy.has(profile))
-      .sort((a, b) => (this.sessionLastUsed.get(a) || 0) - (this.sessionLastUsed.get(b) || 0));
-    while (this.sessions.size > this.sessionCap && idle.length) {
-      this._dropSession(idle.shift());
-      evicted += 1;
-    }
-    return evicted;
+    return this.sessionStore.evictIdleSessions(now);
   }
 
   _dropSession(profile) {
-    void this.detachSession(profile, 'idle');
-    const sessionId = this.sessions.get(profile);
-    this.sessions.delete(profile);
-    this.sessionSubs.delete(profile);
-    this.sessionLastUsed.delete(profile);
-    if (sessionId) {
-      this.sessionMembers.delete(sessionId);
-      this.reasoningSessions.delete(sessionId);
-    }
+    this.sessionStore._dropSession(profile);
   }
 
   rememberSubscription(profile, snap) {
-    const sub = snap && (snap.subscription_id || snap.subscriptionId);
-    if (profile && sub) this.sessionSubs.set(profile, String(sub));
+    this.sessionStore.rememberSubscription(profile, snap);
   }
 
   async detachSession(profile, endReason = 'replaced') {
-    const sessionId = this.sessions.get(profile);
-    const sub = this.sessionSubs.get(profile);
-    if (!sessionId || !sub) return;
-    try {
-      await this.rpc('session.detach', {
-        session_id: sessionId,
-        subscription_id: sub,
-        end_reason: endReason,
-        profile,
-      });
-    } catch { /* best effort: the next create still proceeds */ }
+    return this.sessionStore.detachSession(profile, endReason);
   }
 
   /**
@@ -601,42 +549,6 @@ export class PluginRoom {
   /** Whether this profile's config shows reasoning (global env override wins). */
   profileShowsReasoning(profile) {
     return profileShowsReasoning(this.profileSettings.get(profile), showReasoning());
-  }
-
-  async _openSession(member) {
-    const title = this.memberSessionTitles.get(member.profile) || this.sessionTitle;
-    const snap = await this.rpc('session.create', {
-      profile: member.profile,
-      source: 'tui',
-      title,
-      hidden: true,
-      request_id: `stage-create-${member.profile}-${title}`,
-    });
-    const sessionId = snap.session_id;
-    this.sessions.set(member.profile, sessionId);
-    this.rememberSubscription(member.profile, snap);
-    this.touchSession(member.profile);
-    this.sessionMembers.set(sessionId, member);
-    void this.refreshRuntime(member.profile);
-    // The gateway only streams reasoning.delta for a session whose show_reasoning
-    // flag is on. This is a session-scoped display control, not a config write.
-    // The profile's own display.show_reasoning decides; HERMES_STAGE_SHOW_REASONING=0
-    // remains a global override for a silent demo.
-    if (this.profileShowsReasoning(member.profile) && !this.reasoningSessions.has(sessionId)) {
-      this.reasoningSessions.add(sessionId);
-      try {
-        await this.rpc('config.set', {
-          session_id: sessionId,
-          profile: member.profile,
-          key: 'show_reasoning',
-          value: 'on',
-        });
-      } catch {
-        // Older gateway or a refused control: reasoning is still read from
-        // message.complete / resume history, so the turn is not lost.
-      }
-    }
-    return sessionId;
   }
 
   async resume(member, sessionId) {

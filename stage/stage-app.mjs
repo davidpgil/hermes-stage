@@ -7,15 +7,18 @@ import { Box, Text, useApp, useInput, usePaste, useBoxMetrics, useWindowSize, us
 import { resolveStatusSource } from './status.mjs';
 import { slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePasteCommand, parseImageCommand, parseCopyCommand, parseStageCommand, parseBoardCommand, steerLeafPayload, looksLikeSwarmOffer, composerToken, isAtWord, isPathWord, mergeAtItems, replaceComposerToken, splitSlashCommand } from './commands.mjs';
 import { parseStockComposerCommand } from './stock-commands.mjs';
-import { bubbleLineBudget, virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarLines, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
-import { readableColor, fitText, fitTail } from './text-utils.mjs';
+import { virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
+import { fitText } from './text-utils.mjs';
 import { ProfileSidebar, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, profileColorMap, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
-import { stageWidths, memoFrom, hashText } from './stage-layout.mjs';
+import { stageWidths, memoFrom } from './stage-layout.mjs';
 export { stageWidths };
 import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, boardPanelRows, ActivityPanel, LeafPanel, LeafHistoryPanel, WorkerPanel } from './status-board.mjs';
 import { wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, COMPOSER_MAX_LINES } from './composer.mjs';
 import { ComposerHost, createComposerStore, slashModel } from './composer-host.mjs';
 import { expandTokens, stripPasteChips } from './paste.mjs';
+import { streamDisplay as streamDisplayOf, displayTextFor as displayTextForOf, bubbleCopyText as bubbleCopyTextOf, bubbleProps as bubblePropsOf, bubbleHeight } from './stage-transcript.mjs';
+import { PickerMenu } from './stage-menus.mjs';
+import { ApprovalSpacer, TranscriptFiller } from './stage-panels.mjs';
 import { initWheelAccelForHost, computeWheelStep, initPrecisionWheel, computePrecisionWheelStep, wheelDirection, WHEEL_SCROLL_STEP } from './wheel.mjs';
 import { MemoBubble } from './bubble.mjs';
 import { copyToClipboard } from './clipboard.mjs';
@@ -1474,12 +1477,6 @@ function Stage({ redraw } = {}) {
     tick: room.tick,
   }) : null;
 
-  const bubbleTail = (b) => {
-    const parts = Array.isArray(b.parts) ? b.parts : [];
-    const texts = parts.filter((part) => part.kind === 'text');
-    return texts.length ? texts[texts.length - 1].text : b.text;
-  };
-
   const active = memoFrom(activeRef, [lens], () => lens.filter((b) => !b.done));
 
   // Fixed chrome: one version row, one scroll-hint row, the status board,
@@ -1503,30 +1500,21 @@ function Stage({ redraw } = {}) {
   const activePerBubble = active.length
     ? Math.max(1, Math.min(8, Math.floor(viewportHeight / active.length) - 4))
     : 0;
-  const streamDisplay = (b) => fitTail(bubbleTail(b), activePerBubble, bubbleWidth);
-  const displayTextFor = (b) => (b.done ? displayBubble(b, view).text : streamDisplay(b));
-  const bubbleCopyText = (b) => {
-    if (Array.isArray(b.pastes) && b.pastes.length) {
-      return expandTokens(String(b.text || ''), b.pastes);
-    }
-    return b.text;
-  };
-  const bubbleProps = (b, displayText, tick, copyText, hitOffset = 0) => ({
-    key: b.id,
-    b,
-    displayText,
+  const streamDisplay = (b) => streamDisplayOf(b, activePerBubble, bubbleWidth);
+  const displayTextFor = (b) => displayTextForOf(b, view, activePerBubble, bubbleWidth);
+  const bubbleCopyText = bubbleCopyTextOf;
+  const bubbleCtx = {
     t,
-    borderColor: speakerColors.get(b.speaker) || '',
+    speakerColors,
     bubbleWidth,
-    bodyWidth: transcriptWidth,
+    transcriptWidth,
     bots,
-    cwd: (room.runtimes[b.speaker] && room.runtimes[b.speaker].cwd) || '',
-    tick,
+    runtimes: room.runtimes,
     registerClickArea,
     onCopy: copyBubble,
-    copyText,
-    hitOffset,
-  });
+  };
+  const bubbleProps = (b, displayText, tick, copyText, hitOffset = 0) =>
+    bubblePropsOf(b, displayText, tick, copyText, hitOffset, bubbleCtx);
   const contentViewportHeight = viewportHeight;
   const bannerHeight = 0;
   const leafMessages = view === 'leaf' && leafTarget
@@ -1578,31 +1566,12 @@ function Stage({ redraw } = {}) {
   // height pass from re-wrapping a warm transcript on every tick or keystroke.
   // The stamp omits the view, so a STAGE/lens switch reuses every unchanged
   // bubble's height; only a peer-DM summary rewrite pays for a new wrap.
-  const heightFor = (b) => {
-    const shown = b.done ? displayBubble(b, view) : b;
-    const display = b.done ? shown.text : displayTextFor(b);
-    const partsKey = (Array.isArray(shown.parts) ? shown.parts : []).map((part) => [
-      part.kind,
-      hashText(part.text),
-      String(part.name || ''),
-      String(part.tool_id || part.id || ''),
-      String(part.status || ''),
-      hashText(part.diff),
-      hashText(part.summary || part.result_text),
-    ].join(':')).join('|');
-    const stamp = `${bubbleWidth}\u001f${transcriptWidth}\u001f${activePerBubble}\u001f${b.done ? 1 : 0}\u001f${shown.machine ? 1 : 0}\u001f${shown.tag || ''}\u001f${partsKey}\u001f${hashText(display)}`;
-    let byStamp = heightCacheRef.current.get(b);
-    const cached = byStamp && byStamp.get(stamp);
-    if (cached != null) return cached;
-    const value = bubbleLineBudget(shown, bubbleWidth, display, transcriptWidth);
-    if (!byStamp) {
-      byStamp = new Map();
-      heightCacheRef.current.set(b, byStamp);
-    }
-    if (byStamp.size > 24) byStamp.clear();
-    byStamp.set(stamp, value);
-    return value;
-  };
+  const heightFor = (b) => bubbleHeight(b, view, {
+    bubbleWidth,
+    transcriptWidth,
+    activePerBubble,
+    heightCache: heightCacheRef.current,
+  });
   const transcriptLayout = memoFrom(
     transcriptRef,
     [lens, view, bubbleWidth, transcriptWidth, viewportHeight, activePerBubble],
@@ -1653,11 +1622,7 @@ function Stage({ redraw } = {}) {
     0,
   );
   const emptyRows = Math.max(0, contentViewportHeight - Math.max(0, visibleContentHeight - contentOffsetY));
-  const transcriptFiller = emptyRows > 0
-    ? h(Box, { key: 'transcript-filler', flexDirection: 'column', flexShrink: 0 },
-      ...Array.from({ length: emptyRows }, (_, i) =>
-        h(Text, { key: i, wrap: 'truncate-end' }, '\u00A0'.repeat(Math.max(1, transcriptWidth)))))
-    : null;
+  const transcriptFiller = h(TranscriptFiller, { rows: emptyRows, width: transcriptWidth });
 
   const buckets = transcriptLayout.buckets;
   let activeBucket = 0;
@@ -1776,55 +1741,19 @@ function Stage({ redraw } = {}) {
       registerClickArea,
       onChoose: (choice) => respondApproval(choice, approval),
     }) : null,
-    approvalBottomSpacer > 0
-      ? h(Box, { key: 'approval-center-spacer', height: approvalBottomSpacer, flexShrink: 0, flexDirection: 'column' },
-        ...Array.from({ length: approvalBottomSpacer }, (_, i) =>
-          h(Text, { key: i }, '\u00A0'.repeat(Math.max(1, bodyWidth)))))
+    h(ApprovalSpacer, { rows: approvalBottomSpacer, width: bodyWidth }),
+    pickerOpen && pickerVisible > 0
+      ? h(PickerMenu, {
+        items: pickerItems,
+        offset: pickerOffset,
+        index: pickerIndex,
+        width: pickerMenuWidth,
+        hasScrollbar: pickerHasScrollbar,
+        rows: pickerRows,
+        focusName: room.focusName,
+        t,
+      })
       : null,
-    pickerOpen && pickerVisible > 0 ? h(Box, {
-      alignSelf: 'flex-start',
-      backgroundColor: t.completionBg,
-      flexDirection: 'row',
-      width: pickerMenuWidth,
-    },
-      h(Box, { flexDirection: 'column', flexGrow: 1 },
-        ...pickerItems.map((option, i) => {
-          const idx = pickerOffset + i;
-          const selected = idx === pickerIndex;
-          if (option.isBack) {
-            return h(Box, {
-              key: option.profile,
-              backgroundColor: selected ? t.completionCurrentBg : undefined,
-              width: '100%',
-            },
-              h(Text, {
-                color: selected ? t.primary : t.muted,
-                bold: selected,
-                wrap: 'truncate-end',
-              }, `${selected ? '▸ ' : '  '}‹ Back`));
-          }
-          const current = option.name === room.focusName;
-          const sleeping = !option.isBack && !option.connected;
-          const prefix = selected ? '▸ ' : current ? '• ' : '  ';
-          return h(Box, {
-            key: option.profile,
-            backgroundColor: selected ? t.completionCurrentBg : undefined,
-            width: '100%',
-          },
-            h(Text, {
-              color: sleeping ? readableColor(t.text, selected ? t.completionCurrentBg : t.completionBg) : selected ? t.primary : current ? t.accent : t.text,
-              bold: selected && !sleeping,
-              dimColor: false,
-              wrap: 'truncate-end',
-            }, `${prefix}${idx + 1}. ${option.name}`));
-        })),
-      pickerHasScrollbar ? h(Box, {
-        backgroundColor: t.completionBg,
-        flexDirection: 'column',
-        width: 1,
-      },
-        ...scrollbarLines(pickerOffset, pickerRows.length, pickerItems.length).map((ch, i) =>
-          h(Text, { key: i, color: ch === '┃' ? t.primary : t.muted }, ch))) : null) : null,
     room.notice ? h(Box, {}, h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, `${room.notice}${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
     queuedImageVisible ? h(Box, {}, h(Text, { color: t.accent, wrap: 'truncate-end' }, `\u{1F4CE} ${queuedImage.name} queued (${queuedImage.count}) - sends with next message${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
     view === 'history' || view === 'worker' ? null : h(ComposerHost, {

@@ -4,33 +4,29 @@
  * Extracted verbatim from entry.mjs at v0.93.0.
  */
 import React from 'react';
-import { Worker } from 'node:worker_threads';
 import { useStdout } from 'ink';
 import { tryPaintStableStream } from './stream-paint.mjs';
 import { normalizeEndpoint, makeGate, roomMode } from './capacity.mjs';
 import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
-import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PENDING_GRACE_MS, pendingCronProfiles } from './cron-watch.mjs';
 import { buildRoomMembers } from './room-members.mjs';
 import { PluginRoom } from './plugin-room.mjs';
-import { startProfileFeed, recoverRoomReply, readLeafMessages, readDelegationHistory, readWorkerMessages } from './profile-feed.mjs';
-import { startKanbanMirror, kanbanDbPath, boardSummary, kanbanRoute, kanbanHistoryFor, KANBAN_MIRROR_MS } from './kanban-mirror.mjs';
+import { recoverRoomReply, readLeafMessages, readDelegationHistory, readWorkerMessages } from './profile-feed.mjs';
+import { kanbanDbPath, boardSummary, kanbanHistoryFor } from './kanban-mirror.mjs';
 import { stripPasteChips } from './paste.mjs';
-import { initialPresence, wakeMember as wakePresence, isAwake, expireSleep, presenceStatus } from './presence.mjs';
+import { initialPresence, isAwake } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
 import { connectRaw, abortSocket } from './gateway-client.mjs';
 import { fetchProfileSettings, skinMapFromReady, skinForProfile, profileTimestamps } from './profile-settings.mjs';
-import { loadRoomSnapshot, persistRoomState, appendRoomBubble, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
+import { loadRoomSnapshot, persistRoomState, skinAgentName, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
-import { DEFAULT_HOME, MAX_STATE_MESSAGES, MAX_LIVE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
-import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, threadsModel } from './room-registry.mjs';
+import { DEFAULT_HOME, MAX_STATE_MESSAGES, MAX_LIVE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, RECONNECT_MAX, STATUS_REFRESH_MS } from './stage-config.mjs';
+import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND } from './room-registry.mjs';
 import { resolveMentions } from './room-protocol.mjs';
-import { writeGroup } from './group-write.mjs';
-import { orderThreadsByRecency, bubbleSpeechAt, bubbleNotifyAt } from './rail.mjs';
+import { bubbleSpeechAt, bubbleNotifyAt } from './rail.mjs';
 import { needsAnimationTick } from './status.mjs';
-
-// A cron report keeps its profile visible briefly after the report lands; the
-// wake hold alone expires relative to the scheduler lead, not the report.
-const CRON_REPORT_HOLD_MS = 120000;
+import { useRoomPresence } from './use-room-presence.mjs';
+import { useRoomFeed } from './use-room-feed.mjs';
+import { useRoomThreads } from './use-room-threads.mjs';
 
 
 
@@ -174,13 +170,13 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const defaultAgentRef = React.useRef('');
   const seenRef = React.useRef(new Set());
   const finalizedTurnsRef = React.useRef(new Set());
-  const pruneSet = (set, limit = 2000) => {
+  const pruneSet = React.useCallback((set, limit = 2000) => {
     if (set.size <= limit) return;
     for (const value of set) {
       set.delete(value);
       if (set.size <= limit) break;
     }
-  };
+  }, []);
   const bootAtRef = React.useRef(Date.now());
   const boundedRef = React.useRef(null);
   const approvalsRef = React.useRef([]);
@@ -192,9 +188,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const unreadRef = React.useRef(unread);
   unreadRef.current = unread;
   const deadRef = React.useRef(false);
-  const presenceRef = React.useRef({ awake: {}, holdUntil: {} });
   const cronSeenRef = React.useRef(new Set());
-  const feedRef = React.useRef(null);
   const threadIdRef = React.useRef('');
   const swarmLoadWarnedRef = React.useRef(false);
   const lastActivityRef = React.useRef(Date.now());
@@ -206,37 +200,15 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
 
   const normCron = React.useCallback((text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 400), []);
 
-  const syncPresence = React.useCallback(() => {
-    const presence = presenceRef.current;
-    const rows = rosterRef.current;
-    setRoster((prev) => {
-      const next = prev.map((r) => ({ ...r, connected: isAwake(presence, r.profile) }));
-      rosterRef.current = next;
-      return next;
-    });
-    setStatuses((prev) => {
-      const next = { ...prev };
-      for (const row of rows) {
-        const awake = isAwake(presence, row.profile);
-        if (!awake) {
-          next[row.name] = presenceStatus(false);
-        } else if (!next[row.name] || next[row.name] === 'not-ready') {
-          next[row.name] = presenceStatus(true);
-        }
-      }
-      return next;
-    });
-  }, []);
-
-  const markAwake = React.useCallback((profile, { holdMs = 0 } = {}) => {
-    if (!profile) return;
-    const presence = presenceRef.current;
-    const already = isAwake(presence, profile);
-    const oldHold = presence.holdUntil[profile] || 0;
-    if (already && holdMs === 0 && oldHold === 0) return;
-    wakePresence(presence, profile, { holdMs });
-    syncPresence();
-  }, [syncPresence]);
+  const { presenceRef, syncPresence, markAwake } = useRoomPresence({
+    rosterRef,
+    botsRef,
+    statusesRef,
+    approvalsRef,
+    focusNameRef,
+    setRoster,
+    setStatuses,
+  });
 
   // A live skin.changed frame carries one profile's resolved skin. Recolour the
   // rail/bubble accent and member bubbles without rebuilding the room.
@@ -304,25 +276,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       persistRoomState(list, { ...dialogue, unread: unreadRef.current }, statePath);
     };
   }, [roomId, statePath]);
-
-  // Hold-expiry sweep: a cron-woken member goes back to sleep once its hold
-  // elapses and it is not focused, busy, or holding an approval.
-  React.useEffect(() => {
-    const timer = setInterval(() => {
-      const locked = new Set();
-      const focused = rosterRef.current.find((r) => r.name === focusNameRef.current);
-      if (focused) locked.add(focused.profile);
-      for (const bot of botsRef.current) {
-        if (bot.primary) locked.add(bot.profile);
-        if (approvalsRef.current.some((a) => a && a.bot && a.bot.name === bot.name)) locked.add(bot.profile);
-        const st = String(statusesRef.current[bot.name] || '');
-        if (st.startsWith('streaming') || st.startsWith('waiting') || st.startsWith('queued')) locked.add(bot.profile);
-      }
-      const slept = expireSleep(presenceRef.current, { lockedProfiles: [...locked] });
-      if (slept.length) syncPresence();
-    }, 15000);
-    return () => clearInterval(timer);
-  }, [syncPresence]);
 
   React.useEffect(() => () => {
     deadRef.current = true;
@@ -775,152 +728,26 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     setNotifiedAt((prev) => ({ ...prev, [name]: Date.now() }));
   }, [viewRef, setUnread]);
 
-  // Restore the profile-side layers the hosted room does not carry: public Bot
-  // Chat speech, cron reports, and background-process / delegation notifications.
-  React.useEffect(() => {
-    if (!rosterKey) return;
-    const feed = startProfileFeed({
-      roster,
-      addBubble: addFeedBubble,
-      markUnread: markFeedUnread,
-      onError: (profile, err) => setNotice(`${profile}: profile feed — ${err.message}`),
-      statePath: PROFILE_FEED_STATE_PATH,
-      intervalMs: PROFILE_FEED_MS,
-      activeProfiles: getActiveProfiles,
-      shouldAdd: (bubble) => {
-        if (!bubble.tag || !bubble.tag.startsWith('⚙ cron')) return true;
-        const key = normCron(bubble.text);
-        if (cronSeenRef.current.has(key)) return false;
-        cronSeenRef.current.add(key);
-        pruneSet(cronSeenRef.current);
-        const row = rosterRef.current.find((r) => r.name === bubble.speaker);
-        if (row) markAwake(row.profile, { holdMs: CRON_REPORT_HOLD_MS });
-        return true;
-      },
-    });
-    feedRef.current = feed;
-    return () => { feed.stop(); feedRef.current = null; };
-  }, [rosterKey, addFeedBubble, markFeedUnread, setNotice, markAwake, normCron, getActiveProfiles]);
-
-  // Read-only Kanban board mirror: new task_events land as dim machine rows,
-  // the same way cron reports are mirrored. The plugin never writes the board;
-  // card creation and progress go through the kanban_* tools or the CLI.
-  React.useEffect(() => {
-    if (!rosterKey) return;
-    const dbPath = kanbanDbPath(DEFAULT_HOME);
-    if (!dbPath) return;
-    const mirror = startKanbanMirror({
-      dbPath,
-      roster: rosterRef.current,
-      addBubble: (bubble, event) => {
-        const dests = kanbanRoute(event, { activeThread: threadIdRef.current });
-        for (const dest of dests) {
-          if (dest === threadIdRef.current) addFeedBubble(bubble);
-          else appendRoomBubble(bubble, roomStatePathFor(dest, ROOM_STATE_PATH));
-        }
-      },
-      intervalMs: KANBAN_MIRROR_MS,
-      tenant: '',
-      onError: (err) => setNotice(`kanban mirror: ${err.message}`),
-    });
-    return () => mirror.stop();
-  }, [rosterKey, addFeedBubble, setNotice]);
-
-  React.useEffect(() => {
-    const dbPath = kanbanDbPath(DEFAULT_HOME);
-    if (!dbPath) return undefined;
-    const worker = new Worker(new URL('./feed-worker.mjs', import.meta.url));
-    let cancelled = false;
-    const poll = () => {
-      if (cancelled) return;
-      worker.postMessage({
-        kanbanDb: dbPath,
-        profiles: profilesRef.current.map((p) => ({ name: p.name, path: p.path })),
-      });
-    };
-    worker.on('message', (result) => {
-      if (cancelled) return;
-      if (result && result.error) {
-        setNotice(`feed: ${result.error}`);
-        return;
-      }
-      const roster = rosterRef.current || [];
-      const next = {};
-      for (const [key, kind] of Object.entries(result.workerMarks || {})) {
-        next[key] = kind;
-        const row = roster.find((r) => (
-          r.profile === key || String(r.profile || '').toLowerCase() === String(key).toLowerCase()
-        ));
-        if (row) {
-          next[row.profile] = kind;
-          next[row.name] = kind;
-          markAwake(row.profile, { holdMs: 120000 });
-        }
-      }
-      const delegatorMarks = {};
-      for (const [name, leaves] of Object.entries(result.leaves || {})) {
-        if (leaves.length) delegatorMarks[name] = 'delegator';
-      }
-      setWorkerMarks({ ...next, ...delegatorMarks });
-      setLeavesByProfile(result.leaves || {});
-      setHistoryByProfile(result.history || {});
-      setWorkersByProfile(result.workers || {});
-      setDelegatedByProfile(result.delegated || {});
-      if (!swarmLoadWarnedRef.current && result.namedRunning > 0) {
-        swarmLoadWarnedRef.current = true;
-        setNotice('Kanban workers are running on this gateway. Keep one Stage process; do not edit their tree.');
-      }
-    });
-    worker.on('error', (e) => {
-      if (!cancelled) setNotice(`feed worker: ${e.message}`);
-    });
-    poll();
-    const timer = setInterval(poll, KANBAN_MIRROR_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-      worker.terminate();
-    };
-  }, [markAwake]);
-
-  // Due cron jobs wake their profile for the old hold window, then it sleeps again.
-  React.useEffect(() => {
-    if (!rosterKey) return;
-    const profiles = rosterRef.current
-      .filter((r) => !r.isDefault && r.home)
-      .map((r) => ({ name: r.profile, home: r.home }));
-    if (!profiles.length) return;
-    const watcher = new CronWatcher({
-      profiles,
-      onWake: async (profile) => {
-        // Hold through the scheduler lead plus the job window, then poll the
-        // profile feed immediately so the wake and its report are not separated
-        // by a feed interval.
-        markAwake(profile.name, { holdMs: DEFAULT_WATCH_HOLD_MS + DEFAULT_WATCH_LEAD_MS });
-        feedRef.current?.poll?.(profile.name);
-      },
-      onError: (err) => setNotice(`cron watch: ${err.message}`),
-    });
-    watcher.start();
-    return () => watcher.stop();
-  }, [rosterKey, markAwake, setNotice]);
-
-  // Keep a cron-woken profile awake while its job is still outstanding. A long
-  // job or a report that lands after the fixed hold would otherwise lose its
-  // feed poll; the pending window extends the hold until the cron store advances
-  // or the bounded late window expires.
-  React.useEffect(() => {
-    if (!rosterKey) return;
-    const timer = setInterval(() => {
-      const profiles = rosterRef.current
-        .filter((r) => !r.isDefault && r.home)
-        .map((r) => ({ name: r.profile, home: r.home }));
-      for (const item of pendingCronProfiles(profiles, Date.now())) {
-        markAwake(item.name, { holdMs: DEFAULT_PENDING_GRACE_MS });
-      }
-    }, 10000);
-    return () => clearInterval(timer);
-  }, [rosterKey, markAwake]);
+  const { feedRef } = useRoomFeed({
+    rosterKey,
+    rosterRef,
+    profilesRef,
+    getActiveProfiles,
+    addFeedBubble,
+    markFeedUnread,
+    setNotice,
+    markAwake,
+    normCron,
+    pruneSet,
+    cronSeenRef,
+    threadIdRef,
+    setWorkerMarks,
+    setLeavesByProfile,
+    setHistoryByProfile,
+    setWorkersByProfile,
+    setDelegatedByProfile,
+    swarmLoadWarnedRef,
+  });
 
   const normalizeMentions = React.useCallback((text) => {
     let body = String(text);
@@ -932,133 +759,39 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     return body;
   }, []);
 
-  /**
-   * Rebuild the active thread's roster, bots, and member map from a profile
-   * list. Used when a mention pulls a profile into the thread or a group
-   * dissolves and its members return to their own threads.
-   */
-  const applyThreadMembers = React.useCallback((profiles) => {
-    const rows = profilesRef.current;
-    const byName = new Map(rows.map((p) => [p.name, p]));
-    const memberMap = new Map();
-    const roster = [];
-    const bots = [];
-    const statuses = {};
-    const runtimes = {};
-    for (const profile of profiles) {
-      const p = byName.get(profile);
-      if (!p) continue;
-      const skin = skinForProfile(profileSkinsRef.current, p.name, skinRef.current);
-      const palette = buildTheme(skin);
-      const name = displayName(p, skin, defaultAgentRef.current);
-      const timestamps = profileTimestamps(profileSettingsRef.current.get(p.name));
-      const icon = p.is_default ? profileIcon(p, skin) : '';
-      memberMap.set(`m-${p.name}`, {
-        memberId: `m-${p.name}`, profile: p.name, handle: p.name, name,
-        color: palette.label, borderColor: palette.bubbleBorder || palette.border,
-        icon, timestamps, passAck: skinPassAck(skin) || '*nods*',
-      });
-      roster.push({
-        profile: p.name, name, isDefault: !!p.is_default, icon, connected: false,
-        model: p.model || '', home: p.path || '', timestamps,
-      });
-      bots.push({
-        name, profile: p.name, color: palette.label, borderColor: palette.bubbleBorder || palette.border,
-        icon, primary: !!p.is_default, modelHint: p.model || '', timestamps,
-        home: p.path || '', endpoint: '', offline: false, placeholder: false,
-      });
-      statuses[name] = 'not-ready';
-      runtimes[name] = { model: p.model || '' };
-    }
-    membersRef.current = memberMap;
-    rosterRef.current = roster;
-    botsRef.current = bots;
-    setRoster(roster);
-    setStatuses((prev) => {
-      const next = {};
-      for (const row of roster) next[row.name] = prev[row.name] || statuses[row.name];
-      return next;
-    });
-    setRuntimes((prev) => {
-      const next = {};
-      for (const row of roster) next[row.name] = prev[row.name] || runtimes[row.name];
-      return next;
-    });
-  }, []);
-
-  /**
-   * A mention edge pulls profiles into the active thread (cap GROUP_CAP). The
-   * thread id stays the owner's solo id, so the shared transcript and the
-   * board tenant do not change; the registry row records the membership.
-   */
-  const extendThread = React.useCallback(async (profiles) => {
-    const client = clientRef.current;
-    if (!client) return [];
-    const current = [...membersRef.current.values()].map((m) => m.profile);
-    const wanted = [];
-    for (const profile of profiles) {
-      if (!profile || current.includes(profile) || wanted.includes(profile)) continue;
-      wanted.push(profile);
-    }
-    const room = Math.max(0, GROUP_CAP - current.length);
-    const added = wanted.slice(0, room);
-    if (!added.length) return [];
-    const next = [...current, ...added];
-    const rows = profilesRef.current;
-    const byName = new Map(rows.map((p) => [p.name, p]));
-    const members = added.map((profile) => {
-      const p = byName.get(profile);
-      if (!p) return null;
-      const skin = skinForProfile(profileSkinsRef.current, p.name, skinRef.current);
-      return {
-        member_id: `m-${p.name}`, profile: p.name, handle: p.name,
-        display_name: displayName(p, skin, defaultAgentRef.current),
-        passAck: skinPassAck(skin) || '*nods*',
-      };
-    }).filter(Boolean);
-    for (const member of members) client.addMember(member);
-    const threadId = threadIdRef.current;
-    const names = next.map((profile) => {
-      const p = byName.get(profile);
-      return p ? displayName(p, skinForProfile(profileSkinsRef.current, p.name, skinRef.current), defaultAgentRef.current) : profile;
-    });
-    void writeGroup(DEFAULT_HOME, 'upsert', {
-      id: threadId, name: names.join(', '), members: next, status: 'active', updated_at: Date.now(),
-    }).then(() => setRegistryRooms(readRooms(roomDbPath(DEFAULT_HOME))))
-      .catch((e) => setNotice(`group registry: ${e.message}`));
-    applyThreadMembers(next);
-    lastActivityRef.current = Date.now();
-    return added;
-  }, [applyThreadMembers]);
+  const { applyThreadMembers, extendThread, dissolveThread, threadList } = useRoomThreads({
+    profilesRef,
+    profileSkinsRef,
+    skinRef,
+    defaultAgentRef,
+    profileSettingsRef,
+    membersRef,
+    rosterRef,
+    botsRef,
+    setRoster,
+    setStatuses,
+    setRuntimes,
+    clientRef,
+    threadIdRef,
+    setRegistryRooms,
+    setNotice,
+    lastActivityRef,
+    registryRooms,
+    roomId,
+    roster,
+    skinRevision,
+    bubbles,
+    unread,
+    threadMaps,
+    notifiedAt,
+    leavesByProfile,
+    historyByProfile,
+    workersByProfile,
+    delegatedByProfile,
+    workerMarks,
+  });
 
   extendThreadRef.current = extendThread;
-
-  /** Quiet group: archive the thread and return the joined members to their own threads. */
-  const dissolveThread = React.useCallback(async () => {
-    const client = clientRef.current;
-    const threadId = threadIdRef.current;
-    const current = [...membersRef.current.values()].map((m) => m.profile);
-    if (current.length <= 1) return;
-    const owner = threadOwner(threadId);
-    const keep = owner && current.includes(owner) ? owner : current[0];
-    const leaving = current.filter((profile) => profile !== keep);
-    for (const profile of leaving) client?.removeMember(profile);
-    void writeGroup(DEFAULT_HOME, 'archive', { id: threadId, updated_at: Date.now() })
-      .then(() => setRegistryRooms(readRooms(roomDbPath(DEFAULT_HOME))))
-      .catch((e) => setNotice(`group registry: ${e.message}`));
-    applyThreadMembers([keep]);
-    lastActivityRef.current = Date.now();
-  }, [applyThreadMembers]);
-
-  React.useEffect(() => {
-    const timer = setInterval(() => {
-      const current = [...membersRef.current.values()].map((m) => m.profile);
-      if (current.length <= 1) return;
-      if (Date.now() - lastActivityRef.current < GROUP_QUIET_MS) return;
-      void dissolveThread();
-    }, 30000);
-    return () => clearInterval(timer);
-  }, [dissolveThread]);
 
   const submit = React.useCallback(async (text, defaultTarget, opts = {}) => {
     const client = clientRef.current;
@@ -1847,48 +1580,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     const timer = setInterval(refresh, STATUS_REFRESH_MS);
     return () => { cancelled = true; clearInterval(timer); };
   }, [online, focusName]);
-
-  // Thread model: every profile is a thread; a mention edge turns the owner's
-  // thread into a group thread (2 to GROUP_CAP members) that shares one
-  // transcript. The active thread's members come from the live roster so status
-  // and unread apply; an inactive thread's members come from the registry.
-  const threadList = React.useMemo(() => {
-    const memberRow = (profile) => {
-      const p = profilesRef.current.find((row) => row.name === profile);
-      if (!p) return null;
-      const skin = skinForProfile(profileSkinsRef.current, p.name, skinRef.current);
-      return {
-        profile: p.name,
-        name: displayName(p, skin, defaultAgentRef.current),
-        icon: p.is_default ? profileIcon(p, skin) : '',
-        connected: false,
-      };
-    };
-    const activeMembers = roster.map((r) => ({
-      profile: r.profile, name: r.name, icon: r.icon || '', connected: !!r.connected,
-    }));
-    const activeThreadId = threadIdRef.current || roomId;
-    const base = threadsModel({
-      registry: registryRooms,
-      profiles: profilesRef.current,
-      activeThreadId,
-      activeMembers,
-      memberRow,
-    });
-    const withLeaves = base.map((thread) => {
-      if (thread.group) return thread;
-      const profile = thread.owner || (thread.members && thread.members[0] && thread.members[0].profile);
-      const leaves = (leavesByProfile[profile] || []).map((leaf) => ({ ...leaf, profile }));
-      const history = historyByProfile[profile] || [];
-      const bee = workerMarks[profile] === 'swarm'
-        || workerMarks[thread.members[0] && thread.members[0].name] === 'swarm';
-      const workers = bee ? (workersByProfile[profile] || []) : [];
-      const delegated = delegatedByProfile[profile] || [];
-      if (!leaves.length && !history.length && !workers.length && !delegated.length) return thread;
-      return { ...thread, leaves, history, workers, delegated };
-    });
-    return orderThreadsByRecency(withLeaves, bubbles, notifiedAt, threadMaps.lastAt);
-  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, threadMaps, notifiedAt, leavesByProfile, historyByProfile, workersByProfile, delegatedByProfile, workerMarks]);
 
   const readLeaf = React.useCallback((profile, sessionId) => {
     const row = profilesRef.current.find((p) => p.name === profile);

@@ -4,6 +4,17 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Internal module extraction with no behavior change: session bookkeeping moved
+  to `room-sessions.mjs`, hosted-room presence, feed/cron, and thread wiring
+  moved to `use-room-presence.mjs`, `use-room-feed.mjs`, and
+  `use-room-threads.mjs`, and Stage render helpers plus self-contained menus and
+  panels moved to `stage-transcript.mjs`, `stage-menus.mjs`, and
+  `stage-panels.mjs`.
+
 ## [1.22.1] - 2026-12-25
 
 ### Fixed
