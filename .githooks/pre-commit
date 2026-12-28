@@ -141,6 +141,10 @@ if ! grep -q '```mermaid' README.md; then
   note 'docs ERROR: README.md must keep a mermaid flowchart'
   fail=1
 fi
+if ! grep -q '^## Dependencies' README.md; then
+  note 'docs ERROR: README.md must keep a Dependencies section'
+  fail=1
+fi
 
 # Features belong in the docs tree, not as changelist entries in the README.
 if ! grep -Rq 'pass_ack' docs; then

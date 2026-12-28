@@ -43,6 +43,37 @@ flowchart LR
 
 Stage is an Ink host. Member turns run through the gateway. The room file is local. Durable work lives on the Kanban board, not in the transcript. The room driver, hosted-room hooks, event projection, keyboard input, and transcript render helpers are split into small modules so each surface stays testable. The composer cursor counts grapheme clusters, so an emoji or a combining character edits as one cell. The extracted stores take only the state they use.
 
+## Dependencies
+
+Runtime:
+
+- Hermes Agent 1.0.4 or later, with a gateway that serves the roster profiles.
+- Node 22.5 or later on `PATH`, including the built-in `node:sqlite` module.
+  Node 26 is tested.
+- Python 3 for the host-grant, ticket-broker, capacity, and registry helpers.
+  They use the standard library only.
+- npm, used once to install the Stage packages.
+
+Stage packages, pinned by `stage/package-lock.json`:
+
+- `ink` ^8.0.0
+- `react` ^19.0.0
+- `string-width` ^8.3.0
+- `wrap-ansi` ^10.0.2
+
+Optional:
+
+- `xclip` for the local clipboard fallback. Without it, Stage uses the OSC 52
+  escape.
+
+Test-only:
+
+- `ws` for the local `stage/tests/gateway-abort.test.mjs` suite. It is not a
+  published dependency; install it with
+  `npm install --no-save --no-package-lock ws` after `npm ci`.
+
+No native build toolchain is required.
+
 Current release: **1.22.7**
 
 [Changelog](CHANGELOG.md) · [docs/index.md](docs/index.md) · [Getting started](docs/getting-started.md) · [Using Stage](docs/using-stage.md) · [Configuration](docs/configuration.md) · [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Security](docs/security.md)

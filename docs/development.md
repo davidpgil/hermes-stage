@@ -137,6 +137,14 @@ pre-commit gate are the release evidence. For a fully green local run with the
 environment-gated tests enabled, set `HERMES_STAGE_ROOT`, `HERMES_STAGE_PY`,
 `HERMES_STAGE_PYTHONPATH`, and `FORCE_COLOR=3`.
 
+## Dependencies
+
+`README.md` must list the plugin's runtime, package, optional, and test-only
+dependencies. The pre-commit hook refuses a README without a `## Dependencies`
+section. Keep the list in step with `plugin.yaml` (`external_dependencies`,
+`python_dependencies`) and `stage/package.json`; `stage/package-lock.json` pins
+the exact versions.
+
 ## Versioning
 
 The release version must agree across:

@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `README.md` now lists the runtime, package, optional, and test-only
+  dependencies. The pre-commit hook refuses a README without a `## Dependencies`
+  section.
+
 ## [1.22.7] - 2026-12-26
 
 ### Fixed
