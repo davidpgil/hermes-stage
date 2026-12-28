@@ -17,6 +17,8 @@ All notable changes to Hermes Stage are documented here. The format follows
 - The `scripts/hermes-stage` launcher runs Python in isolated mode (`-I`), so a
   stray `PYTHONHOME` or `PYTHONPATH` in the caller's shell cannot break
   interpreter startup with `ModuleNotFoundError: No module named 'encodings'`.
+  The launcher also drops `PYTHONPATH` from the child environment; it sets
+  `HERMES_STAGE_PYTHONPATH` explicitly.
 
 ## [1.22.7] - 2026-12-26
 

@@ -147,8 +147,9 @@ the exact versions.
 
 The `scripts/hermes-stage` launcher runs Python in isolated mode (`-I`). This
 ignores `PYTHONHOME` and `PYTHONPATH` from the caller's shell, which otherwise
-can break interpreter startup before the launcher runs. The launcher still sets
-`HERMES_STAGE_PYTHONPATH` explicitly for the helpers it spawns.
+can break interpreter startup before the launcher runs. The launcher also drops
+`PYTHONPATH` from the child environment and sets `HERMES_STAGE_PYTHONPATH`
+explicitly for the helpers it spawns.
 
 ## Versioning
 
