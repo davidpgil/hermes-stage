@@ -145,6 +145,11 @@ section. Keep the list in step with `plugin.yaml` (`external_dependencies`,
 `python_dependencies`) and `stage/package.json`; `stage/package-lock.json` pins
 the exact versions.
 
+The `scripts/hermes-stage` launcher runs Python in isolated mode (`-I`). This
+ignores `PYTHONHOME` and `PYTHONPATH` from the caller's shell, which otherwise
+can break interpreter startup before the launcher runs. The launcher still sets
+`HERMES_STAGE_PYTHONPATH` explicitly for the helpers it spawns.
+
 ## Versioning
 
 The release version must agree across:
