@@ -19,6 +19,9 @@ All notable changes to Hermes Stage are documented here. The format follows
   interpreter startup with `ModuleNotFoundError: No module named 'encodings'`.
   The launcher also drops `PYTHONPATH` from the child environment; it sets
   `HERMES_STAGE_PYTHONPATH` explicitly.
+- The launcher resolves `node` from `HERMES_STAGE_NODE`, then `PATH`, then the
+  Hermes tools directory, so a stale `~/.local/bin/node` symlink does not block
+  startup.
 
 ## [1.22.7] - 2026-12-26
 

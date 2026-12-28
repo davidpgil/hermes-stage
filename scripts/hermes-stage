@@ -97,6 +97,21 @@ def stage_env(home: Path, root: Path) -> dict[str, str]:
     return env
 
 
+def find_node() -> str | None:
+    explicit = os.environ.get("HERMES_STAGE_NODE")
+    if explicit:
+        return explicit
+    found = shutil.which("node")
+    if found:
+        return found
+    tools = base_home() / "tools"
+    candidates = sorted(tools.glob("node-*/bin/node"), reverse=True)
+    for candidate in candidates:
+        if candidate.exists() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
 def node_version(node: str) -> str:
     probe = subprocess.run(
         [node, "--version"], capture_output=True, text=True, timeout=5,
@@ -133,7 +148,7 @@ def main() -> int:
 
     home = resolve_profile(args.profile, args.home)
     root = install_root()
-    node = shutil.which("node")
+    node = find_node()
 
     if args.dry_run:
         print(f"stage_dir:   {STAGE_DIR}")

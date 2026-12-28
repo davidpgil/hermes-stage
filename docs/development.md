@@ -149,7 +149,8 @@ The `scripts/hermes-stage` launcher runs Python in isolated mode (`-I`). This
 ignores `PYTHONHOME` and `PYTHONPATH` from the caller's shell, which otherwise
 can break interpreter startup before the launcher runs. The launcher also drops
 `PYTHONPATH` from the child environment and sets `HERMES_STAGE_PYTHONPATH`
-explicitly for the helpers it spawns.
+explicitly for the helpers it spawns. The launcher resolves `node` from
+`HERMES_STAGE_NODE`, then `PATH`, then `~/.hermes/tools/node-*/bin/node`.
 
 ## Versioning
 
