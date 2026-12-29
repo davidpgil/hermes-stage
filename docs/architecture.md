@@ -169,7 +169,9 @@ durable ledger, so completed and failed leaves stay reachable through a
 `history · N` sub-row. `readWorkerExecutions` and `readWorkerMessages` expose
 the bee-marked profile's worker session reasoning through a `worker · <kind>`
 sub-row; the sub-row appears only for a bee-marked profile. `readDelegatedProfiles` maps the board's `task_links` parent assignee
-to child cards, and a `↳ <child>` sub-row opens the child profile's thread.
+to child cards, and a `↳ delegated · N` sub-row opens a read-only list of those
+cards; selecting one opens the per-card panel. A `⏰ cron · N` sub-row opens a
+read-only list of the profile's scheduled jobs.
 A leaf whose `parent_session_id` matches another leaf's session is indented
 under that leaf; nested leaves are rare because `delegation.max_spawn_depth`
 defaults to 1. The leaf panel's composer sends a deterministic
@@ -266,7 +268,10 @@ members return to their own threads. `ThreadSidebar` renders the rail: solo prof
 for a group thread a one-row `group · N` header followed by its member buttons
 joined in one box. `orderThreadsByRecency` sorts the rail by notification arrival (notified threads first, then last speech) across all threads, using each thread's notification rank and last speech time, and sorts a group's members the same way. The notification rank is seeded from persisted unread counts at launch and is not cleared by opening a thread, so a click does not resort the rail. The hook keeps one gateway connection across thread
 switches: a switch rebuilds only the room driver, so it never mints a new
-ticket. The `--activity` panel lists every install profile with its status,
+ticket. A thread switch also starts a background poller for the detached thread,
+so an in-flight member turn keeps running and its reply is projected into that
+thread's log and persisted; reopening the thread flushes and stops the poller.
+The `--activity` panel lists every install profile with its status,
 current tool, and group.
 
 ## Room awareness
@@ -383,12 +388,12 @@ full-width centered row with no frame or speaker label. Completed bubbles always
 render their full frame; there is no collapse toggle. Completed and in-progress
 bubbles share one `at` epoch order, so a streaming reply keeps its turn timestamp.
 Bubble headers carry a local `YYYY-MM-DD HH:MM` stamp; ambient rows carry it on
-the tag line. A bubble header does not render the profile icon; the launch-skin
-icon belongs to the status board's primary row. The transcript viewport clips
+the tag line. A bubble header does not render a profile icon, and neither does the
+status board; the rail uses the profile's colour block instead. The transcript viewport clips
 horizontal overflow, so a wide glyph in a header cannot push the right rail.
 
 Terminal mouse tracking is always on, so rail buttons and approval choices are
-clickable. Native drag selection is not available. Per-bubble `⧉` copy works;
+clickable. Native drag selection is not available. Per-bubble `❐` copy works;
 arbitrary app-level text selection does not.
 
 ## Performance

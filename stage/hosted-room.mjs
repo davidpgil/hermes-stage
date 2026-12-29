@@ -17,7 +17,7 @@ import { initialPresence, isAwake } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
 import { abortSocket } from './gateway-client.mjs';
 import { fetchProfileSettings, skinForProfile, profileTimestamps } from './profile-settings.mjs';
-import { loadRoomSnapshot, persistRoomState, skinPassAck, displayName, buildTheme, profileIcon, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
+import { loadRoomSnapshot, persistRoomState, skinPassAck, displayName, buildTheme, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, MAX_STATE_MESSAGES, MAX_LIVE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, STATUS_REFRESH_MS } from './stage-config.mjs';
 import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND } from './room-registry.mjs';
@@ -29,6 +29,7 @@ import { useRoomConnection } from './room-boot.mjs';
 import { useRoomPresence } from './use-room-presence.mjs';
 import { useRoomFeed } from './use-room-feed.mjs';
 import { useRoomThreads } from './use-room-threads.mjs';
+import { startBackgroundThread } from './background-thread.mjs';
 
 
 
@@ -130,12 +131,14 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   }, []);
 
   const [statuses, setStatuses] = React.useState({});
+  const [allStatuses, setAllStatuses] = React.useState({});
   const [notice, setNotice] = React.useState('');
   const [workerMarks, setWorkerMarks] = React.useState({});
   const [leavesByProfile, setLeavesByProfile] = React.useState({});
   const [historyByProfile, setHistoryByProfile] = React.useState({});
   const [workersByProfile, setWorkersByProfile] = React.useState({});
   const [delegatedByProfile, setDelegatedByProfile] = React.useState({});
+  const [cronByProfile, setCronByProfile] = React.useState({});
   const flashNotice = useTransientNotice(setNotice);
   const [tick, setTick] = React.useState(0);
   const [online, setOnline] = React.useState(false);
@@ -197,6 +200,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const extendThreadRef = React.useRef(null);
   const connRef = React.useRef(null);
   const builtThreadRef = React.useRef('');
+  const backgroundThreadsRef = React.useRef(new Map());
+  const switchPendingRef = React.useRef(null);
   const [connEpoch, setConnEpoch] = React.useState(0);
   const [launchThreadId, setLaunchThreadId] = React.useState('');
 
@@ -210,6 +215,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     focusNameRef,
     setRoster,
     setStatuses,
+    setAllStatuses,
   });
 
   // A live skin.changed frame carries one profile's resolved skin. Recolour the
@@ -343,6 +349,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       normCron,
       pruneSet,
       setStatuses,
+      setAllStatuses,
       setThinking,
       setTools,
       boundedRef,
@@ -385,6 +392,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       nextStatuses[b.name] = isAwake(presenceRef.current, b.profile) ? 'ready' : 'not-ready';
     }
     setStatuses(nextStatuses);
+    setAllStatuses((prev) => ({ ...prev, ...nextStatuses }));
     setThinking(nextThinking);
     setTools(nextTools);
     setQueues(nextQueues);
@@ -492,6 +500,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     setHistoryByProfile,
     setWorkersByProfile,
     setDelegatedByProfile,
+    setCronByProfile,
     swarmLoadWarnedRef,
   });
 
@@ -535,6 +544,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     historyByProfile,
     workersByProfile,
     delegatedByProfile,
+    cronByProfile,
     workerMarks,
   });
 
@@ -966,7 +976,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
             profile: p.name,
             name: displayName(p, skin, defaultAgentRef.current),
             isDefault: !!p.is_default,
-            icon: p.is_default ? profileIcon(p, skin) : '',
+            icon: '',
             connected: !!p.is_default,
             model: p.model || '',
             home: p.path || '',
@@ -1081,7 +1091,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
             name,
             color: p.label,
             borderColor: p.bubbleBorder || p.border,
-            icon: profile.is_default ? profileIcon(profile, skin) : '',
+            icon: '',
             timestamps: profileTimestamps(settings.get(member.profile)),
             passAck: skinPassAck(skin) || '*nods*',
           });
@@ -1113,6 +1123,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           presenceStatuses[row.name] = isAwake(presence, row.profile) ? 'ready' : 'not-ready';
         }
         setStatuses(presenceStatuses);
+        setAllStatuses((prev) => ({ ...prev, ...presenceStatuses }));
         const roomBots = roomRoster.map((r) => {
           const p = buildTheme(skinForProfile(profileSkinsRef.current, r.profile, skinRef.current));
           return {
@@ -1235,7 +1246,32 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         }
       }
     })();
-    return stopPolling;
+    return () => {
+      stopPolling();
+      const pending = switchPendingRef.current;
+      if (pending && pending.threadId === roomId && clientRef.current) {
+        switchPendingRef.current = null;
+        const existing = backgroundThreadsRef.current.get(roomId);
+        if (existing) existing.stop();
+        const bg = startBackgroundThread({
+          client: clientRef.current,
+          threadId: roomId,
+          statePath,
+          bubbles: bubblesRef.current,
+          unread: unreadRef.current,
+          members: [...membersRef.current.values()],
+          onUpdate: (update) => {
+            if (update.unread) {
+              setThreadMaps((prev) => ({ ...prev, unread: { ...prev.unread, ...update.unread } }));
+            }
+            if (update.statuses && Object.keys(update.statuses).length) {
+              setAllStatuses((prev) => ({ ...prev, ...update.statuses }));
+            }
+          },
+        });
+        backgroundThreadsRef.current.set(roomId, bg);
+      }
+    };
   }, [online, roomId, statePath, connEpoch, applyEvents, applyState, preloadCatalog]);
 
 
@@ -1295,8 +1331,20 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     });
   }, [threadList, statuses, tools, skinRevision, workerMarks]);
 
+  const markThreadSwitch = React.useCallback((threadId) => {
+    if (threadId) switchPendingRef.current = { threadId };
+  }, []);
+
+  const stopBackgroundThread = React.useCallback((threadId) => {
+    const bg = backgroundThreadsRef.current.get(threadId);
+    if (!bg) return;
+    try { bg.flush(); } catch { /* best effort */ }
+    bg.stop();
+    backgroundThreadsRef.current.delete(threadId);
+  }, []);
+
   return {
-    bubbles: settledBubblesRef.current, statuses, notice, setNotice, tick, online, submit, approvals, respond,
+    bubbles: settledBubblesRef.current, statuses, allStatuses, notice, setNotice, tick, online, submit, approvals, respond,
     loadSkillCatalog, peekSkillCatalog, submitSkill, runStockCommand, completePath, attachClipboardImage, attachImage,
     hasFailedSubmit, retryFailedSubmit, redirectProfile, interruptProfile, skillsRevision,
     bootPhase, bootAt: bootAtRef.current,
@@ -1304,10 +1352,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     runtimes, liveMetrics, focusName, cycleFocus, setFocus, roster, theme,
     profileSkins: profileSkinsRef.current, skinRevision,
     bots: botsRef.current, tools, thinking, unread, clearUnread, notifiedAt, readLeaf, readWorker, readHistory,
-    leavesByProfile, historyByProfile, workersByProfile, delegatedByProfile, rooms: registryRooms,
+    leavesByProfile, historyByProfile, workersByProfile, delegatedByProfile, cronByProfile, rooms: registryRooms,
     threadUnread: threadMaps.unread, threadLastAt: threadMaps.lastAt,
     queues, gates: gatesRef.current, capacity, threads: threadList, activity, workerMarks,
-    threadId: threadIdRef.current, launchThreadId,
+    threadId: threadIdRef.current, launchThreadId, markThreadSwitch, stopBackgroundThread,
     promptSize: () => clientRef.current?.promptLedger?.last() || null,
     boardState: () => boardSummary(kanbanDbPath(DEFAULT_HOME), threadIdRef.current || resolvedThreadId),
     compactNow: () => clientRef.current?.compactNow?.() || false,

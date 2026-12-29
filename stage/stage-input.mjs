@@ -212,7 +212,7 @@ export function handleStageInput(input, key, ctx) {
     activateRailKey(tabCursor);
     return;
   }
-  if (view === 'history' || view === 'worker' || view === 'delegated') {
+  if (view === 'history' || view === 'worker' || view === 'delegated' || view === 'delegated-list' || view === 'cron') {
     const viewport = viewportHeightRef.current || Math.max(6, rows - 8);
     const step = Math.max(4, Math.floor(viewport / 2));
     if (key.pageUp) { panelScrollBy(-step); return; }

@@ -13,6 +13,7 @@ export function useRoomPresence({
   focusNameRef,
   setRoster,
   setStatuses,
+  setAllStatuses = null,
 }) {
   const presenceRef = React.useRef({ awake: {}, holdUntil: {} });
 
@@ -34,9 +35,10 @@ export function useRoomPresence({
           next[row.name] = presenceStatus(true);
         }
       }
+      if (setAllStatuses) setAllStatuses((all) => ({ ...all, ...next }));
       return next;
     });
-  }, [rosterRef, setRoster, setStatuses]);
+  }, [rosterRef, setRoster, setStatuses, setAllStatuses]);
 
   const markAwake = React.useCallback((profile, { holdMs = 0 } = {}) => {
     if (!profile) return;

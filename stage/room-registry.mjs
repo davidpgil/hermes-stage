@@ -66,6 +66,12 @@ export function resolveRailActivation(target, { activeThread } = {}) {
       profile: target.profile, cardId: target.cardId, card: target.card,
     };
   }
+  if (target.delegatedList) {
+    return { action: 'delegated-list', roomId: target.roomId, profile: target.profile };
+  }
+  if (target.cron) {
+    return { action: 'cron', roomId: target.roomId, profile: target.profile };
+  }
   if (target.roomId === activeThread) return { action: 'lens', lens: target.lens };
   return { action: 'thread', roomId: target.roomId, lens: target.lens };
 }
@@ -105,6 +111,18 @@ export function railTargetsFor(threads) {
         map.set(`delegated:${t.id}:${child.profile}:${child.cardId}`, {
           roomId: t.id, lens: 'delegated', delegated: true,
           profile: child.profile, cardId: child.cardId, card: child,
+        });
+      }
+      if (Array.isArray(t.delegated) && t.delegated.length) {
+        map.set(`delegated-list:${t.id}:${t.owner || t.members[0].profile}`, {
+          roomId: t.id, lens: 'delegated-list', delegatedList: true,
+          profile: t.owner || t.members[0].profile,
+        });
+      }
+      if (Array.isArray(t.cron) && t.cron.length) {
+        map.set(`cron:${t.id}:${t.owner || t.members[0].profile}`, {
+          roomId: t.id, lens: 'cron', cron: true,
+          profile: t.owner || t.members[0].profile,
         });
       }
     }

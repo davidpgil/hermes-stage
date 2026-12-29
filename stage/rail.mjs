@@ -473,8 +473,11 @@ export function threadCursorKeys(threads, activeThreadId = null) {
       if (Array.isArray(thread.workers) && thread.workers.length) {
         keys.push(`worker:${thread.id}:${thread.owner || thread.members[0].profile}`);
       }
-      for (const child of thread.delegated || []) {
-        keys.push(`delegated:${thread.id}:${child.profile}:${child.cardId}`);
+      if (Array.isArray(thread.delegated) && thread.delegated.length) {
+        keys.push(`delegated-list:${thread.id}:${thread.owner || thread.members[0].profile}`);
+      }
+      if (Array.isArray(thread.cron) && thread.cron.length) {
+        keys.push(`cron:${thread.id}:${thread.owner || thread.members[0].profile}`);
       }
     }
   }
@@ -588,7 +591,7 @@ export function ThreadSidebar({
     if (thread.group) {
       const members = thread.members.map((member) => {
         const key = `member:${thread.id}:${member.name}`;
-        const st = isActive ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
+        const st = statuses[member.name] || (member.connected ? 'ready' : 'not-ready');
         const count = unread[member.name] || 0;
         const work = workerMarks[member.profile] || workerMarks[member.name] || '';
         return {
@@ -620,14 +623,16 @@ export function ThreadSidebar({
     } else {
       const member = thread.members[0];
       if (!member) continue;
-      const st = isActive ? (statuses[member.name] || (member.connected ? 'ready' : 'connecting')) : 'not-ready';
+      const st = statuses[member.name] || (member.connected ? 'ready' : 'not-ready');
       const count = unread[member.name] || 0;
       const work = workerMarks[member.profile] || workerMarks[member.name] || '';
       const leaves = Array.isArray(thread.leaves) ? thread.leaves : [];
       const history = Array.isArray(thread.history) ? thread.history : [];
       const workers = Array.isArray(thread.workers) ? thread.workers : [];
       const delegated = Array.isArray(thread.delegated) ? thread.delegated : [];
-      const fixedSubRows = (history.length ? 1 : 0) + (workers.length ? 1 : 0) + delegated.length;
+      const cron = Array.isArray(thread.cron) ? thread.cron : [];
+      const fixedSubRows = (history.length ? 1 : 0) + (workers.length ? 1 : 0)
+        + (delegated.length ? 1 : 0) + (cron.length ? 1 : 0);
       const subRowBudget = Math.max(0, available - THREAD_BUTTON_ROWS);
       const leafBudget = Math.max(0, subRowBudget - fixedSubRows - 1);
       const visibleLeaves = isActive ? leaves.slice(0, leafBudget) : [];
@@ -651,7 +656,7 @@ export function ThreadSidebar({
           work,
         }),
         rows: THREAD_BUTTON_ROWS + subRows,
-        leaves, visibleLeaves, moreLeaves, history, workers, delegated,
+        leaves, visibleLeaves, moreLeaves, history, workers, delegated, cron,
       });
     }
   }
@@ -705,9 +710,10 @@ export function ThreadSidebar({
     const history = block.active ? (block.history || []).length : 0;
     const workers = block.active ? (block.workers || []).map((w) => `${w.kind}:${w.status}`).join(',') : '';
     const delegated = block.active ? (block.delegated || []).map((c) => `${c.profile}:${c.cardId}`).join(',') : '';
+    const cron = block.active ? (block.cron || []).map((c) => `${c.id}:${c.next_run_at}`).join(',') : '';
     return members
       ? `${block.key}:${members}`
-      : `${block.key}:${leaves}|${history}|${workers}|${delegated}|${block.moreLeaves || 0}`;
+      : `${block.key}:${leaves}|${history}|${workers}|${delegated}|${cron}|${block.moreLeaves || 0}`;
   }).join('\u001f');
   const hasAbove = scroll > 0;
   const lastVisibleIdx = visible.length ? blocks.indexOf(visible[visible.length - 1]) : 0;
@@ -748,9 +754,17 @@ export function ThreadSidebar({
           });
           clickY += 1;
         }
-        for (const child of block.delegated || []) {
+        if ((block.delegated || []).length) {
           clickRows.push({
-            key: `delegated:${block.threadId}:${child.profile}:${child.cardId}`,
+            key: `delegated-list:${block.threadId}:${block.owner || block.name}`,
+            start: clickY,
+            rows: 1,
+          });
+          clickY += 1;
+        }
+        if ((block.cron || []).length) {
+          clickRows.push({
+            key: `cron:${block.threadId}:${block.owner || block.name}`,
             start: clickY,
             rows: 1,
           });
@@ -853,7 +867,7 @@ export function ThreadSidebar({
         height: 1,
         flexDirection: 'row',
       },
-        React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.muted, dimColor: !pending }, `${indent}🍃 `),
+        React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.muted, dimColor: false }, `${indent}🍃 `),
         React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.text, bold: pending, underline: pending, wrap: 'truncate-end' }, leafLabel));
     });
     const subRow = (key, glyph, label, pending) => React.createElement(Box, {
@@ -864,7 +878,7 @@ export function ThreadSidebar({
       height: 1,
       flexDirection: 'row',
     },
-      React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.muted, dimColor: !pending }, `  ${glyph} `),
+      React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.muted, dimColor: false }, `  ${glyph} `),
       React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.text, bold: pending, underline: pending, wrap: 'truncate-end' },
         fitText(label, leafWidth).padEnd(leafWidth, ' ')));
     const moreRows = block.moreLeaves > 0
@@ -878,12 +892,16 @@ export function ThreadSidebar({
       ? [subRow(`worker-${block.key}`, '🐝', `worker · ${block.workers[0].kind || 'compute'}`,
         cursor === `worker:${block.threadId}:${block.owner}`)]
       : [];
-    const delegatedRows = (block.delegated || []).map((child, i) => subRow(
-      `delegated-${block.key}-${i}`, '↳', child.profile || child.cardId,
-      cursor === `delegated:${block.threadId}:${child.profile}:${child.cardId}`,
-    ));
+    const delegatedRows = (block.delegated || []).length
+      ? [subRow(`delegated-list-${block.key}`, '↳', `delegated · ${block.delegated.length}`,
+        cursor === `delegated-list:${block.threadId}:${block.owner || block.name}`)]
+      : [];
+    const cronRows = (block.cron || []).length
+      ? [subRow(`cron-${block.key}`, '⏰', `cron · ${block.cron.length}`,
+        cursor === `cron:${block.threadId}:${block.owner || block.name}`)]
+      : [];
     return block.active
-      ? [button, ...leafRows, ...moreRows, ...historyRows, ...workerRows, ...delegatedRows]
+      ? [button, ...leafRows, ...moreRows, ...historyRows, ...workerRows, ...delegatedRows, ...cronRows]
       : [button];
   };
   const renderGroupBox = (block) => {

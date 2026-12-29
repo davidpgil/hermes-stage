@@ -38,7 +38,6 @@ export function resolveStatusSource(bots, roster, focusName) {
   if (focusRow) {
     return {
       name: focusRow.name,
-      icon: focusRow.icon || '',
       placeholder: true,
       modelHint: focusRow.model || '',
     };
@@ -51,7 +50,6 @@ export function resolveStatusSource(bots, roster, focusName) {
   if (!row) return null;
   return {
     name: row.name,
-    icon: row.icon || '',
     placeholder: true,
     modelHint: row.model || '',
   };

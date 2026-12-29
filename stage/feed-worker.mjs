@@ -2,11 +2,12 @@
 import { parentPort } from 'node:worker_threads';
 import { readWorkerMarks, readDelegatedProfiles, countNamedRunning } from './kanban-mirror.mjs';
 import { readDelegations, readDelegationHistory, readWorkerExecutions } from './profile-feed.mjs';
+import { readCronJobs } from './cron-watch.mjs';
 
 parentPort.on('message', (msg) => {
   const { kanbanDb = '', profiles = [] } = msg || {};
   const result = {
-    workerMarks: {}, leaves: {}, history: {}, workers: {}, delegated: {},
+    workerMarks: {}, leaves: {}, history: {}, workers: {}, delegated: {}, cron: {},
     namedRunning: 0, error: '',
   };
   try {
@@ -22,6 +23,15 @@ parentPort.on('message', (msg) => {
       if (history.length) result.history[p.name] = history;
       const executions = readWorkerExecutions(stateDb, 20);
       if (executions.length) result.workers[p.name] = executions;
+      const jobs = readCronJobs(p.path);
+      if (jobs.length) result.cron[p.name] = jobs.map((job) => ({
+        id: String(job.id || ''),
+        name: String(job.name || ''),
+        schedule: job.schedule && (job.schedule.display || job.schedule.expr) ? String(job.schedule.display || job.schedule.expr) : '',
+        next_run_at: String(job.next_run_at || ''),
+        enabled: job.enabled !== false,
+        state: String(job.state || ''),
+      }));
     }
   } catch (e) {
     result.error = String(e && e.message || e);

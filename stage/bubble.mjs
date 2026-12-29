@@ -292,10 +292,10 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
           h(Box, { ref: copyRef, width: 4, height: 1, flexShrink: 0, justifyContent: 'flex-end' },
             h(Text, {
               color: copied ? (t.ok || '#4caf50') : t.muted,
-              dimColor: !copied,
+              dimColor: false,
               bold: copied,
-            }, copied ? ' ☑ ' : ' ⧉ '))),
-        b.tag ? h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, b.tag) : null,
+            }, copied ? ' ☑ ' : ' ❐ '))),
+        b.tag ? h(Text, { color: t.muted, dimColor: false, wrap: 'truncate-end' }, b.tag) : null,
         parts.map((part, i) => {
           if (part.kind === 'reasoning') {
             if (!showReasoning()) return null;
@@ -304,7 +304,7 @@ export function Bubble({ b, displayText, t, bubbleWidth, bodyWidth, bots, cwd, t
             return h(Text, {
               key: `reasoning-${i}`,
               color: t.muted,
-              dimColor: true,
+              dimColor: false,
               wrap: 'wrap',
             }, `💭 ${reasoning}`);
           }

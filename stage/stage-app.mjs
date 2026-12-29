@@ -12,7 +12,7 @@ import { fitText } from './text-utils.mjs';
 import { ProfileSidebar, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, railKeyForThread, profileColorMap, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { stageWidths, memoFrom } from './stage-layout.mjs';
 export { stageWidths };
-import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, boardPanelRows, ActivityPanel, LeafPanel, LeafHistoryPanel, WorkerPanel, DelegatedPanel } from './status-board.mjs';
+import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, boardPanelRows, ActivityPanel, LeafPanel, LeafHistoryPanel, WorkerPanel, DelegatedPanel, DelegatedListPanel, CronPanel } from './status-board.mjs';
 import { wordLeft, wordRight, lineNav, killToLineStart, killToLineEnd, sanitizeComposerInput, COMPOSER_MAX_LINES } from './composer.mjs';
 import { ComposerHost, createComposerStore, slashModel } from './composer-host.mjs';
 import { expandTokens, stripPasteChips, graphemeLength } from './paste.mjs';
@@ -80,6 +80,8 @@ function Stage({ redraw } = {}) {
   const [historyTarget, setHistoryTarget] = React.useState(null);
   const [workerTarget, setWorkerTarget] = React.useState(null);
   const [delegatedTarget, setDelegatedTarget] = React.useState(null);
+  const [delegatedListTarget, setDelegatedListTarget] = React.useState(null);
+  const [cronTarget, setCronTarget] = React.useState(null);
   const [activeRoomId, setActiveRoomId] = React.useState(ROOM_ID);
   const [titleScreenOpen, setTitleScreenOpen] = React.useState(true);
   const pendingTitleEnterRef = React.useRef(false);
@@ -955,6 +957,10 @@ function Stage({ redraw } = {}) {
       switchView(target);
       return;
     }
+    // Keep the old thread's in-flight turn alive and persist its reply while
+    // the user views another thread; stop a background poller when returning.
+    room.markThreadSwitch(activeThread);
+    room.stopBackgroundThread(nextRoomId);
     const key = target === 'stage' ? `thread:${nextRoomId}` : `member:${nextRoomId}:${target}`;
     pendingLensRef.current = target === 'stage' ? null : target;
     lastLensRef.current = target === 'stage' ? '' : target;
@@ -964,7 +970,7 @@ function Stage({ redraw } = {}) {
     setView(target);
     setTabCursor(key);
     tabCursorRef.current = key;
-  }, [activeThread, switchView]);
+  }, [activeThread, switchView, room.markThreadSwitch, room.stopBackgroundThread]);
   switchRoomRef.current = switchRoom;
 
   // On a default launch, the rail's top thread is the selected thread. The
@@ -1027,6 +1033,24 @@ function Stage({ redraw } = {}) {
     tabCursorRef.current = key;
   }, []);
 
+  const openDelegatedList = React.useCallback((profile, key) => {
+    setDelegatedListTarget(profile);
+    setView('delegated-list');
+    setScrollUp(0);
+    setPanelScroll(0);
+    setTabCursor(key);
+    tabCursorRef.current = key;
+  }, []);
+
+  const openCron = React.useCallback((profile, key) => {
+    setCronTarget(profile);
+    setView('cron');
+    setScrollUp(0);
+    setPanelScroll(0);
+    setTabCursor(key);
+    tabCursorRef.current = key;
+  }, []);
+
   const activateRailKey = React.useCallback((key) => {
     startupSelectionRef.current = false;
     const target = railTargets.get(key);
@@ -1049,16 +1073,24 @@ function Stage({ redraw } = {}) {
       openDelegated(next.card, key);
       return;
     }
+    if (next.action === 'delegated-list') {
+      openDelegatedList(next.profile, key);
+      return;
+    }
+    if (next.action === 'cron') {
+      openCron(next.profile, key);
+      return;
+    }
     if (next.action === 'lens') {
       switchView(next.lens);
       return;
     }
     switchRoom(next.roomId, next.lens);
-  }, [railTargets, activeThread, room.roster, switchRoom, switchView, openLeaf, openHistory, openWorker, openDelegated]);
+  }, [railTargets, activeThread, room.roster, switchRoom, switchView, openLeaf, openHistory, openWorker, openDelegated, openDelegatedList, openCron]);
 
   React.useEffect(() => {
     if (pendingLensRef.current) return;
-    if (view === 'stage' || view === 'leaf' || view === 'history' || view === 'worker' || view === 'delegated') return;
+    if (view === 'stage' || view === 'leaf' || view === 'history' || view === 'worker' || view === 'delegated' || view === 'delegated-list' || view === 'cron') return;
     if (!room.focusName || room.focusName === view) return;
     if (!room.bots.some((b) => b.name === room.focusName)) return;
     switchView(room.focusName);
@@ -1283,7 +1315,6 @@ function Stage({ redraw } = {}) {
   const tabs = tabRoster.map((r) => ({
     name: r.name,
     profile: r.profile,
-    icon: r.icon || '',
     primary: !!r.isDefault,
     connected: !!r.connected,
   }));
@@ -1319,7 +1350,7 @@ function Stage({ redraw } = {}) {
   const focusShort = String(focusedName).split(' · ')[0];
   const composerHint = view === 'leaf'
     ? 'ask parent to steer · type the steer text and press Enter'
-    : view === 'history' || view === 'worker' || view === 'delegated'
+    : view === 'history' || view === 'worker' || view === 'delegated' || view === 'delegated-list' || view === 'cron'
       ? 'read-only panel · Escape returns to the room'
       : view === 'stage'
         ? 'Type your message to the room here. Directional Key or Tab to switch'
@@ -1467,6 +1498,33 @@ function Stage({ redraw } = {}) {
       scroll: panelScroll,
     })
     : null;
+  const delegatedListPanel = view === 'delegated-list' && delegatedListTarget
+    ? h(DelegatedListPanel, {
+      cards: room.delegatedByProfile[delegatedListTarget] || [],
+      profile: delegatedListTarget,
+      t,
+      columns: bodyWidth,
+      maxRows: Math.max(4, contentViewportHeight - 4),
+      scroll: panelScroll,
+      registerClickArea,
+      onScroll: panelScrollBy,
+      onScrollTo: panelScrollTo,
+      onSelect: (card) => {
+        if (!card) return;
+        openDelegated(card, `delegated:${activeThread}:${card.profile}:${card.cardId}`);
+      },
+    })
+    : null;
+  const cronPanel = view === 'cron' && cronTarget
+    ? h(CronPanel, {
+      jobs: room.cronByProfile[cronTarget] || [],
+      profile: cronTarget,
+      t,
+      columns: bodyWidth,
+      maxRows: Math.max(4, contentViewportHeight - 4),
+      scroll: panelScroll,
+    })
+    : null;
 
   // Bubble heights are cached per bubble object and re-derived only when the
   // layout inputs change. The virtual window limits drawing; this keeps the
@@ -1489,7 +1547,7 @@ function Stage({ redraw } = {}) {
         orderedTranscript: ordered,
         heights,
         totalHeight: bannerHeight + heights.reduce((sum, h) => sum + h, 0),
-        buckets: view === 'stage' ? timeBuckets(ordered) : [],
+        buckets: timeBuckets(ordered),
       };
     },
   );
@@ -1593,7 +1651,9 @@ function Stage({ redraw } = {}) {
       : view === 'history' ? historyPanel
         : view === 'worker' ? workerPanel
           : view === 'delegated' ? delegatedPanel
-            : h(Box, {
+            : view === 'delegated-list' ? delegatedListPanel
+              : view === 'cron' ? cronPanel
+                : h(Box, {
       key: 'transcript-row',
       height: contentViewportHeight,
       flexShrink: 0,
@@ -1616,7 +1676,7 @@ function Stage({ redraw } = {}) {
           ...transcriptBubbles,
           transcriptFiller)),
       h(BlankColumn, { key: 'right-gap-left', width: RIGHT_GAP, height: contentViewportHeight }),
-      view === 'stage' && showTimeline ? h(TimelineRail, {
+      showTimeline ? h(TimelineRail, {
         buckets,
         height: contentViewportHeight,
         activeBucket,
@@ -1664,7 +1724,7 @@ function Stage({ redraw } = {}) {
       : null,
     room.notice ? h(Box, {}, h(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' }, `${room.notice}${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
     queuedImageVisible ? h(Box, {}, h(Text, { color: t.accent, wrap: 'truncate-end' }, `\u{1F4CE} ${queuedImage.name} queued (${queuedImage.count}) - sends with next message${'\u00A0'.repeat(Math.max(1, bodyWidth))}`)) : null,
-    view === 'history' || view === 'worker' || view === 'delegated' ? null : h(ComposerHost, {
+    view === 'history' || view === 'worker' || view === 'delegated' || view === 'delegated-list' || view === 'cron' ? null : h(ComposerHost, {
       store: draft,
       bodyWidth,
       maxLines: composerMaxLines,
@@ -1701,7 +1761,7 @@ function Stage({ redraw } = {}) {
         view,
         cursor: tabCursor,
         unread: room.threadUnread,
-        statuses: room.statuses,
+        statuses: room.allStatuses,
         t,
         columns,
         tick: room.tick,

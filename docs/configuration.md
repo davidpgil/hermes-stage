@@ -141,8 +141,8 @@ payload (`profile_skins`, plus the connection's own `skin` and `skin_profile`).
 Stage uses a profile's `colors.bubble_border` for that profile's rail avatar
 block and bubble edge; the deterministic per-profile palette remains the
 fallback when a skin defines no border colour. A live `skin.changed` frame
-recolours that profile without rebuilding the room. The icon rule is unchanged:
-only the primary row carries the launch-skin icon.
+recolours that profile without rebuilding the room. Profile icons are not rendered;
+the rail uses the profile's colour block.
 
 ## Per-profile display settings
 

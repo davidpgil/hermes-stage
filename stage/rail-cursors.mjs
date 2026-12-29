@@ -141,7 +141,9 @@ export function tabIndicator({ status = 'ready', count = 0, needsApproval = fals
   if (status !== 'ready') {
     return { glyph: '●', color: t.primary || '#FFD700', dim: false };
   }
-  return { glyph: '●', color: 'gray', dim: false };
+  // A read/ready profile is blank: the blue orb is the unread marker, the
+  // yellow orb is connecting, and a filled grey orb would read as a third state.
+  return { glyph: '', color: 'gray', dim: false };
 }
 
 export const RAIL_MEMBER_INSET = 2;

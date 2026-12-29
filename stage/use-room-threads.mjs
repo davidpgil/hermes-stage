@@ -4,7 +4,7 @@
  * Extracted from hosted-room.mjs.
  */
 import React from 'react';
-import { buildTheme, displayName, profileIcon, skinPassAck, mergeGroupTranscript, isBubbleForMember } from './stage-model.mjs';
+import { buildTheme, displayName, skinPassAck, mergeGroupTranscript, isBubbleForMember } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { writeGroup } from './group-write.mjs';
@@ -46,6 +46,7 @@ export function useRoomThreads({
   historyByProfile,
   workersByProfile,
   delegatedByProfile,
+  cronByProfile,
   workerMarks,
 }) {
   /**
@@ -68,7 +69,7 @@ export function useRoomThreads({
       const palette = buildTheme(skin);
       const name = displayName(p, skin, defaultAgentRef.current);
       const timestamps = profileTimestamps(profileSettingsRef.current.get(p.name));
-      const icon = p.is_default ? profileIcon(p, skin) : '';
+      const icon = '';
       memberMap.set(`m-${p.name}`, {
         memberId: `m-${p.name}`, profile: p.name, handle: p.name, name,
         color: palette.label, borderColor: palette.bubbleBorder || palette.border,
@@ -212,12 +213,12 @@ export function useRoomThreads({
       return {
         profile: p.name,
         name: displayName(p, skin, defaultAgentRef.current),
-        icon: p.is_default ? profileIcon(p, skin) : '',
+        icon: '',
         connected: false,
       };
     };
     const activeMembers = roster.map((r) => ({
-      profile: r.profile, name: r.name, icon: r.icon || '', connected: !!r.connected,
+      profile: r.profile, name: r.name, icon: '', connected: !!r.connected,
     }));
     const activeThreadId = activeThreadIdFor(roomId, threadIdRef.current);
     const base = threadsModel({
@@ -236,11 +237,12 @@ export function useRoomThreads({
         || workerMarks[thread.members[0] && thread.members[0].name] === 'swarm';
       const workers = bee ? (workersByProfile[profile] || []) : [];
       const delegated = delegatedByProfile[profile] || [];
-      if (!leaves.length && !history.length && !workers.length && !delegated.length) return thread;
-      return { ...thread, leaves, history, workers, delegated };
+      const cron = cronByProfile[profile] || [];
+      if (!leaves.length && !history.length && !workers.length && !delegated.length && !cron.length) return thread;
+      return { ...thread, leaves, history, workers, delegated, cron };
     });
     return orderThreadsByRecency(withLeaves, bubbles, notifiedAt, threadMaps.lastAt);
-  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, threadMaps, notifiedAt, leavesByProfile, historyByProfile, workersByProfile, delegatedByProfile, workerMarks, profilesRef, profileSkinsRef, skinRef, defaultAgentRef, threadIdRef]);
+  }, [registryRooms, roomId, roster, skinRevision, bubbles, unread, threadMaps, notifiedAt, leavesByProfile, historyByProfile, workersByProfile, delegatedByProfile, cronByProfile, workerMarks, profilesRef, profileSkinsRef, skinRef, defaultAgentRef, threadIdRef]);
 
   return { applyThreadMembers, extendThread, dissolveThread, threadList };
 }

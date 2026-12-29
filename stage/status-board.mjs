@@ -698,6 +698,110 @@ export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 1
 }
 
 /**
+ * Read-only cron panel: the profile's scheduled jobs, their schedule, and the
+ * next run. Scrolls with PgUp/PgDn and Shift+Up/Down.
+ */
+export function CronPanel({ jobs, profile, t, columns, maxRows = 12, scroll = 0 }) {
+  const width = Math.max(10, columns - 2);
+  const all = Array.isArray(jobs) ? jobs : [];
+  const total = all.length;
+  const start = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - maxRows)));
+  const list = all.slice(start, start + maxRows);
+  const rows = [];
+  rows.push(React.createElement(Text, {
+    color: t.primary, bold: true, wrap: 'truncate-end',
+  }, `⏰ cron · ${profile || 'profile'} · ${total} job${total === 1 ? '' : 's'}`));
+  rows.push(React.createElement(Text, {
+    color: t.muted, dimColor: true, wrap: 'truncate-end',
+  }, `PgUp/PgDn scroll · ${total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0'}`));
+  for (const job of list) {
+    const state = job.enabled === false ? 'disabled' : (job.state || 'scheduled');
+    const next = job.next_run_at ? String(job.next_run_at).replace('T', ' ').slice(0, 16) : '—';
+    rows.push(React.createElement(Text, {
+      color: t.text, wrap: 'truncate-end',
+    }, `  ${job.name || job.id || 'job'}`));
+    rows.push(React.createElement(Text, {
+      color: t.muted, dimColor: true, wrap: 'truncate-end',
+    }, `    ${job.schedule || '—'} · ${state} · next ${next}`));
+  }
+  if (!list.length) {
+    rows.push(React.createElement(Text, { color: t.muted, dimColor: true }, 'no cron jobs'));
+  }
+  return React.createElement(Box, {
+    width, flexDirection: 'column', flexShrink: 0, borderStyle: 'round', borderColor: t.border, paddingX: 1,
+  }, ...rows);
+}
+
+/**
+ * Read-only list of a profile's delegated Kanban cards. The list scrolls with
+ * PgUp/PgDn; selecting a card opens the per-card DelegatedPanel.
+ */
+export function DelegatedListPanel({
+  cards, profile, t, columns, maxRows = 12, scroll = 0,
+  onSelect = null, registerClickArea = null, onScroll = null, onScrollTo = null,
+}) {
+  const width = Math.max(10, columns - 2);
+  const all = Array.isArray(cards) ? cards : [];
+  const total = all.length;
+  const start = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - maxRows)));
+  const list = all.slice(start, start + maxRows);
+  const showScrollbar = total > maxRows;
+  const listWidth = Math.max(8, width - (showScrollbar ? 5 : 2));
+  const ref = React.useRef(null);
+  const scrollbarRef = React.useRef(null);
+  const rows = list.map((card, i) => React.createElement(Text, {
+    key: `delegated-${i}`, color: t.text, wrap: 'truncate-end', width: listWidth,
+  }, fitText(`  ${card.cardId || card.id || ''} ${card.status || ''} @${card.profile || card.assignee || ''} ${card.title || ''}`, listWidth)));
+  useClickArea(scrollbarRef, {
+    key: 'delegated-list-scrollbar',
+    kind: 'scrollbar',
+    registerClickArea,
+    build: (box) => ({
+      onScrollTo: (row) => {
+        const span = Math.max(1, box.height - 1);
+        const fraction = Math.max(0, Math.min(1, (row - box.y) / span));
+        const maxStart = Math.max(0, total - maxRows);
+        onScrollTo?.(Math.round(fraction * maxStart));
+      },
+    }),
+    deps: [total, maxRows, onScrollTo],
+  });
+  useClickArea(ref, {
+    key: 'delegated-list',
+    kind: 'panel',
+    registerClickArea,
+    build: () => ({
+      rows: list.map((card, i) => ({ start: i + 3, rows: 1, index: start + i })),
+      onSelect: (index) => onSelect?.(all[index]),
+      onScroll: (delta) => onScroll?.(delta),
+    }),
+    deps: [list.length, start, total, onScroll],
+  });
+  const range = total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0';
+  const trackRows = Math.max(1, list.length);
+  const lines = showScrollbar ? scrollbarLines(start, total, trackRows) : [];
+  const padded = showScrollbar ? Array.from({ length: trackRows }, (_, i) => lines[i] || ' ') : [];
+  return React.createElement(Box, {
+    ref, width, flexDirection: 'column', flexShrink: 0,
+    borderStyle: 'round', borderColor: t.border, paddingX: 1,
+  },
+    React.createElement(Text, { color: t.primary, bold: true, wrap: 'truncate-end' },
+      `↳ delegated · ${profile || 'profile'} · ${total} card${total === 1 ? '' : 's'}`),
+    React.createElement(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
+      `PgUp/PgDn or wheel · ${range}`),
+    React.createElement(Box, { flexDirection: 'row', width: width - 2, flexShrink: 0 },
+      React.createElement(Box, { flexDirection: 'column', flexGrow: 1, flexShrink: 1 },
+        ...rows,
+        list.length ? null : React.createElement(Text, { color: t.muted, dimColor: true }, 'no delegated cards')),
+      showScrollbar ? React.createElement(Box, {
+        ref: scrollbarRef, width: 3, flexDirection: 'column', flexShrink: 0,
+      },
+        ...padded.map((ch, i) => React.createElement(Text, {
+          key: `scroll-${i}`, color: ch === '┃' ? '#ffffff' : t.muted,
+        }, ch === '┃' ? '██ ' : ' │ '))) : null));
+}
+
+/**
  * Read-only worker panel for one bee-marked profile. The worker session is the
  * admission worker's execution, not a delegation leaf and not a board card.
  */

@@ -14,7 +14,7 @@ export function stageWidths(columns, view = 'stage') {
   let rightRailWidth = RIGHT_GAP + TIMELINE_WIDTH + RIGHT_GAP + SCROLLBAR_WIDTH;
   const bodyWidth = fullWidth;
   let reserveTimeline = true;
-  let showTimeline = view === 'stage';
+  let showTimeline = true;
   if (bodyWidth - rightRailWidth < 60) {
     // A narrow terminal cannot hold the timeline. The render still draws both
     // gaps plus the scrollbar, so the reserve must count all three columns.

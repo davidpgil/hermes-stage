@@ -68,15 +68,16 @@ parent profile's Stage session, and the parent model must call
 A `leaves` sub-row opens a clickable panel of recent completed and failed
 leaves from the durable delegation ledger. The panel title shows the count. A
 `worker · <kind>` sub-row opens a read-only panel of the bee-marked profile's
-worker session reasoning; the sub-row appears only for a bee-marked profile. A
-`↳ <child>` sub-row opens a read-only delegated-card panel with the card id,
-title, status, parent, tenant, session id, and any worker messages. An archived
-card that never ran shows `session none (card archived before run)`. The row is
-a card shortcut, not a chat participant. The history, worker, and delegated
-panels scroll with PgUp/PgDn and Shift+Up/Down; the header shows the visible
-range. The delegated panel reads the live board and worker session, so it
-remains available while the card and session exist. The leaf history panel reads
-the durable delegation ledger, bounded to the recent 20 leaves.
+worker session reasoning; the sub-row appears only for a bee-marked profile. A `↳ delegated · N` sub-row opens a read-only list of the profile's delegated
+cards; selecting a card opens the per-card panel with the card id, title,
+status, parent, tenant, session id, and any worker messages. An archived card
+that never ran shows `session none (card archived before run)`. The row is a
+card shortcut, not a chat participant. A `⏰ cron · N` sub-row opens a read-only
+list of the profile's scheduled jobs with schedule, state, and next run. The
+history, worker, delegated-list, and cron panels scroll with PgUp/PgDn and
+Shift+Up/Down; the header shows the visible range. The delegated list reads the
+live board, so it remains available while the cards exist. The leaf history
+panel reads the durable delegation ledger, bounded to the recent 20 leaves.
 A nested leaf, whose `parent_session_id` matches another leaf's session,
 is indented under that leaf; nested leaves are rare because
 `delegation.max_spawn_depth` defaults to 1. A member click uses the current member order, so a
@@ -255,7 +256,7 @@ reply or round budget.
 ## Copy, timeline, and scrollbar
 
 Completed bubbles always render their full frame. There is no collapse toggle.
-Each dialogue bubble has a clickable `⧉` icon, padded to four columns, that writes its text to the
+Each dialogue bubble has a clickable `❐` icon, padded to four columns, that writes its text to the
 clipboard using OSC 52, plus `xclip` when a display is available. The hit box is
 larger than the glyph. A successful
 copy briefly changes the icon to a checked `☑` box, then restores it; no notice
@@ -279,8 +280,8 @@ visible rail.
 The same right-rail layout is reserved in profile lenses, so the scrollbar column
 does not move when switching views. The transcript viewport clips horizontal
 overflow, so a wide character in a bubble header cannot push the timeline or
-scrollbar. Bubble headers do not carry the profile icon; only the status board's
-primary row does. Ordinary refreshes are incremental. Ink
+scrollbar. Bubble headers and the status board do not carry a profile icon; the rail
+uses the profile's colour block. Ordinary refreshes are incremental. Ink
 clears on a shrinking terminal or a lost row, and Stage recalculates on resize.
 
 ## Approvals
@@ -346,6 +347,8 @@ around it stay plugin-side.
 - **Cron:** due jobs wake their profile, and reports appear through the feed.
   Cron scans every roster profile, so a sleeping profile wakes when its job enters
   the lead window regardless of visibility or focus. The gateway runs the job.
+  The profile's `⏰ cron · N` row opens a read-only list of its scheduled jobs
+  with schedule, state, and next run.
 - **Capacity:** the data row probes the focused profile's configured endpoint for
   the `cap n/n serial` label.
 - **Persistence:** the local transcript, bounded dialogue recap, and member

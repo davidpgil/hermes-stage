@@ -27,6 +27,7 @@ export function applyRoomEvents(events, ctx) {
     normCron,
     pruneSet,
     setStatuses,
+    setAllStatuses,
     setThinking,
     setTools,
     boundedRef,
@@ -303,6 +304,9 @@ export function applyRoomEvents(events, ctx) {
       const same = Object.keys(statusPatch).every((key) => prev[key] === statusPatch[key]);
       return same ? prev : { ...prev, ...statusPatch };
     });
+    if (setAllStatuses) {
+      setAllStatuses((prev) => ({ ...prev, ...statusPatch }));
+    }
   }
   if (Object.keys(thinkPatch).length) {
     setThinking((prev) => {

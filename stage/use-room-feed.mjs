@@ -34,6 +34,7 @@ export function useRoomFeed({
   setHistoryByProfile,
   setWorkersByProfile,
   setDelegatedByProfile,
+  setCronByProfile,
   swarmLoadWarnedRef,
 }) {
   const feedRef = React.useRef(null);
@@ -128,6 +129,7 @@ export function useRoomFeed({
       setHistoryByProfile(result.history || {});
       setWorkersByProfile(result.workers || {});
       setDelegatedByProfile(result.delegated || {});
+      setCronByProfile(result.cron || {});
       if (!swarmLoadWarnedRef.current && result.namedRunning > 0) {
         swarmLoadWarnedRef.current = true;
         setNotice('Kanban workers are running on this gateway. Keep one Stage process; do not edit their tree.');
@@ -143,7 +145,7 @@ export function useRoomFeed({
       clearInterval(timer);
       worker.terminate();
     };
-  }, [markAwake, profilesRef, rosterRef, setNotice, setWorkerMarks, setLeavesByProfile, setHistoryByProfile, setWorkersByProfile, setDelegatedByProfile, swarmLoadWarnedRef]);
+  }, [markAwake, profilesRef, rosterRef, setNotice, setWorkerMarks, setLeavesByProfile, setHistoryByProfile, setWorkersByProfile, setDelegatedByProfile, setCronByProfile, swarmLoadWarnedRef]);
 
   // Due cron jobs wake their profile for the old hold window, then it sleeps again.
   React.useEffect(() => {

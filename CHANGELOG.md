@@ -4,15 +4,52 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.23.0] - 2026-12-29
+
+### Added
+
+- A cron row under each profile tab opens a read-only `CronPanel` listing the
+  profile's scheduled jobs, their schedule, state, and next run. The panel
+  scrolls with PgUp/PgDn and the mouse wheel.
+- A delegated row under each profile tab opens a read-only `DelegatedListPanel`
+  listing the profile's delegated cards. The list scrolls and selecting a card
+  opens the existing per-card `DelegatedPanel`.
+- A background thread poller keeps a detached thread's in-flight member turn
+  alive while the user views another thread, projects its events into that
+  thread's log, and persists the reply so it is present when the thread is
+  reopened.
 
 ### Changed
 
+- The rail renders one `↳ delegated · N` row and one `⏰ cron · N` row instead
+  of one row per delegated card. Cursor keys and click rows follow the same
+  single-row targets.
+- The status board keeps a global status map, so the rail shows unread, ready,
+  connecting, asleep, and queued states for inactive threads as well as the
+  active one.
+- The timeline stays visible in profile lenses when the terminal is wide
+  enough, instead of being replaced by a blank column.
+- Profile icons are no longer rendered anywhere. The rail uses the profile's
+  colour block; bubble headers and the status board carry no profile icon.
+- Emoji glyphs are no longer dimmed. The reasoning `💭` prefix, the copy icon,
+  and the `⚙`/`⚡` tag glyphs render at full colour; only the surrounding text
+  is dimmed.
+- The copy icon is `❐` (U+2750), which the installed fonts cover, instead of
+  `⧉` (U+29C9), which rendered as tofu.
+- Member sessions expose the kanban toolset when the profile's CLI toolset
+  includes `kanban`; the gateway reads that list from the profile config.
 - `README.md` now lists the runtime, package, optional, and test-only
   dependencies. The pre-commit hook refuses a README without a `## Dependencies`
   section.
 
 ### Fixed
+
+- Pressing Ctrl+C no longer leaves a stray `room…` line in the terminal after
+  the alternate screen is restored.
+- The rail's delegated and cron rows no longer use invisible per-card cursor
+  keys that the rail never rendered.
+- The six local test expectations that drifted with the new rail, status, and
+  lens behavior are updated.
 
 - The leaf history panel now fits the content viewport. Each leaf row is
   truncated to one line, so a long goal no longer grows the box past the

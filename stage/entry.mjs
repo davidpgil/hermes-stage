@@ -77,11 +77,9 @@ function main() {
   // Clear the terminal so the banner starts on a fresh
   // blank page instead of immediately below the `hermes stage` command.
   process.stdout.write('\x1b[2J\x1b[H\x1b[3J');
-  // Visible during gateway bring-up: a cleared screen with no line looks hung.
-  process.stdout.write('Hermes Stage: starting room…\n');
-  // Return the cursor to the top: the fixed-height frame is painted from row 1,
-  // so writing the pre-render line must not shift it one row down.
-  process.stdout.write('\x1b[H');
+  // The title screen paints immediately (CONNECTING… then PRESS SPACE), so no
+  // pre-render line is written to the main buffer. A line here survives the
+  // alternate-screen restore and reads as a stray "room…" after Ctrl+C.
   process.on('exit', () => {
     try { flushThreadSaves(); } catch {}
     try { abortGatewaySocket(); } catch {}

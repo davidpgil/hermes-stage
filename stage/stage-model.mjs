@@ -313,16 +313,6 @@ export function skinPassAck(skin) {
   return String(b.pass_ack || '').trim();
 }
 
-function skinIcon(skin) {
-  const b = (skin && skin.branding) || {};
-  return String(b.icon || b.glyph || '').trim();
-}
-
-export function profileIcon(p, skin) {
-  const meta = (p && p.ui_meta && p.ui_meta['hermes-bots']) || {};
-  return String(meta.icon || skinIcon(skin) || '').trim();
-}
-
 export function displayName(p, skin, defaultAgent = '') {
   const d = String(p.display_name || '').trim();
   const t = String((p.ui_meta?.['hermes-bots'] || {}).title || '').trim();
