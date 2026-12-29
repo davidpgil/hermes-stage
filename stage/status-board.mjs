@@ -5,6 +5,7 @@ import stringWidth from 'string-width';
 import { fitText } from './text-utils.mjs';
 import { activeToolLabel } from './tool-labels.mjs';
 import { useClickArea } from './click-area.mjs';
+import { scrollbarLines } from './transcript-model.mjs';
 
 export function StagePanelBar({ focusedName, total, view, t, columns, version }) {
   const width = Math.max(10, columns - 2);
@@ -556,20 +557,41 @@ export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
  * row opens that leaf's panel. The history is the durable ledger, so completed
  * and failed leaves stay reachable after their live state clears.
  */
-export function LeafHistoryPanel({ leaves, t, columns, maxRows = 12, onSelect, registerClickArea, scroll = 0 }) {
+export function LeafHistoryPanel({
+  leaves, t, columns, maxRows = 12, onSelect, registerClickArea, scroll = 0,
+  onScroll = null, onScrollTo = null,
+}) {
   const all = Array.isArray(leaves) ? leaves : [];
   const total = all.length;
   const start = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - maxRows)));
   const list = all.slice(start, start + maxRows);
   const width = Math.max(10, columns - 2);
+  const showScrollbar = total > maxRows;
+  const listWidth = Math.max(8, width - (showScrollbar ? 5 : 2));
   const ref = React.useRef(null);
+  const scrollbarRef = React.useRef(null);
   const rows = list.map((leaf, i) => {
     const indent = leaf.nested ? '  ' : '';
     const state = leaf.state || 'unknown';
     const goal = leaf.goal || leaf.subagentId || 'leaf';
+    const text = `${indent}🍃 ${goal} · ${state} · ${leaf.subagentId || ''}`;
     return React.createElement(Text, {
-      key: `history-${i}`, color: t.text, wrap: 'truncate-end',
-    }, `${indent}🍃 ${goal} · ${state} · ${leaf.subagentId || ''}`);
+      key: `history-${i}`, color: t.text, wrap: 'truncate-end', width: listWidth,
+    }, fitText(text, listWidth));
+  });
+  useClickArea(scrollbarRef, {
+    key: 'leaf-history-scrollbar',
+    kind: 'scrollbar',
+    registerClickArea,
+    build: (box) => ({
+      onScrollTo: (row) => {
+        const span = Math.max(1, box.height - 1);
+        const fraction = Math.max(0, Math.min(1, (row - box.y) / span));
+        const maxStart = Math.max(0, total - maxRows);
+        onScrollTo?.(Math.round(fraction * maxStart));
+      },
+    }),
+    deps: [total, maxRows, onScrollTo],
   });
   useClickArea(ref, {
     key: 'leaf-history',
@@ -578,10 +600,14 @@ export function LeafHistoryPanel({ leaves, t, columns, maxRows = 12, onSelect, r
     build: () => ({
       rows: list.map((leaf, i) => ({ start: i + 3, rows: 1, index: start + i })),
       onSelect: (index) => onSelect?.(all[index]),
+      onScroll: (delta) => onScroll?.(delta),
     }),
-    deps: [list.length, start, total],
+    deps: [list.length, start, total, onScroll],
   });
   const range = total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0';
+  const trackRows = Math.max(1, list.length);
+  const lines = showScrollbar ? scrollbarLines(start, total, trackRows) : [];
+  const padded = showScrollbar ? Array.from({ length: trackRows }, (_, i) => lines[i] || ' ') : [];
   return React.createElement(Box, {
     ref, width, flexDirection: 'column', flexShrink: 0,
     borderStyle: 'round', borderColor: t.border, paddingX: 1,
@@ -589,9 +615,17 @@ export function LeafHistoryPanel({ leaves, t, columns, maxRows = 12, onSelect, r
     React.createElement(Text, { color: t.primary, bold: true, wrap: 'truncate-end' },
       `⧗ leaf history · ${total}`),
     React.createElement(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
-      `PgUp/PgDn scroll · ${range}`),
-    ...rows,
-    list.length ? null : React.createElement(Text, { color: t.muted, dimColor: true }, 'no delegation history'));
+      `PgUp/PgDn or wheel · ${range}`),
+    React.createElement(Box, { flexDirection: 'row', width: width - 2, flexShrink: 0 },
+      React.createElement(Box, { flexDirection: 'column', flexGrow: 1, flexShrink: 1 },
+        ...rows,
+        list.length ? null : React.createElement(Text, { color: t.muted, dimColor: true }, 'no delegation history')),
+      showScrollbar ? React.createElement(Box, {
+        ref: scrollbarRef, width: 3, flexDirection: 'column', flexShrink: 0,
+      },
+        ...padded.map((ch, i) => React.createElement(Text, {
+          key: `scroll-${i}`, color: ch === '┃' ? '#ffffff' : t.muted,
+        }, ch === '┃' ? '██ ' : ' │ '))) : null));
 }
 
 /**

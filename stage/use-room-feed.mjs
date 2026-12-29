@@ -149,7 +149,7 @@ export function useRoomFeed({
   React.useEffect(() => {
     if (!rosterKey) return undefined;
     const profiles = rosterRef.current
-      .filter((r) => !r.isDefault && r.home)
+      .filter((r) => r.home)
       .map((r) => ({ name: r.profile, home: r.home }));
     if (!profiles.length) return undefined;
     const watcher = new CronWatcher({
@@ -175,7 +175,7 @@ export function useRoomFeed({
     if (!rosterKey) return undefined;
     const timer = setInterval(() => {
       const profiles = rosterRef.current
-        .filter((r) => !r.isDefault && r.home)
+        .filter((r) => r.home)
         .map((r) => ({ name: r.profile, home: r.home }));
       for (const item of pendingCronProfiles(profiles, Date.now())) {
         markAwake(item.name, { holdMs: DEFAULT_PENDING_GRACE_MS });

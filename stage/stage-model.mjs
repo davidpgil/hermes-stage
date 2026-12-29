@@ -28,17 +28,55 @@ export function normalizeUnread(raw) {
   return out;
 }
 
+/** Snapshot membership: profile id plus the display name used as the unread key. */
+export function normalizeMembers(raw) {
+  const out = [];
+  if (!Array.isArray(raw)) return out;
+  for (const entry of raw) {
+    if (typeof entry === 'string' && entry) {
+      out.push({ profile: entry, name: entry });
+    } else if (entry && typeof entry === 'object' && entry.profile) {
+      out.push({ profile: String(entry.profile), name: String(entry.name || entry.profile) });
+    }
+  }
+  return out;
+}
+
+function pruneUnread(unread, bubbles, dialogue, members) {
+  const allowed = new Set();
+  for (const member of members) if (member && member.name) allowed.add(member.name);
+  if (!allowed.size) {
+    for (const bubble of bubbles) if (bubble && bubble.speaker) allowed.add(bubble.speaker);
+    for (const entry of dialogue) if (entry && entry.speaker) allowed.add(entry.speaker);
+  }
+  const out = {};
+  if (!allowed.size) {
+    for (const [name, count] of Object.entries(unread)) {
+      if (count > 0) out[name] = count;
+    }
+    return out;
+  }
+  for (const [name, count] of Object.entries(unread)) {
+    if (count > 0 && allowed.has(name)) out[name] = count;
+  }
+  return out;
+}
+
 function parseSnapshot(raw) {
   const data = JSON.parse(raw);
   const list = Array.isArray(data) ? data : (data && Array.isArray(data.bubbles) ? data.bubbles : []);
   const object = data && !Array.isArray(data) ? data : {};
   const hasDialogue = Array.isArray(object.dialogue) && object.dialogue.length > 0;
+  const bubbles = restoreRoomBubbles(list, MAX_STATE_MESSAGES);
+  const dialogue = hasDialogue ? normalizeDialogueEntries(object.dialogue) : [];
+  const members = normalizeMembers(object.members);
   return {
-    bubbles: restoreRoomBubbles(list, MAX_STATE_MESSAGES),
-    dialogue: hasDialogue ? normalizeDialogueEntries(object.dialogue) : [],
+    bubbles,
+    dialogue,
     memberCursors: normalizeMemberCursors(object.memberCursors),
     hasDialogue,
-    unread: normalizeUnread(object.unread),
+    members,
+    unread: pruneUnread(normalizeUnread(object.unread), bubbles, dialogue, members),
   };
 }
 
@@ -94,9 +132,10 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
     const source = dialogueState && typeof dialogueState === 'object' ? dialogueState : {};
     const dialogue = normalizeDialogueEntries(source.dialogue);
     const memberCursors = normalizeMemberCursors(source.memberCursors);
-    const unread = normalizeUnread(source.unread);
+    const members = normalizeMembers(source.members);
+    const unread = pruneUnread(normalizeUnread(source.unread), bubbles, dialogue, members);
     const reservedBytes = Buffer.byteLength(JSON.stringify({
-      version: 1, savedAt, bubbles: [], dialogue, memberCursors, unread,
+      version: 1, savedAt, bubbles: [], dialogue, memberCursors, unread, members,
     }), 'utf8');
     const clean = serializeRoomBubbles(bubbles, MAX_STATE_MESSAGES, reservedBytes);
     const dir = dirname(path);
@@ -110,6 +149,7 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
       dialogue,
       memberCursors,
       unread,
+      members,
     }), { mode: 0o600 });
     renameSync(tmp, path);
     cancelThreadSave(path);
@@ -118,6 +158,7 @@ export function saveRoomState(bubbles, dialogueState = {}, path = ROOM_STATE_PAT
       dialogue,
       memberCursors,
       unread,
+      members,
       hasDialogue: dialogue.length > 0,
     });
   } catch {
@@ -186,10 +227,12 @@ export function mergeGroupTranscript({ bubbles = [], dialogue = [], profile, mem
     .sort((a, b) => atSeconds(a.at) - atSeconds(b.at))
     .map((entry, index) => ({ ...entry, seq: index + 1 }));
   const memberCursors = { ...snap.memberCursors, [profile]: 0 };
+  const members = [{ profile, name: memberName || profile }];
   saveRoomState(mergedBubbles, {
     dialogue: mergedDialogue,
     memberCursors,
-    unread: snap.unread,
+    unread: pruneUnread(snap.unread, mergedBubbles, mergedDialogue, members),
+    members,
   }, path);
   return { bubbles: mergedBubbles.length, dialogue: mergedDialogue.length };
 }

@@ -260,7 +260,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       const client = clientRef.current;
       if (!client || typeof client.exportDialogueState !== 'function') return;
       if (client.roomId !== resolvedThreadId) return;
-      persistRoomState(bubblesRef.current, { ...client.exportDialogueState(), unread: unreadRef.current }, statePath);
+      persistRoomState(bubblesRef.current, {
+        ...client.exportDialogueState(),
+        unread: unreadRef.current,
+        members: rosterRef.current.map((r) => ({ profile: r.profile, name: r.name })),
+      }, statePath);
     }, 1000);
     return () => clearTimeout(t);
   }, [bubbles, unread, roomId, resolvedThreadId, statePath]);
@@ -275,7 +279,11 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       const dialogue = client && typeof client.exportDialogueState === 'function'
         ? client.exportDialogueState()
         : {};
-      persistRoomState(list, { ...dialogue, unread: unreadRef.current }, statePath);
+      persistRoomState(list, {
+        ...dialogue,
+        unread: unreadRef.current,
+        members: rosterRef.current.map((r) => ({ profile: r.profile, name: r.name })),
+      }, statePath);
     };
   }, [roomId, statePath]);
 
@@ -422,11 +430,12 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   // live unread counts and speech times replace its persisted entries.
   React.useEffect(() => {
     const names = (roster || []).map((r) => r.name).filter(Boolean);
+    const nameSet = new Set(names);
     setThreadMaps((prev) => {
       const nextUnread = { ...prev.unread };
       for (const name of names) delete nextUnread[name];
       for (const [name, count] of Object.entries(unread || {})) {
-        if (count > 0) nextUnread[name] = count;
+        if (count > 0 && nameSet.has(name)) nextUnread[name] = count;
       }
       return { ...prev, unread: nextUnread };
     });
@@ -519,6 +528,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     skinRevision,
     bubbles,
     unread,
+    setUnread,
     threadMaps,
     notifiedAt,
     leavesByProfile,

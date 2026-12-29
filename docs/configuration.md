@@ -364,8 +364,13 @@ with `seq`, `kind`, `speaker`, `text`, `at`, and an optional `profile`;
 ## Controls
 
 - Arrow keys move the rail cursor; Enter on an empty composer activates it.
+- On a default launch, the rail's top thread is selected. Only that profile
+  shows its sub rows; profiles below it hide them.
+- The leaf history panel scrolls with PgUp/PgDn, the mouse wheel, or its
+  scrollbar. Click or drag the scrollbar to jump or scroll.
 - Tab / Shift+Tab activates the next lens directly. Clicking a rail button also
-  activates it.
+  activates it. Switching a lens moves the rail cursor to that lens's own
+  button, so only one profile is highlighted.
 - The mouse wheel over the rail scrolls the profile window without moving the
   cursor. Elsewhere it scrolls the transcript.
 - `/statusbar [on|off|top|bottom]` toggles or moves the focused data row.

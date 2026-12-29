@@ -9,7 +9,7 @@ import { slashCatalogItems, parseStatusbarCommand, parseQueueCommand, parsePaste
 import { parseStockComposerCommand } from './stock-commands.mjs';
 import { virtualTranscriptWindow, bubbleOffset, timeBuckets, scrollbarSpeakers, transcriptOrder } from './transcript-model.mjs';
 import { fitText } from './text-utils.mjs';
-import { ProfileSidebar, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, profileColorMap, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
+import { ProfileSidebar, sidebarItemAt, orderTabsByLastSpeech, nextTabCursor, railCursorKeys, nextRailCursor, threadCursorKeys, nextThreadCursor, railKeyForThread, profileColorMap, RIGHT_GAP, TIMELINE_WIDTH } from './rail.mjs';
 import { stageWidths, memoFrom } from './stage-layout.mjs';
 export { stageWidths };
 import { StagePanelBar, StatusDataRow, PromptSizePanel, BoardPanel, boardPanelRows, ActivityPanel, LeafPanel, LeafHistoryPanel, WorkerPanel, DelegatedPanel } from './status-board.mjs';
@@ -29,7 +29,7 @@ import { buildTheme, displayBubble, lensBubbles, resolveUserTargets, approvalsFo
 import { BootFrame, StageTitleScreen } from './stage-chrome.mjs';
 import { useHostedRoom } from './hosted-room.mjs';
 import { STAGE_VERSION, promptSizeEnabled, boardEnabled, activityEnabled, ROOM_ID } from './stage-config.mjs';
-import { resolveRailActivation, railTargetsFor, threadIdFor } from './room-registry.mjs';
+import { resolveRailActivation, railTargetsFor, threadIdFor, activeThreadIdFor } from './room-registry.mjs';
 
 const h = React.createElement;
 
@@ -160,14 +160,15 @@ function Stage({ redraw } = {}) {
   // without waking the profile.
   const tabRoster = orderedRoster;
   const railThreads = room.threads || [];
-  const railKeys = threadCursorKeys(railThreads);
+  const activeThread = activeThreadIdFor(activeRoomId, room.threadId);
+  const railKeys = threadCursorKeys(railThreads, activeThread);
   const railKeySignature = railKeys.join('|');
   const railTargets = React.useMemo(() => railTargetsFor(railThreads), [railThreads]);
   const [tabCursor, setTabCursor] = React.useState(`thread:${ROOM_ID}`);
   const tabCursorRef = React.useRef(`thread:${ROOM_ID}`);
   tabCursorRef.current = tabCursor;
+  const startupSelectionRef = React.useRef(true);
   const pendingLensRef = React.useRef(null);
-  const activeThread = room.threadId || activeRoomId;
   const copyBubble = React.useCallback((text) => {
     const ok = copyToClipboard(text);
     if (!ok) room.setNotice('copy failed');
@@ -218,6 +219,9 @@ function Stage({ redraw } = {}) {
   const [panelScroll, setPanelScroll] = React.useState(0);
   const panelScrollBy = React.useCallback((delta) => {
     setPanelScroll((s) => Math.max(0, s + delta));
+  }, []);
+  const panelScrollTo = React.useCallback((value) => {
+    setPanelScroll(Math.max(0, Number(value) || 0));
   }, []);
   const slashIndexRef = React.useRef(0);
   slashIndexRef.current = slashIndex;
@@ -276,11 +280,14 @@ function Stage({ redraw } = {}) {
         const x = Number(match[2]) - 1;
         const y = Number(match[3]) - 1;
         const kind = match[4];
-        if (kind === 'M' && (button === 32 || button === 33)) {
-          const bar = clickAreasRef.current.get('transcript-scrollbar');
-          if (bar && x >= bar.left && x < bar.left + bar.width
-              && y >= bar.top && y < bar.top + bar.height) {
-            bar.onScrollTo?.(y);
+        if (kind === 'M' && (button & 32) !== 0 && (button & 3) === 0) {
+          for (const area of clickAreasRef.current.values()) {
+            if (!area || area.kind !== 'scrollbar') continue;
+            if (x >= area.left && x < area.left + area.width
+                && y >= area.top && y < area.top + area.height) {
+              area.onScrollTo?.(y);
+              break;
+            }
           }
           continue;
         }
@@ -308,6 +315,14 @@ function Stage({ redraw } = {}) {
             timelineArea.onScroll(wheelUp ? -1 : 1);
             continue;
           }
+          const panelArea = clickAreasRef.current.get('leaf-history');
+          const overPanel = panelArea
+            && x >= panelArea.left && x < panelArea.left + panelArea.width
+            && y >= panelArea.top && y < panelArea.top + panelArea.height;
+          if (overPanel && typeof panelArea.onScroll === 'function') {
+            panelArea.onScroll(wheelUp ? -1 : 1);
+            continue;
+          }
           // Stock TUI parity: one row per wheel event at rest, with ramped
           // acceleration for sustained native wheels and decay for xterm.js.
           const now = Date.now();
@@ -322,7 +337,9 @@ function Stage({ redraw } = {}) {
           if (rows) scrollBy(dir * rows * WHEEL_SCROLL_STEP);
           continue;
         }
-        if (kind === 'M' && button === 0) clickHandlerRef.current?.(x, y);
+        if (kind === 'M' && (button & 3) === 0 && (button & 32) === 0 && (button & 64) === 0) {
+          clickHandlerRef.current?.(x, y, button & (4 | 8 | 16));
+        }
       }
     };
     process.stdin.on('data', onData);
@@ -898,10 +915,11 @@ function Stage({ redraw } = {}) {
   }, [pickerMode, room]);
 
   const lensKey = React.useCallback((lens) => (
-    lens === 'stage' ? `thread:${activeThread}` : `member:${activeThread}:${lens}`
-  ), [activeThread]);
+    railKeyForThread(railThreads, activeThread, lens)
+  ), [railThreads, activeThread]);
 
   const switchView = React.useCallback((next) => {
+    startupSelectionRef.current = false;
     const key = lensKey(next);
     setTabCursor(key);
     tabCursorRef.current = key;
@@ -931,6 +949,7 @@ function Stage({ redraw } = {}) {
   }, [view, room.bots, room.clearUnread, room.setFocus, tabRoster, lensKey]);
 
   const switchRoom = React.useCallback((nextRoomId, lens = 'stage') => {
+    startupSelectionRef.current = false;
     const target = lens || 'stage';
     if (nextRoomId === activeThread) {
       switchView(target);
@@ -947,6 +966,30 @@ function Stage({ redraw } = {}) {
     tabCursorRef.current = key;
   }, [activeThread, switchView]);
   switchRoomRef.current = switchRoom;
+
+  // On a default launch, the rail's top thread is the selected thread. The
+  // launch thread is the default profile's solo thread, which may sit below a
+  // more recent thread. Select the top thread once, before any user input, so
+  // only that profile shows its sub rows.
+  React.useEffect(() => {
+    if (!startupSelectionRef.current) return;
+    if (!room.online) return;
+    if (ROOM_ID !== 'stage' || activeRoomId !== ROOM_ID) {
+      startupSelectionRef.current = false;
+      return;
+    }
+    if (!railThreads.length) return;
+    const top = railThreads[0];
+    if (!top || !top.id) {
+      startupSelectionRef.current = false;
+      return;
+    }
+    if (top.id === activeThread) {
+      startupSelectionRef.current = false;
+      return;
+    }
+    switchRoom(top.id, 'stage');
+  }, [room.online, activeRoomId, railThreads, activeThread, switchRoom]);
 
   const openLeaf = React.useCallback((leaf, key) => {
     setLeafTarget(leaf);
@@ -985,6 +1028,7 @@ function Stage({ redraw } = {}) {
   }, []);
 
   const activateRailKey = React.useCallback((key) => {
+    startupSelectionRef.current = false;
     const target = railTargets.get(key);
     if (!target) return;
     const next = resolveRailActivation(target, { activeThread, roster: room.roster });
@@ -1046,6 +1090,7 @@ function Stage({ redraw } = {}) {
   }, [view, tabRoster, switchView]);
 
   const moveView = React.useCallback((dir) => {
+    startupSelectionRef.current = false;
     if (!railKeys.length) return false;
     const next = nextThreadCursor(railKeys, tabCursorRef.current, dir);
     if (next === tabCursorRef.current) return false;
@@ -1060,10 +1105,13 @@ function Stage({ redraw } = {}) {
     if (!railKeys.length) return;
     if (railKeys.includes(tabCursor)) return;
     const fallback = lensKey(view);
-    const next = railKeys.includes(fallback) ? fallback : railKeys[0];
+    const activeKey = `thread:${activeThread}`;
+    const next = railKeys.includes(fallback)
+      ? fallback
+      : (railKeys.includes(activeKey) ? activeKey : railKeys[0]);
     tabCursorRef.current = next;
     setTabCursor(next);
-  }, [railKeySignature, tabCursor, view, railKeys, lensKey]);
+  }, [railKeySignature, tabCursor, view, railKeys, lensKey, activeThread]);
 
   const acceptSlashItem = React.useCallback((item) => {
     if (!item || item.busy) return false;
@@ -1098,7 +1146,7 @@ function Stage({ redraw } = {}) {
   // Click hit-testing. Each clickable row registers its measured layout box;
   // SGR mouse coordinates are converted from 1-based screen cells to the
   // zero-based layout coordinates that useBoxMetrics reports.
-  clickHandlerRef.current = (column, row) => {
+  clickHandlerRef.current = (column, row, modifier = 0) => {
     for (const area of clickAreasRef.current.values()) {
       if (!area) continue;
       if (column < area.left || column >= area.left + area.width) continue;
@@ -1126,7 +1174,7 @@ function Stage({ redraw } = {}) {
         return;
       }
       if (area.kind === 'scrollbar') {
-        area.onScrollTo?.(row);
+        area.onScrollTo?.(row, modifier);
         return;
       }
       if (area.kind === 'timeline') {
@@ -1377,9 +1425,11 @@ function Stage({ redraw } = {}) {
       leaves: historyLeaves,
       t,
       columns: bodyWidth,
-      maxRows: Math.max(4, contentViewportHeight - 4),
+      maxRows: Math.max(4, contentViewportHeight - 5),
       registerClickArea,
       scroll: panelScroll,
+      onScroll: panelScrollBy,
+      onScrollTo: panelScrollTo,
       onSelect: (leaf) => openLeaf(leaf, `leaf:${activeThread}:${leaf.delegationId}:${leaf.subagentId}`),
     })
     : null;

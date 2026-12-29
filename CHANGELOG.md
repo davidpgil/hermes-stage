@@ -14,6 +14,19 @@ All notable changes to Hermes Stage are documented here. The format follows
 
 ### Fixed
 
+- The leaf history panel now fits the content viewport. Each leaf row is
+  truncated to one line, so a long goal no longer grows the box past the
+  bottom of the screen. The panel scrolls with PgUp/PgDn, the mouse wheel, and
+  a clickable or draggable scrollbar.
+- On a default launch, Stage selects the rail's top thread instead of the
+  default profile's solo thread. Only the selected profile shows its sub rows;
+  profiles below hide them.
+- A solo profile lens now keeps the rail cursor on that profile's own thread
+  button. The cursor key was built as a group member key, so the fallback landed
+  on the top recency thread and two profiles looked selected at once.
+- The rail's group member box no longer paints a gold border when the group
+  header is selected. Only the active member row paints its own fill, so two
+  profiles do not look selected at once.
 - The `scripts/hermes-stage` launcher runs Python in isolated mode (`-I`), so a
   stray `PYTHONHOME` or `PYTHONPATH` in the caller's shell cannot break
   interpreter startup with `ModuleNotFoundError: No module named 'encodings'`.

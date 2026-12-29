@@ -17,6 +17,11 @@ export const DEFAULT_ROOM_ID = 'stage';
 export const THREAD_KIND = 'group';
 export const SOLO_PREFIX = 'solo-';
 
+/** The selected thread id wins over a stale launch thread id. */
+export function activeThreadIdFor(roomId, threadId) {
+  return roomId && roomId !== DEFAULT_ROOM_ID ? roomId : (threadId || roomId);
+}
+
 /** A profile's own thread id. A thread that gains members keeps this id. */
 export function threadIdFor(profile) {
   const raw = String(profile || '').trim();

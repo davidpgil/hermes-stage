@@ -612,7 +612,7 @@ export function startProfileFeed({
     const profile = row.profile;
     for (const message of rows) {
       const kind = feedKind(message);
-      if (kind) {
+      if (kind && !(kind === 'speech' && row.isDefault)) {
         const rawText = String(message.content || '').trim();
         let text = '';
         let machine = false;
@@ -656,7 +656,7 @@ export function startProfileFeed({
       ? null
       : (typeof extraProfiles === 'string' ? new Set([extraProfiles]) : new Set(extraProfiles));
     const profiles = roster.filter(
-      (r) => r && r.profile && r.home && !r.isDefault
+      (r) => r && r.profile && r.home
         && (!allowed || allowed.has(r.profile) || (extra && extra.has(r.profile))),
     );
     const jobs = [];

@@ -8,7 +8,7 @@ import { buildTheme, displayName, profileIcon, skinPassAck, mergeGroupTranscript
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { writeGroup } from './group-write.mjs';
-import { readRooms, roomDbPath, threadOwner, threadsModel } from './room-registry.mjs';
+import { readRooms, roomDbPath, threadOwner, threadsModel, activeThreadIdFor } from './room-registry.mjs';
 import { orderThreadsByRecency } from './rail.mjs';
 import { DEFAULT_HOME, GROUP_CAP, GROUP_QUIET_MS } from './stage-config.mjs';
 
@@ -39,6 +39,7 @@ export function useRoomThreads({
   skinRevision,
   bubbles,
   unread,
+  setUnread,
   threadMaps,
   notifiedAt,
   leavesByProfile,
@@ -165,6 +166,12 @@ export function useRoomThreads({
         const member = membersRef.current.get(`m-${profile}`)
           || members.find((m) => m && m.profile === profile);
         const memberName = member ? member.name : profile;
+        setUnread((prev) => {
+          if (!prev[memberName]) return prev;
+          const next = { ...prev };
+          delete next[memberName];
+          return next;
+        });
         const memberBubbles = bubbles.filter((bubble) => isBubbleForMember(bubble, profile, memberName));
         const rebuilt = dialogueFromBubbles(memberBubbles, members);
         const dialogue = [...(groupDialogue.dialogue || []), ...rebuilt];
@@ -181,7 +188,7 @@ export function useRoomThreads({
       .catch((e) => setNotice(`group registry: ${e.message}`));
     applyThreadMembers([keep]);
     lastActivityRef.current = Date.now();
-  }, [applyThreadMembers, clientRef, threadIdRef, membersRef, setRegistryRooms, setNotice, lastActivityRef, bubbles]);
+  }, [applyThreadMembers, clientRef, threadIdRef, membersRef, setRegistryRooms, setNotice, lastActivityRef, bubbles, setUnread]);
 
   React.useEffect(() => {
     const timer = setInterval(() => {
@@ -212,7 +219,7 @@ export function useRoomThreads({
     const activeMembers = roster.map((r) => ({
       profile: r.profile, name: r.name, icon: r.icon || '', connected: !!r.connected,
     }));
-    const activeThreadId = threadIdRef.current || roomId;
+    const activeThreadId = activeThreadIdFor(roomId, threadIdRef.current);
     const base = threadsModel({
       registry: registryRooms,
       profiles: profilesRef.current,

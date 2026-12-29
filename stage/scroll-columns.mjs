@@ -21,10 +21,10 @@ export function TranscriptScrollbar({
     registerClickArea,
     padX: 1,
     build: (box) => ({
-      onScrollTo: (row) => {
+      onScrollTo: (row, modifier = 0) => {
         const index = Math.max(0, Math.min((segments ? segments.length : 0) - 1, Math.floor(row - box.y)));
         const segment = segments && segments[index];
-        if (segment && segment.speaker && onJumpToProfile) {
+        if ((modifier & 8) && segment && segment.speaker && onJumpToProfile) {
           onJumpToProfile(segment.speaker);
           return;
         }
