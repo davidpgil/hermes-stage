@@ -232,7 +232,7 @@ export function useRoomThreads({
       if (thread.group) return thread;
       const profile = thread.owner || (thread.members && thread.members[0] && thread.members[0].profile);
       const leaves = (leavesByProfile[profile] || []).map((leaf) => ({ ...leaf, profile }));
-      const history = historyByProfile[profile] || [];
+      const history = (historyByProfile[profile] || []).map((leaf) => ({ ...leaf, profile }));
       const workers = workersByProfile[profile] || [];
       const delegated = delegatedByProfile[profile] || [];
       const cron = cronByProfile[profile] || [];

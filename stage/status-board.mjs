@@ -497,6 +497,13 @@ function wrappedRows(text, width) {
   return rows;
 }
 
+function clipToRows(text, width, rows) {
+  const limit = Math.max(1, rows) * Math.max(1, width);
+  const value = String(text == null ? '' : text);
+  if (value.length <= limit) return value;
+  return `${value.slice(0, Math.max(0, limit - 1))}…`;
+}
+
 /**
  * Read-only reasoning panel for one delegated leaf. The leaf is a subagent
  * session under the delegating profile, not a profile and not a board card.
@@ -522,7 +529,7 @@ export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
   for (const m of list) {
     if (used >= maxRows) break;
     if (m.reasoning_content) {
-      const text = `💭 ${String(m.reasoning_content)}`;
+      const text = clipToRows(`💭 ${String(m.reasoning_content)}`, inner, 6);
       rows.push(React.createElement(Text, {
         color: t.muted, dimColor: true, wrap: 'wrap',
       }, text));
@@ -530,7 +537,7 @@ export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
     }
     if (used >= maxRows) break;
     if (m.content) {
-      const text = String(m.content);
+      const text = clipToRows(String(m.content), inner, 4);
       rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, text));
       used += wrappedRows(text, inner);
     }
@@ -667,7 +674,7 @@ export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 1
   for (const m of list) {
     if (used >= maxRows) break;
     if (m.reasoning_content) {
-      const text = `💭 ${String(m.reasoning_content)}`;
+      const text = clipToRows(`💭 ${String(m.reasoning_content)}`, inner, 6);
       rows.push(React.createElement(Text, {
         color: t.muted, dimColor: true, wrap: 'wrap',
       }, text));
@@ -675,7 +682,7 @@ export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 1
     }
     if (used >= maxRows) break;
     if (m.content) {
-      const text = String(m.content);
+      const text = clipToRows(String(m.content), inner, 4);
       rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, text));
       used += wrappedRows(text, inner);
     }
@@ -869,7 +876,9 @@ export function WorkerPanel({ worker, messages, t, columns, maxRows = 12, scroll
   }, `${worker.executionId || ''} · ${worker.sessionId || ''}`));
   const all = Array.isArray(messages) ? messages : [];
   const total = all.length;
-  const start = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - maxRows)));
+  const reasonAt = all.findIndex((m) => m.reasoning_content);
+  const base = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - maxRows)));
+  const start = !scroll && reasonAt > 0 ? Math.min(reasonAt, Math.max(0, total - maxRows)) : base;
   const list = all.slice(start, start + maxRows);
   const range = total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0';
   rows.push(React.createElement(Text, {
@@ -879,7 +888,7 @@ export function WorkerPanel({ worker, messages, t, columns, maxRows = 12, scroll
   for (const m of list) {
     if (used >= maxRows) break;
     if (m.reasoning_content) {
-      const text = `💭 ${String(m.reasoning_content)}`;
+      const text = clipToRows(`💭 ${String(m.reasoning_content)}`, inner, 6);
       rows.push(React.createElement(Text, {
         color: t.muted, dimColor: true, wrap: 'wrap',
       }, text));
@@ -887,7 +896,7 @@ export function WorkerPanel({ worker, messages, t, columns, maxRows = 12, scroll
     }
     if (used >= maxRows) break;
     if (m.content) {
-      const text = String(m.content);
+      const text = clipToRows(String(m.content), inner, 4);
       rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, text));
       used += wrappedRows(text, inner);
     }

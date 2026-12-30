@@ -15,7 +15,10 @@ All notable changes to Hermes Stage are documented here. The format follows
   panel can be opened after the run ends. The row opens the run that has
   visible reasoning, not a newer run whose only message is hidden.
 - A finished leaf now keeps its child session, so the leaf panel can show
-  that session's reasoning.
+  that session's reasoning. The panel opens that leaf under the profile that
+  owns the session.
+- A worker panel opens on the first reasoning line, and each message is clipped
+  so a long reply cannot push the reasoning off the panel.
 
 ## [1.23.6] - 2026-12-30
 

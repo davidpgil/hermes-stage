@@ -1315,7 +1315,7 @@ function Stage({ redraw, onExit } = {}) {
         if (view === 'history') {
           const leaves = room.readHistory?.(historyTarget) || [];
           const leaf = leaves[Math.min(listIndex, Math.max(0, leaves.length - 1))];
-          if (leaf) openLeaf(leaf, `leaf:${activeThread}:${leaf.delegationId}:${leaf.subagentId}`);
+          if (leaf) openLeaf({ ...leaf, profile: leaf.profile || historyTarget }, `leaf:${activeThread}:${leaf.delegationId}:${leaf.subagentId}`);
         }
       },
       tabCursor,
@@ -1521,7 +1521,10 @@ function Stage({ redraw, onExit } = {}) {
       selectedIndex: listIndex,
       onScroll: panelScrollBy,
       onScrollTo: panelScrollTo,
-      onSelect: (leaf) => openLeaf(leaf, `leaf:${activeThread}:${leaf.delegationId}:${leaf.subagentId}`),
+      onSelect: (leaf) => openLeaf(
+        { ...leaf, profile: leaf.profile || historyTarget },
+        `leaf:${activeThread}:${leaf.delegationId}:${leaf.subagentId}`,
+      ),
     })
     : null;
   const workerPanel = view === 'worker' && workerRow
