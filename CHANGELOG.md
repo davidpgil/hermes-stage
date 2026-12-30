@@ -9,6 +9,7 @@ All notable changes to Hermes Stage are documented here. The format follows
 ### Changed
 
 - `/exit` is listed with `/quit`. Both leave Stage.
+- The catalog pull request leads with Major Features and Improvements, then the changelog since the previous catalog pin. Rewrite `docs/catalog-highlights.md` for that span before running the helper.
 - The cron rail row says `cron`. The panel header shows the job count.
 - Clicking a cron row opens that job: name, schedule, state, next run, and prompt.
   Escape returns to the list.

@@ -235,6 +235,11 @@ scripts/hermes-catalog-pr.sh
   plugin version and commit SHA.
 - Without flags, the helper syncs the fork, updates
   `plugin-catalog/hermes-stage.yaml`, and opens or returns the catalog PR.
+- The pull request body is fixed. It starts with Major Features and
+  Improvements from `docs/catalog-highlights.md`, then every changelog section
+  after the version currently pinned on upstream `main`, through the version
+  being submitted. Rewrite `docs/catalog-highlights.md` for that span before
+  running the helper. The helper does not invent the highlights.
 - `--dry-run` prints the planned branch and PR without changing GitHub.
 
 The helper is idempotent. If the catalog already pins the release, it exits 0.

@@ -52,6 +52,12 @@ if grep -q "^sha: $SHA$" "$work/catalog.yaml" && grep -q "^version: \"$VERSION\"
   exit 0
 fi
 
+PREV_VERSION="$(sed -n 's/^version: "\(.*\)"/\1/p' "$work/catalog.yaml" | head -n 1)"
+if [ -z "$PREV_VERSION" ]; then
+  echo "Upstream catalog pin has no version." >&2
+  exit 1
+fi
+
 if [ "$MODE" = "check" ]; then
   echo "Catalog is stale: expected $VERSION at $SHA, found $(grep '^version:' "$work/catalog.yaml" | head -n 1) / $(grep '^sha:' "$work/catalog.yaml" | head -n 1)." >&2
   exit 1
@@ -103,20 +109,37 @@ gh api -X PUT "repos/$FORK/contents/plugin-catalog/hermes-stage.yaml" \
   -f branch="$BRANCH" >/dev/null
 
 BODY="$(
-  python3 - "$VERSION" "$SHA" <<'PY'
+  python3 - "$VERSION" "$SHA" "$PREV_VERSION" <<'PY'
 import re
 import sys
 from pathlib import Path
 
-version, sha = sys.argv[1], sys.argv[2]
+version, sha, previous = sys.argv[1], sys.argv[2], sys.argv[3]
 text = Path("CHANGELOG.md").read_text()
-match = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[)", text, re.M | re.S)
-notes = match.group(1).strip() if match else ""
+parts = re.split(r"(?=^## \[)", text, flags=re.M)
+sections = []
+for part in parts:
+    match = re.match(r"^## \[([^\]]+)\]", part)
+    if not match:
+        continue
+    if match.group(1) == previous:
+        break
+    sections.append(part.rstrip())
+highlights = Path("docs/catalog-highlights.md")
+highlights_text = highlights.read_text().strip() if highlights.is_file() else ""
 
-print(f"Bump the Hermes Stage catalog pin to {version} at {sha[:8]}.\n")
-if notes:
-    print("Release notes:\n")
-    print(notes)
+print(f"Bump the Hermes Stage catalog pin from {previous} to {version} at {sha[:8]}.\n")
+print("## Major Features and Improvements\n")
+if highlights_text:
+    print(highlights_text)
+    print()
+else:
+    print("No highlights file was provided for this span.\n")
+print(f"## Changes since {previous}\n")
+if sections:
+    print("\n\n".join(sections))
+else:
+    print("No changelog sections were found after the previous pin.")
 PY
 )"
 
