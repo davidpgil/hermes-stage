@@ -270,7 +270,10 @@ joined in one box. `orderThreadsByRecency` sorts the rail by notification arriva
 switches: a switch rebuilds only the room driver, so it never mints a new
 ticket. A thread switch also starts a background poller for the detached thread,
 so an in-flight member turn keeps running and its reply is projected into that
-thread's log and persisted; reopening the thread flushes and stops the poller.
+thread's log. Reopening the thread adopts that same client and the live log.
+The saved file seals a still-open bubble as interrupted, so it is not the
+source of truth while the detached client is alive. A room member is indexed
+by `member_id` or `memberId`; a lookup that misses drops the reply.
 The `--activity` panel lists every install profile with its status,
 current tool, and group.
 

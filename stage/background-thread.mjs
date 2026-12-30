@@ -4,14 +4,74 @@
  * A thread switch rebuilds the active room driver. Without this module the old
  * thread's in-flight turn keeps running in the gateway but its events are never
  * applied, so the reply is lost when the user returns. This poller keeps the
- * old client alive, projects its events into that thread's own log, and
- * persists the log to the thread state file. The reply is then present when the
- * thread is reopened.
+ * old client alive and projects its events into that thread's own log. Reopening
+ * adopts this client and the live log. The saved file seals a pending bubble as
+ * interrupted, so it is not the source of truth while the client is alive.
+ * Member rows are indexed by member_id or memberId.
  */
 import { loadRoomSnapshot, persistRoomState, applyTurnStream, finalizeTurnBubble, turnBubbleId } from './stage-model.mjs';
 import { applyRoomEvents } from './room-events.mjs';
 
 const POLL_MS = 500;
+
+function memberKey(member) {
+  if (!member) return '';
+  return String(member.member_id || member.memberId || '');
+}
+
+function indexMembers(members, clientMembers) {
+  const map = new Map();
+  const add = (member) => {
+    const key = memberKey(member);
+    if (!key || map.has(key)) return;
+    map.set(key, member);
+  };
+  for (const member of Array.isArray(members) ? members : []) add(member);
+  if (!map.size) {
+    for (const member of Array.isArray(clientMembers) ? clientMembers : []) add(member);
+  }
+  return map;
+}
+
+/**
+ * The saved room seals a pending bubble as interrupted. The detached log is the
+ * live transcript: a bubble it still has open stays open, and a reply it already
+ * finalized wins over the sealed copy.
+ */
+export function mergeDetachedTranscript(snapshotBubbles, detachedLog) {
+  const detached = (Array.isArray(detachedLog) ? detachedLog : []).filter(Boolean);
+  if (!detached.length) return Array.isArray(snapshotBubbles) ? snapshotBubbles.slice() : [];
+  const seen = new Set();
+  const out = [];
+  for (const bubble of detached) {
+    if (bubble.id) seen.add(bubble.id);
+    out.push({ ...bubble });
+  }
+  for (const bubble of Array.isArray(snapshotBubbles) ? snapshotBubbles : []) {
+    if (!bubble || (bubble.id && seen.has(bubble.id))) continue;
+    out.push(bubble);
+  }
+  out.sort((a, b) => (Number(a && a.at) || 0) - (Number(b && b.at) || 0));
+  return out;
+}
+
+/** Reopen a detached thread on its own client and live log. */
+export function claimDetachedRoom(parked, snapshotBubbles) {
+  if (!parked || !parked.client) {
+    return {
+      client: null,
+      bubbles: Array.isArray(snapshotBubbles) ? snapshotBubbles.slice() : [],
+      seen: null,
+      finalized: null,
+    };
+  }
+  return {
+    client: parked.client,
+    bubbles: mergeDetachedTranscript(snapshotBubbles, parked.log),
+    seen: parked.seen || null,
+    finalized: parked.finalized || null,
+  };
+}
 
 function machineBubble(text, eventId, at) {
   const value = String(text);
@@ -47,10 +107,7 @@ export function startBackgroundThread({
   const snapshot = loadRoomSnapshot(statePath);
   let log = Array.isArray(bubbles) && bubbles.length ? bubbles.slice() : snapshot.bubbles.slice();
   let unreadMap = unread && typeof unread === 'object' ? { ...unread } : { ...(snapshot.unread || {}) };
-  const memberMap = new Map((Array.isArray(members) ? members : []).map((m) => [m.member_id, m]));
-  if (!memberMap.size && Array.isArray(client.members)) {
-    for (const m of client.members) memberMap.set(m.member_id, m);
-  }
+  const memberMap = indexMembers(members, client && client.members);
   const seen = new Set();
   for (const bubble of log) {
     if (bubble && typeof bubble.id === 'string' && bubble.id.startsWith('ev-')) {
@@ -138,7 +195,16 @@ export function startBackgroundThread({
     if (!hasPending && activity.length === 0 && client.active && client.active.size === 0) stop();
   };
 
+  const takeSnapshot = () => ({
+    client,
+    log: log.map((bubble) => ({ ...bubble })),
+    unread: { ...unreadMap },
+    members: [...memberMap.values()],
+    seen: new Set(seen),
+    finalized: new Set(finalized),
+  });
+
   poll();
-  timer = setInterval(poll, POLL_MS);
-  return { stop, flush: poll };
+  if (!stopped) timer = setInterval(poll, POLL_MS);
+  return { stop, flush: poll, snapshot: takeSnapshot };
 }

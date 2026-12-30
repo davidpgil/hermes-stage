@@ -30,7 +30,7 @@ import { useRoomConnection } from './room-boot.mjs';
 import { useRoomPresence } from './use-room-presence.mjs';
 import { useRoomFeed } from './use-room-feed.mjs';
 import { useRoomThreads } from './use-room-threads.mjs';
-import { startBackgroundThread } from './background-thread.mjs';
+import { startBackgroundThread, claimDetachedRoom } from './background-thread.mjs';
 
 
 
@@ -202,6 +202,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const connRef = React.useRef(null);
   const builtThreadRef = React.useRef('');
   const backgroundThreadsRef = React.useRef(new Map());
+  const parkedRoomsRef = React.useRef(new Map());
   const switchPendingRef = React.useRef(null);
   const [connEpoch, setConnEpoch] = React.useState(0);
   const [launchThreadId, setLaunchThreadId] = React.useState('');
@@ -898,6 +899,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     boundedRef.current = null;
     bootAtRef.current = Date.now();
     const owner = threadOwner(String(roomId || ''));
+    const parked = parkedRoomsRef.current.get(roomId) || null;
+    if (parked) parkedRoomsRef.current.delete(roomId);
     let loaded = (snapshot.bubbles || []).filter((b) => !b || b.kanbanKind !== 'heartbeat');
     if (owner && owner !== 'default') {
       const history = kanbanHistoryFor(
@@ -917,13 +920,24 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       }
       loaded.sort((a, b) => (Number(a && a.at) || 0) - (Number(b && b.at) || 0));
     }
+    if (parked) {
+      const claimed = claimDetachedRoom(parked, loaded);
+      loaded = claimed.bubbles;
+      if (claimed.seen) seenRef.current = claimed.seen;
+      if (claimed.finalized) finalizedTurnsRef.current = claimed.finalized;
+      if (claimed.client) clientRef.current = claimed.client;
+    }
     setLog(loaded);
     const globalUnread = loadUnreadState(UNREAD_STATE_PATH).unread;
     setUnread(globalUnread);
     unreadRef.current = globalUnread;
     setRoster([]);
     setStatuses({});
-    setThinking({});
+    const pendingThinking = {};
+    for (const bubble of loaded) {
+      if (bubble && bubble.done === false && bubble.speaker) pendingThinking[bubble.speaker] = true;
+    }
+    setThinking(pendingThinking);
     setTools({});
     setQueues({});
     setRuntimes({});
@@ -1060,17 +1074,25 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
             trigger: 'recovered',
           });
         }
-        const client = new PluginRoom(rpc, members, {
-          roomId: threadId,
-          name: roomName,
-          coordinator: threadCoordinator,
-          history,
-          memberCursors: initial.memberCursors || {},
-          ledgerLogPath: roomLedgerPathFor(threadId, PROMPT_LEDGER_LOG_PATH),
-          foldRequestPath: roomFoldPathFor(threadId, FOLD_REQUEST_PATH),
-        });
-        client.setProfileSettings(settings);
-        const { room } = await client.ensureRoom(members);
+        let client;
+        let room;
+        if (parked?.client) {
+          client = parked.client;
+          client.setProfileSettings(settings);
+          room = { members };
+        } else {
+          client = new PluginRoom(rpc, members, {
+            roomId: threadId,
+            name: roomName,
+            coordinator: threadCoordinator,
+            history,
+            memberCursors: initial.memberCursors || {},
+            ledgerLogPath: roomLedgerPathFor(threadId, PROMPT_LEDGER_LOG_PATH),
+            foldRequestPath: roomFoldPathFor(threadId, FOLD_REQUEST_PATH),
+          });
+          client.setProfileSettings(settings);
+          ({ room } = await client.ensureRoom(members));
+        }
         if (cancelled) return;
         clientRef.current = client;
 
@@ -1140,7 +1162,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         setFocusName(roomBots.find((b) => b.primary)?.name || roomBots[0]?.name || '');
         setNotice((n) => (String(n).startsWith('hosted room:') ? '' : n));
         const primaryMember = roomMembers.find((m) => m.profile === primaryProfile) || roomMembers[0];
-        void client.prewarmSessions(primaryMember ? [primaryMember] : [], { priority: [primaryProfile] });
+        if (!parked?.client) {
+          void client.prewarmSessions(primaryMember ? [primaryMember] : [], { priority: [primaryProfile] });
+        }
         preloadCatalog(primaryProfile, 0);
         void fetchProfileSettings(rpc, selected).then((next) => {
           if (cancelled) return;
@@ -1333,8 +1357,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     const bg = backgroundThreadsRef.current.get(threadId);
     if (!bg) return;
     try { bg.flush(); } catch { /* best effort */ }
+    const parked = typeof bg.snapshot === 'function' ? bg.snapshot() : null;
     bg.stop();
     backgroundThreadsRef.current.delete(threadId);
+    if (parked?.client) parkedRoomsRef.current.set(threadId, parked);
   }, []);
 
   return {

@@ -4,6 +4,18 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.3] - 2026-12-30
+
+### Fixed
+
+- A thread switch no longer seals an in-flight member turn as interrupted. The
+  detached thread's client is parked and adopted when the thread is reopened, so
+  the live turn keeps running, the pending `thinking…` bubble stays on screen,
+  and the reply lands on the same turn. The detached log wins over the saved
+  snapshot, which seals an open bubble only for a process that actually exited.
+  Room members are indexed by `member_id` or `memberId`; a lookup that missed
+  dropped the reply.
+
 ## [1.23.2] - 2026-12-30
 
 ### Fixed

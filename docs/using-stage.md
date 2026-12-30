@@ -15,8 +15,10 @@ spoke most recently before them; before anyone has spoken, they appear in every 
 
 When a message routes to a member, its pending bubble appears immediately with
 a bright `thinking…` line and animated dots, before session creation/resume or
-the first token arrives. A failed or cancelled turn removes the pending bubble
-and records the error. A turn interrupted by a thread switch or reconnect keeps
+the first token arrives. Switching to another profile does not stop that turn.
+The thinking line is still there when you return, and the reply arrives on the
+same turn. A failed or cancelled turn removes the pending bubble and records
+the error. A reconnect, or a turn that was still open when Stage exited, keeps
 the bubble with `*[interrupted]* — send the message again` so the empty frame is
 not mistaken for a reply.
 
