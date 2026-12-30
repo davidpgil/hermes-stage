@@ -86,6 +86,7 @@ history, worker, delegated-list, and cron panels scroll with PgUp/PgDn and
 Shift+Up/Down; the header shows the visible range. The delegated list reads the
 live board, so it remains available while the cards exist. The leaf history
 panel reads the durable delegation ledger, bounded to the recent 20 leaves.
+A profile with a past worker run keeps a worker row so that reasoning panel can be opened after the run ends.
 A nested leaf, whose `parent_session_id` matches another leaf's session,
 is indented under that leaf; nested leaves are rare because
 `delegation.max_spawn_depth` defaults to 1. A member click uses the current member order, so a

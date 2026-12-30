@@ -233,9 +233,7 @@ export function useRoomThreads({
       const profile = thread.owner || (thread.members && thread.members[0] && thread.members[0].profile);
       const leaves = (leavesByProfile[profile] || []).map((leaf) => ({ ...leaf, profile }));
       const history = historyByProfile[profile] || [];
-      const bee = workerMarks[profile] === 'swarm'
-        || workerMarks[thread.members[0] && thread.members[0].name] === 'swarm';
-      const workers = bee ? (workersByProfile[profile] || []) : [];
+      const workers = workersByProfile[profile] || [];
       const delegated = delegatedByProfile[profile] || [];
       const cron = cronByProfile[profile] || [];
       if (!leaves.length && !history.length && !workers.length && !delegated.length && !cron.length) return thread;

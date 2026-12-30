@@ -11,6 +11,8 @@ All notable changes to Hermes Stage are documented here. The format follows
 - Up and Down move the row inside the cron list, the delegated-card list, and
   the leaf history. Enter opens that row. Those keys no longer move the rail
   while the list is open.
+- A profile with a past worker run keeps its worker row, so the reasoning
+  panel can be opened after the run ends.
 
 ## [1.23.6] - 2026-12-30
 
