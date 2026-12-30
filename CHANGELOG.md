@@ -13,7 +13,8 @@ All notable changes to Hermes Stage are documented here. The format follows
   active. Previously a notification from a profile outside the active thread was
   appended to the active thread and then dropped by the seat filter on the next
   boot, leaving an unread rail marker with no message. The feed also marks the
-  profile unread only when the bubble was actually stored.
+  profile unread only when the bubble was actually stored. The routing helper is
+  `feedThreadForProfile`.
 - The architecture and usage docs now state the crew-sized feed roster and the
   thread-ownership rule for feed bubbles.
 

@@ -50,11 +50,6 @@ export function threadOwner(threadId) {
   return rest;
 }
 
-/**
- * The thread that owns a profile's public speech: the active group thread that
- * contains it, else its own solo thread. A feed bubble must be stored in this
- * thread, never in an unrelated active thread whose seat filter would drop it.
- */
 export function feedThreadForProfile(profile, registry = []) {
   const name = String(profile || '').trim();
   if (!name) return '';

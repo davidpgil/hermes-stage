@@ -456,7 +456,8 @@ backlog window behind a profile's latest public row is reseeded to that row's
 tail instead of replaying the gap. A feed bubble is written to the thread that
 owns the profile (its group thread if grouped, else its solo thread), not to the
 active thread; the active thread's seat filter would otherwise drop it and leave
-an unread marker with no stored message. The room file is written about one
+an unread marker with no stored message. `feedThreadForProfile` resolves that
+destination. The room file is written about one
 second after every visible turn has finished,
 not while a turn is still streaming.
 
