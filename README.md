@@ -83,7 +83,7 @@ Test-only:
 
 No native build toolchain is required.
 
-Current release: **1.23.6**
+Current release: **1.23.7**
 
 [Changelog](CHANGELOG.md) · [docs/index.md](docs/index.md) · [Getting started](docs/getting-started.md) · [Using Stage](docs/using-stage.md) · [Configuration](docs/configuration.md) · [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Security](docs/security.md)
 

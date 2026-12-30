@@ -61,6 +61,8 @@ export function handleStageInput(input, key, ctx) {
     killToLineEnd,
     closeCronDetail,
     leave,
+    nudgeList,
+    openListed,
   } = ctx;
 
   const ctrl = key.ctrl === true;
@@ -216,6 +218,10 @@ export function handleStageInput(input, key, ctx) {
   }
 
   if (!draft.text.trim() && tabCursor !== lensKey(view) && isEnterKey(input, key)) {
+    if (view === 'cron' || view === 'delegated-list' || view === 'history') {
+      openListed?.();
+      return;
+    }
     activateRailKey(tabCursor);
     return;
   }
@@ -226,6 +232,11 @@ export function handleStageInput(input, key, ctx) {
     if (key.pageDown) { panelScrollBy(step); return; }
     if (key.shift && key.upArrow) { panelScrollBy(-1); return; }
     if (key.shift && key.downArrow) { panelScrollBy(1); return; }
+    if ((view === 'cron' || view === 'delegated-list' || view === 'history') && !key.shift) {
+      if (key.upArrow) { nudgeList?.(-1); return; }
+      if (key.downArrow) { nudgeList?.(1); return; }
+      if (isEnterKey(input, key)) { openListed?.(); return; }
+    }
   }
   if (key.pageUp) {
     const viewport = viewportHeightRef.current || Math.max(6, rows - 8);

@@ -557,7 +557,7 @@ export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
  */
 export function LeafHistoryPanel({
   leaves, t, columns, maxRows = 12, onSelect, registerClickArea, scroll = 0,
-  onScroll = null, onScrollTo = null,
+  onScroll = null, onScrollTo = null, selectedIndex = 0,
 }) {
   const all = Array.isArray(leaves) ? leaves : [];
   const total = all.length;
@@ -572,7 +572,7 @@ export function LeafHistoryPanel({
     const indent = leaf.nested ? '  ' : '';
     const state = leaf.state || 'unknown';
     const goal = leaf.goal || leaf.subagentId || 'leaf';
-    const text = `${indent}🍃 ${goal} · ${state} · ${leaf.subagentId || ''}`;
+    const text = `${start + i === selectedIndex ? '> ' : ''}${indent}🍃 ${goal} · ${state} · ${leaf.subagentId || ''}`;
     return React.createElement(Text, {
       key: `history-${i}`, color: t.text, wrap: 'truncate-end', width: listWidth,
     }, fitText(text, listWidth));
@@ -701,7 +701,7 @@ export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 1
  */
 export function CronPanel({
   jobs, profile, t, columns, maxRows = 12, scroll = 0,
-  selectedId = '', onSelect = null, registerClickArea = null,
+  selectedId = '', selectedIndex = 0, onSelect = null, registerClickArea = null,
 }) {
   const width = Math.max(10, columns - 2);
   const all = Array.isArray(jobs) ? jobs : [];
@@ -764,12 +764,12 @@ export function CronPanel({
     if (isManualCron(job)) {
       rows.push(React.createElement(Text, {
         key: `cron-${i}`, color: t.text, wrap: 'truncate-end',
-      }, `${MANUAL_CRON_GLYPH} manual`));
+      }, `${start + i === selectedIndex ? '> ' : ''}${MANUAL_CRON_GLYPH} manual`));
       return;
     }
     rows.push(React.createElement(Text, {
       key: `cron-name-${i}`, color: t.text, wrap: 'truncate-end',
-    }, `  ${job.name || job.id || 'job'}`));
+    }, `${start + i === selectedIndex ? '> ' : '  '}${job.name || job.id || 'job'}`));
     rows.push(React.createElement(Text, {
       key: `cron-when-${i}`, color: t.muted, dimColor: true, wrap: 'truncate-end',
     }, `    ${job.schedule || '—'} · ${state} · next ${next}`));
@@ -789,6 +789,7 @@ export function CronPanel({
 export function DelegatedListPanel({
   cards, profile, t, columns, maxRows = 12, scroll = 0,
   onSelect = null, registerClickArea = null, onScroll = null, onScrollTo = null,
+  selectedIndex = 0,
 }) {
   const width = Math.max(10, columns - 2);
   const all = Array.isArray(cards) ? cards : [];
@@ -801,7 +802,7 @@ export function DelegatedListPanel({
   const scrollbarRef = React.useRef(null);
   const rows = list.map((card, i) => React.createElement(Text, {
     key: `delegated-${i}`, color: t.text, wrap: 'truncate-end', width: listWidth,
-  }, fitText(`  ${card.cardId || card.id || ''} ${card.status || ''} @${card.profile || card.assignee || ''} ${card.title || ''}`, listWidth)));
+  }, fitText(`${start + i === selectedIndex ? '> ' : '  '}${card.cardId || card.id || ''} ${card.status || ''} @${card.profile || card.assignee || ''} ${card.title || ''}`, listWidth)));
   useClickArea(scrollbarRef, {
     key: 'delegated-list-scrollbar',
     kind: 'scrollbar',

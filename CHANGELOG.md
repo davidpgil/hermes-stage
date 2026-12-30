@@ -4,6 +4,14 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.7] - 2026-12-30
+
+### Fixed
+
+- Up and Down move the row inside the cron list, the delegated-card list, and
+  the leaf history. Enter opens that row. Those keys no longer move the rail
+  while the list is open.
+
 ## [1.23.6] - 2026-12-30
 
 ### Changed

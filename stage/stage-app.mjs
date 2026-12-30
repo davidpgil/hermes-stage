@@ -83,6 +83,8 @@ function Stage({ redraw, onExit } = {}) {
   const [delegatedListTarget, setDelegatedListTarget] = React.useState(null);
   const [cronTarget, setCronTarget] = React.useState(null);
   const [cronDetailId, setCronDetailId] = React.useState('');
+  const [listIndex, setListIndex] = React.useState(0);
+  React.useEffect(() => { setListIndex(0); }, [view]);
   const [activeRoomId, setActiveRoomId] = React.useState(ROOM_ID);
   const [titleScreenOpen, setTitleScreenOpen] = React.useState(true);
   const pendingTitleEnterRef = React.useRef(false);
@@ -1285,6 +1287,37 @@ function Stage({ redraw, onExit } = {}) {
         if (typeof onExit === 'function') onExit(code);
         else app.exit();
       },
+      nudgeList: (delta) => {
+        if (view === 'cron' && cronDetailId) return;
+        const len = view === 'cron'
+          ? (room.cronByProfile[cronTarget] || []).length
+          : view === 'delegated-list'
+            ? (room.delegatedByProfile[delegatedListTarget] || []).length
+            : view === 'history'
+              ? (room.readHistory?.(historyTarget) || []).length
+              : 0;
+        if (!len) return;
+        setListIndex((i) => (i + delta + len) % len);
+      },
+      openListed: () => {
+        if (view === 'cron') {
+          const jobs = room.cronByProfile[cronTarget] || [];
+          const job = jobs[Math.min(listIndex, Math.max(0, jobs.length - 1))];
+          if (job) setCronDetailId(String(job.id || job.name || ''));
+          return;
+        }
+        if (view === 'delegated-list') {
+          const cards = room.delegatedByProfile[delegatedListTarget] || [];
+          const card = cards[Math.min(listIndex, Math.max(0, cards.length - 1))];
+          if (card) openDelegated(card, `delegated:${activeThread}:${card.profile}:${card.cardId || card.id}`);
+          return;
+        }
+        if (view === 'history') {
+          const leaves = room.readHistory?.(historyTarget) || [];
+          const leaf = leaves[Math.min(listIndex, Math.max(0, leaves.length - 1))];
+          if (leaf) openLeaf(leaf, `leaf:${activeThread}:${leaf.delegationId}:${leaf.subagentId}`);
+        }
+      },
       tabCursor,
       lensKey,
       activateRailKey,
@@ -1482,6 +1515,7 @@ function Stage({ redraw, onExit } = {}) {
       maxRows: Math.max(4, contentViewportHeight - 5),
       registerClickArea,
       scroll: panelScroll,
+      selectedIndex: listIndex,
       onScroll: panelScrollBy,
       onScrollTo: panelScrollTo,
       onSelect: (leaf) => openLeaf(leaf, `leaf:${activeThread}:${leaf.delegationId}:${leaf.subagentId}`),
@@ -1529,6 +1563,7 @@ function Stage({ redraw, onExit } = {}) {
       columns: bodyWidth,
       maxRows: Math.max(4, contentViewportHeight - 4),
       scroll: panelScroll,
+      selectedIndex: listIndex,
       registerClickArea,
       onScroll: panelScrollBy,
       onScrollTo: panelScrollTo,
@@ -1546,6 +1581,7 @@ function Stage({ redraw, onExit } = {}) {
       columns: bodyWidth,
       maxRows: Math.max(4, contentViewportHeight - 4),
       scroll: panelScroll,
+      selectedIndex: listIndex,
       selectedId: cronDetailId,
       registerClickArea,
       onSelect: (job) => setCronDetailId(String(job?.id || job?.name || '')),

@@ -365,8 +365,7 @@ around it stay plugin-side.
   Cron scans every roster profile, so a sleeping profile wakes when its job enters
   the lead window regardless of visibility or focus. The gateway runs the job.
   The profile's `⏰ cron` row opens a read-only list of its scheduled jobs.
-  The header shows the count. Selecting a row shows the name, schedule, state,
-  next run, and prompt. A manual job is labeled `💪 manual` until it is opened.
+  The header shows the count. Up and Down move the row. Enter opens it. A manual job is labeled `💪 manual` until it is opened.
 - **Capacity:** the data row probes the focused profile's configured endpoint for
   the `cap n/n serial` label.
 - **Persistence:** the local transcript, bounded dialogue recap, and member
