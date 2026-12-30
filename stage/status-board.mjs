@@ -51,7 +51,8 @@ export function statusActivity(status, { hasApproval = false, unreadCount = 0, t
   const raw = String(status || '');
   if (hasApproval) return { glyph: '!', label: 'approval', color: t.ok || '#2ecc71', busy: false };
   if (raw === 'error') return { glyph: '●', label: 'error', color: t.error || '#ff5555', busy: false };
-  if (unreadCount > 0 && raw === 'ready') {
+  // A notification orb outranks the sleeping/connecting state, matching the rail.
+  if (unreadCount > 0) {
     return { glyph: '●', label: 'unread', color: '#5aa9ff', busy: false };
   }
   if (raw === 'not-ready' || raw === 'offline') {

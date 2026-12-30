@@ -4,6 +4,20 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.4] - 2026-12-30
+
+### Fixed
+
+- Notification orbs are visible again in the rail and the status board. The rail
+  sorts unread threads to the top but its auto-scroll followed the active
+  thread, so an unread block could sit outside the visible window; it now
+  scrolls to the first unread block and resets manual scroll when the unread set
+  changes. The status board now shows the unread orb for a sleeping or
+  connecting profile instead of `○ asleep`, matching the rail. The automatic
+  startup selection no longer clears the top thread's unread marker: `switchRoom`
+  takes a `clearUnread` option and the startup selection passes `false`, because
+  selecting a thread at launch is not a read.
+
 ## [1.23.3] - 2026-12-30
 
 ### Fixed

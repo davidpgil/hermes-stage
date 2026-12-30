@@ -950,7 +950,7 @@ function Stage({ redraw } = {}) {
     setView(target);
   }, [view, room.bots, room.clearUnread, room.setFocus, tabRoster, lensKey]);
 
-  const switchRoom = React.useCallback((nextRoomId, lens = 'stage') => {
+  const switchRoom = React.useCallback((nextRoomId, lens = 'stage', { clearUnread = true } = {}) => {
     startupSelectionRef.current = false;
     const target = lens || 'stage';
     if (nextRoomId === activeThread) {
@@ -958,9 +958,12 @@ function Stage({ redraw } = {}) {
       return;
     }
     // Opening a thread is reading it: clear the unread marker for its members.
-    const thread = railThreads.find((t) => t.id === nextRoomId);
-    if (thread) {
-      for (const member of thread.members || []) room.clearUnread(member.name);
+    // The automatic startup selection is not a read, so it keeps the orb.
+    if (clearUnread) {
+      const thread = railThreads.find((t) => t.id === nextRoomId);
+      if (thread) {
+        for (const member of thread.members || []) room.clearUnread(member.name);
+      }
     }
     // Keep the old thread's in-flight turn alive and persist its reply while
     // the user views another thread; stop a background poller when returning.
@@ -999,7 +1002,7 @@ function Stage({ redraw } = {}) {
       startupSelectionRef.current = false;
       return;
     }
-    switchRoom(top.id, 'stage');
+    switchRoom(top.id, 'stage', { clearUnread: false });
   }, [room.online, activeRoomId, railThreads, activeThread, switchRoom]);
 
   const openLeaf = React.useCallback((leaf, key) => {

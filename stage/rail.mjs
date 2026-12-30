@@ -675,8 +675,25 @@ export function ThreadSidebar({
   const selectedBlock = blocks.findIndex((block) => (
     block.key === cursor || (block.members || []).some((m) => m.key === cursor)
   ));
+  // A notification orb must stay visible: the rail sorts unread threads first,
+  // so scroll to the first unread block instead of hiding it below the active
+  // thread's sub rows.
+  const unreadSignature = Object.keys(unread || {})
+    .filter((name) => Number(unread[name]) > 0)
+    .sort()
+    .join('|');
+  const firstUnreadIdx = blocks.findIndex((block) => {
+    if (block.kind === 'group') {
+      return (block.members || []).some((m) => (
+        m.indicator && m.indicator.glyph === '●' && m.indicator.color === '#5aa9ff'
+      ));
+    }
+    return block.indicator && block.indicator.glyph === '●' && block.indicator.color === '#5aa9ff';
+  });
   const manualScrollRef = React.useRef(false);
-  React.useEffect(() => { manualScrollRef.current = false; }, [cursor, view, activeThreadId]);
+  React.useEffect(() => {
+    manualScrollRef.current = false;
+  }, [cursor, view, activeThreadId, unreadSignature]);
   React.useEffect(() => {
     if (blocks.length <= 1) {
       manualScrollRef.current = false;
@@ -687,7 +704,7 @@ export function ThreadSidebar({
       if (scroll > maxScroll) setScroll(maxScroll);
       return;
     }
-    const idx = selectedBlock < 0 ? 0 : selectedBlock;
+    const idx = firstUnreadIdx >= 0 ? firstUnreadIdx : (selectedBlock < 0 ? 0 : selectedBlock);
     const visibleNow = windowBlocks(scroll);
     const firstIdx = visibleNow.length ? blocks.indexOf(visibleNow[0]) : 0;
     const lastIdx = visibleNow.length ? blocks.indexOf(visibleNow[visibleNow.length - 1]) : 0;
@@ -702,7 +719,7 @@ export function ThreadSidebar({
       }
       setScroll(start);
     }
-  }, [selectedBlock, scroll, blocks.length, available]);
+  }, [selectedBlock, scroll, blocks.length, available, firstUnreadIdx]);
   const visible = windowBlocks(scroll);
   const visibleSignature = visible.map((block) => {
     const members = (block.members || []).map((member) => member.key).join(',');

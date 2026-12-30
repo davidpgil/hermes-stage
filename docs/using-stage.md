@@ -28,9 +28,14 @@ threads that are not currently open. After that, the member that spoke most
 recently is topmost. Members that have not spoken keep their frozen roster order
 behind the spoken ones. The room roster itself never changes order. Opening a
 thread clears its unread marker but keeps its notification rank, so the rail
-does not resort when you click a profile. Every seated profile
+does not resort when you click a profile. The rail scrolls to the first unread
+block, so a notification orb stays visible even when the active thread's sub
+rows would push it out of the window. The automatic startup selection is not a
+read: it selects the top thread without clearing that profile's unread marker.
+Every seated profile
 keeps its rail button while asleep, so its lens and historical dialogue bubbles
-stay visible. A sleeping button renders a muted empty-circle state; selecting it
+stay visible. A sleeping or connecting profile with a notification shows the
+blue unread orb rather than the muted empty-circle state; selecting it
 shows that profile's history without waking it. `STAGE` shows every stored bubble.
 A mention, `@focus`, a member turn, or a cron wake wakes a sleeping profile.
 
