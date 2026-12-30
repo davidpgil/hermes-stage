@@ -4,6 +4,19 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.2] - 2026-12-30
+
+### Fixed
+
+- A profile feed notification is now stored in the thread that owns the profile
+  (its group thread if grouped, else its solo thread), not in whatever thread is
+  active. Previously a notification from a profile outside the active thread was
+  appended to the active thread and then dropped by the seat filter on the next
+  boot, leaving an unread rail marker with no message. The feed also marks the
+  profile unread only when the bubble was actually stored.
+- The architecture and usage docs now state the crew-sized feed roster and the
+  thread-ownership rule for feed bubbles.
+
 ## [1.23.1] - 2026-12-29
 
 ### Fixed

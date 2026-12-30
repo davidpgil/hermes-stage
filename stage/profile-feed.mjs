@@ -521,10 +521,11 @@ export function readWorkerMessages(dbPath, sessionId, limit = 80) {
   return readLeafMessages(dbPath, sessionId, limit);
 }
 
-export function makeFeedBubble({ speaker, icon, text, machine, tag = null, at, id }) {
+export function makeFeedBubble({ speaker, icon, text, machine, tag = null, at, id, profile = '' }) {
   return {
     id,
     speaker,
+    profile,
     color: machine ? 'gray' : undefined,
     borderColor: machine ? 'gray' : undefined,
     text,
@@ -679,11 +680,12 @@ export function startProfileFeed({
             tag,
             at: Number(message.timestamp || 0) * 1000,
             id: `feed:${profile}:${message.id}`,
+            profile,
           });
           const add = shouldAdd ? shouldAdd(bubble) : true;
           if (add) {
-            addBubble(bubble);
-            markUnread?.(row.name, bubble.at);
+            const stored = addBubble(bubble);
+            if (stored !== false) markUnread?.(row.name, bubble.at);
           }
         }
       }

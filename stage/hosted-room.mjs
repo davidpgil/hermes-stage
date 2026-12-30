@@ -17,11 +17,11 @@ import { initialPresence, isAwake } from './presence.mjs';
 import { probeProfileCapacities } from './profile-capacity.mjs';
 import { abortSocket } from './gateway-client.mjs';
 import { fetchProfileSettings, skinForProfile, profileTimestamps } from './profile-settings.mjs';
-import { loadRoomSnapshot, persistRoomState, skinPassAck, displayName, buildTheme, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
+import { loadRoomSnapshot, persistRoomState, appendRoomBubble, skinPassAck, displayName, buildTheme, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, MAX_STATE_MESSAGES, MAX_LIVE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, UNREAD_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, STATUS_REFRESH_MS } from './stage-config.mjs';
 import { loadUnreadState, saveUnreadState, clearUnreadName } from './unread-store.mjs';
-import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND } from './room-registry.mjs';
+import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, feedThreadForProfile } from './room-registry.mjs';
 import { resolveMentions } from './room-protocol.mjs';
 import { bubbleSpeechAt, bubbleNotifyAt } from './rail.mjs';
 import { needsAnimationTick } from './status.mjs';
@@ -464,8 +464,15 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     const stamped = row
       ? { ...bubble, timestamps: profileTimestamps(profileSettingsRef.current.get(row.profile)) }
       : bubble;
+    const profile = bubble.profile || (row && row.profile) || '';
+    const seated = rosterRef.current.some((r) => r.profile === profile);
+    if (!seated) {
+      const dest = feedThreadForProfile(profile, registryRooms);
+      if (dest) return appendRoomBubble(stamped, roomStatePathFor(dest, ROOM_STATE_PATH));
+    }
     setLog((prev) => (prev.some((b) => b.id === stamped.id) ? prev : [...prev, stamped]));
-  }, [setLog]);
+    return true;
+  }, [setLog, registryRooms]);
 
   const markFeedUnread = React.useCallback((name, at) => {
     if (!name || viewRef.current === name) return;

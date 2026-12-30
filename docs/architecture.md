@@ -453,7 +453,11 @@ instead of starting another.
 The profile feed queries SQLite on a worker that keeps each database open, so
 the 15-second poll does not block the UI thread. A persisted cursor more than the
 backlog window behind a profile's latest public row is reseeded to that row's
-tail instead of replaying the gap. The room file is written about one second after every visible turn has finished,
+tail instead of replaying the gap. A feed bubble is written to the thread that
+owns the profile (its group thread if grouped, else its solo thread), not to the
+active thread; the active thread's seat filter would otherwise drop it and leave
+an unread marker with no stored message. The room file is written about one
+second after every visible turn has finished,
 not while a turn is still streaming.
 
 Member turns run concurrently across the responders in a round and are read
@@ -483,10 +487,11 @@ session across profiles is not supported.
 
 Cron jobs, public profile speech, and background or delegation notifications are
 mirrored plugin-side from each profile's `state.db`. They do not live in the
-plugin room log. Feed polling is bounded to active profiles. A sleeping profile
-outside the window opens on first activation and loads its latest public row
-then. Cron wake scans every roster profile, so a sleeping profile wakes when its
-job enters the lead window. The gateway runs the job.
+plugin room log. Feed polling covers every profile for a crew-sized roster; above
+the threshold it falls back to the default, focused, visible, and awake profiles.
+A sleeping profile outside the window opens on first activation and loads its
+latest public row then. Cron wake scans every roster profile, so a sleeping
+profile wakes when its job enters the lead window. The gateway runs the job.
 
 The data row shows context, latency, and token rate from the gateway session
 usage frames. The plugin driver refreshes the focused profile on the status

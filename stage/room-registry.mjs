@@ -51,6 +51,21 @@ export function threadOwner(threadId) {
 }
 
 /**
+ * The thread that owns a profile's public speech: the active group thread that
+ * contains it, else its own solo thread. A feed bubble must be stored in this
+ * thread, never in an unrelated active thread whose seat filter would drop it.
+ */
+export function feedThreadForProfile(profile, registry = []) {
+  const name = String(profile || '').trim();
+  if (!name) return '';
+  const group = (Array.isArray(registry) ? registry : []).find((room) => (
+    room && room.kind === THREAD_KIND && room.status !== 'archived'
+    && Array.isArray(room.members) && room.members.includes(name)
+  ));
+  return group ? group.id : threadIdFor(name);
+}
+
+/**
  * A rail click on the current thread only changes the lens. Any other
  * profile button opens that profile's thread. The previous thread is
  * persisted on unmount, including an in-flight turn.

@@ -341,9 +341,12 @@ around it stay plugin-side.
   crew-sized roster polls every profile; above the all-profile threshold, polls fall back to
   the default, focused, visible, and awake profiles. A persisted cursor more
   than 24 hours behind a profile's latest public row is reseeded to that row's
-  tail instead of replaying the backlog. Opening a profile lens polls that
-  profile immediately instead of waiting for the next interval. Member room
-  replies are excluded because the room log carries them.
+  tail instead of replaying the backlog. A feed bubble is stored in the thread
+  that owns the profile (its group thread if grouped, else its solo thread), so
+  a notification always has a stored message even when another thread is open.
+  Opening a profile lens polls that profile immediately instead of waiting for
+  the next interval. Member room replies are excluded because the room log
+  carries them.
 - **Cron:** due jobs wake their profile, and reports appear through the feed.
   Cron scans every roster profile, so a sleeping profile wakes when its job enters
   the lead window regardless of visibility or focus. The gateway runs the job.
