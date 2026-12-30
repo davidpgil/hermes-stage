@@ -4,6 +4,36 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.5] - 2026-12-30
+
+### Changed
+
+- The rail button and the status row share one mark slot, and the slot is never
+  blank. Highest first: a green `?` for an approval on any thread, a blue filled
+  circle for a finished unread reply, a bee or leaf for swarm and delegation
+  work, red braille while stopping, green braille while streaming, yellow braille
+  while queued, grey braille while waiting, a red circle for a finished error, a
+  blinking yellow circle while connecting, a hollow grey circle while asleep, and
+  a filled grey circle while awake and idle.
+- A bee or leaf owns the slot. The profile name carries the live turn color
+  (green, yellow, red, or grey). The avatar block stays the profile color. The
+  `?` and the blue circle replace the bee or leaf until they clear.
+- A click does not replace a live work mark with the idle grey circle. Opening a
+  thread keeps a queued, streaming, stopping, or waiting status.
+
+### Fixed
+
+- The blue unread circle appears only when a member turn settles, not while the
+  reply is still arriving. A queued settle, a pass, a failure, and a cancel do
+  not raise it. A new turn clears it so the live braille stays visible, and the
+  circle returns when that turn settles.
+- A review summary no longer raises the blue circle. A member row with no turn
+  id does not raise it while that profile is still streaming, queued, stopping,
+  or waiting.
+- A feed assistant or cron reply is marked unread only after a later poll sees
+  the same text. The cron job handoff does not raise the circle. A finished
+  background job still marks on the first poll.
+
 ## [1.23.4] - 2026-12-30
 
 ### Fixed

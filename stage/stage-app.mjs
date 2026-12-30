@@ -178,7 +178,10 @@ function Stage({ redraw } = {}) {
   }, [room.setNotice]);
   const [approvalSel, setApprovalSel] = React.useState(0);
   const approvalSelRef = React.useRef(0);
-  const approvalNames = new Set(room.approvals.map((a) => a && a.bot && a.bot.name).filter(Boolean));
+  const approvalNames = new Set([
+    ...room.approvals.map((a) => a && a.bot && a.bot.name).filter(Boolean),
+    ...(room.detachedApprovalNames || []),
+  ]);
   const approvalsForView = view === 'stage'
     ? approvalsForProfile(room.approvals, room.focusName)
     : approvalsForProfile(room.approvals, view);
@@ -1391,6 +1394,7 @@ function Stage({ redraw } = {}) {
     capacityInfo: statusCapacity,
     modelHint: statusBot ? (statusBot.modelHint || '') : '',
     hasApproval: statusBot ? approvalNames.has(statusBot.name) : false,
+    work: statusBot ? ((room.workerMarks || {})[statusBot.profile] || (room.workerMarks || {})[statusBot.name] || '') : '',
     focused: view !== 'stage',
     tick: room.tick,
   }) : null;

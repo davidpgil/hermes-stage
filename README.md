@@ -18,7 +18,7 @@ CLI plugin loader and may report that `stage` is not a command.
 - Type a message and press Enter. A bare `STAGE` line goes to the last speaker (or the default profile if nobody has spoken).
 - Address a profile with `@name`. There is no broadcast token.
 - Click a rail button to open that profile's thread. Escape returns to the hall.
-- A blue `●` marks an unread notification; opening that profile's thread clears it. A notification is marked only when its message is stored in that profile's thread.
+- A blue `●` marks a finished unread reply. It appears when the turn settles, not while text is still arriving. Clicking that profile clears it. A new turn clears it until that turn settles.
 - On launch the rail selects the top thread; only that profile shows its sub-rows.
 - Click or drag the transcript scrollbar to scroll; Alt+click a colored segment jumps to that profile's latest bubble.
 - Click a leaf sub-row to open its reasoning panel; the leaf composer asks the parent profile to steer it.
@@ -78,7 +78,7 @@ Test-only:
 
 No native build toolchain is required.
 
-Current release: **1.23.4**
+Current release: **1.23.5**
 
 [Changelog](CHANGELOG.md) · [docs/index.md](docs/index.md) · [Getting started](docs/getting-started.md) · [Using Stage](docs/using-stage.md) · [Configuration](docs/configuration.md) · [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Security](docs/security.md)
 

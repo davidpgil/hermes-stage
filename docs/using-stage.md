@@ -307,8 +307,8 @@ the lens of the member that owns the approval. Its command wraps, and its choice
 are clickable while the card is open. The card is centered vertically: the
 transcript viewport gives up rows above it, and a spacer below keeps the composer
 and rail at the bottom. On a terminal too short for that split, the card falls
-back to the bottom-of-transcript placement. A green `!` on a rail button marks a
-pending approval. Failed and cancelled turns appear as machine notices.
+back to the bottom-of-transcript placement. A green `?` on a rail button marks a
+pending approval on any thread, including one you are not viewing. Failed and cancelled turns appear as machine notices.
 
 ## Data row and status
 
@@ -326,14 +326,20 @@ carry. They are omitted rather than fabricated. The row paints essentials first
 and drops optional tails and the right-hand title or cwd when the width cannot
 fit them.
 
-The data row and active rail button use a solid yellow orb while a member is
-busy. A dispatched Kanban worker shows a bee on its rail button while the
-card is running or ready, and a clipboard mark when the card is a delegated
-child. The worker stays awake while that card is open. Claimed, spawned, and
-completed board events land in that worker's thread as dim `⚙ kanban` rows.
-Heartbeat events stay off the transcript. A queued profile uses a green spinner; a connecting profile uses a blinking
-yellow orb. Awake profiles use a grey filled orb, and sleeping profiles use an
-empty `○`. Streaming bubbles keep their animated dots.
+The data row and the rail button share one mark. Highest first: a green `?` for
+an approval, a blue filled circle for a finished unread reply, a bee or leaf for
+swarm and delegation work, red braille while stopping, green braille while
+streaming, yellow braille while queued, grey braille while waiting, a red circle
+for a finished error, a blinking yellow circle while connecting, a hollow grey
+circle while asleep, and a filled grey circle while awake and idle. A bee or
+leaf owns the slot; the profile name takes the turn color and the avatar block
+stays the profile color. The blue circle is raised when a turn settles, cleared
+when a new turn starts, and cleared again when you click that profile. Streaming
+bubbles keep their animated dots. A dispatched Kanban worker shows a bee, and a
+delegated child shows a leaf, on its rail button while the card is open. The
+worker stays awake while that card is open. Claimed, spawned, and completed
+board events land in that worker's thread as dim `⚙ kanban` rows. Heartbeat
+events stay off the transcript.
 
 ## Feed and cron
 

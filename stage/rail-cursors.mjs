@@ -118,32 +118,54 @@ export function orderTabsByLastSpeech(roster, bubbles, notifiedAt = null) {
   return entries.map((entry) => entry.row);
 }
 
+const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'];
+const MARK_GREEN = '#2ecc71';
+const MARK_YELLOW = '#FFD700';
+const MARK_BLUE = '#5aa9ff';
+const MARK_RED = '#ff5555';
+
 export function connectingOrbGlyph(tick) {
   return tick % 2 === 0 ? '●' : '';
 }
 
+/** Name tint for a bee or leaf. Empty when the turn is over. */
+export function turnNameColor(status, t = {}) {
+  const raw = String(status || '');
+  if (raw.startsWith('stopping')) return t.error || MARK_RED;
+  if (raw.startsWith('streaming')) return MARK_GREEN;
+  if (raw.startsWith('queued')) return t.primary || MARK_YELLOW;
+  if (raw.startsWith('waiting')) return 'gray';
+  return '';
+}
+
+function mark(glyph, color, dim = false, nameColor = '') {
+  return { glyph, color, dim, nameColor };
+}
+
+/**
+ * One slot. Approval, then unread, then bee or leaf, then the live turn,
+ * then error, connecting, asleep, and idle. The slot is never empty.
+ */
 export function tabIndicator({ status = 'ready', count = 0, needsApproval = false, tick = 0, t = {}, work = '' } = {}) {
-  const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
-  if (needsApproval) return { glyph: '!', color: '#2ecc71', dim: false };
-  if (count > 0) return { glyph: '●', color: '#5aa9ff', dim: false };
-  if (work === 'delegator') return { glyph: '🍃', color: t.primary || '#FFD700', dim: false };
-  if (work === 'swarm') return { glyph: '🐝', color: t.primary || '#FFD700', dim: false };
-  if (status === 'not-ready') return { glyph: '○', color: 'gray', dim: false };
-  if (status === 'error' || status === 'offline') {
-    return { glyph: '●', color: t.error, dim: status === 'offline' };
+  const spinner = SPINNER[Math.abs(Number(tick) || 0) % SPINNER.length];
+  const yellow = t.primary || MARK_YELLOW;
+  const red = t.error || MARK_RED;
+  const raw = String(status || 'ready');
+  if (needsApproval) return mark('?', MARK_GREEN);
+  if (count > 0) return mark('●', MARK_BLUE);
+  if (work === 'delegator' || work === 'swarm') {
+    const nameColor = turnNameColor(raw, t);
+    return mark(work === 'delegator' ? '🍃' : '🐝', nameColor || yellow, false, nameColor);
   }
-  if (String(status).startsWith('queued')) {
-    return { glyph: spinner, color: '#2ecc71', dim: false };
-  }
-  if (status === 'connecting') {
-    return { glyph: connectingOrbGlyph(tick) ? '●  ' : '   ', color: t.primary || '#FFD700', dim: false };
-  }
-  if (status !== 'ready') {
-    return { glyph: '●', color: t.primary || '#FFD700', dim: false };
-  }
-  // A read/ready profile is blank: the blue orb is the unread marker, the
-  // yellow orb is connecting, and a filled grey orb would read as a third state.
-  return { glyph: '', color: 'gray', dim: false };
+  if (raw.startsWith('stopping')) return mark(spinner, red);
+  if (raw.startsWith('streaming')) return mark(spinner, MARK_GREEN);
+  if (raw.startsWith('queued')) return mark(spinner, yellow);
+  if (raw.startsWith('waiting')) return mark(spinner, 'gray');
+  if (raw === 'error' || raw === 'offline') return mark('●', red, raw === 'offline');
+  if (raw === 'connecting') return mark(connectingOrbGlyph(tick) ? '●  ' : '   ', yellow);
+  if (raw === 'not-ready') return mark('○', 'gray');
+  if (raw !== 'ready') return mark(spinner, MARK_GREEN);
+  return mark('●', 'gray');
 }
 
 export const RAIL_MEMBER_INSET = 2;

@@ -20,11 +20,11 @@ import { fetchProfileSettings, skinForProfile, profileTimestamps } from './profi
 import { loadRoomSnapshot, persistRoomState, appendRoomBubble, skinPassAck, displayName, buildTheme, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
 import { DEFAULT_HOME, MAX_STATE_MESSAGES, MAX_LIVE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, UNREAD_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, STATUS_REFRESH_MS } from './stage-config.mjs';
-import { loadUnreadState, saveUnreadState, clearUnreadName } from './unread-store.mjs';
+import { loadUnreadState, saveUnreadState, clearUnreadName, mergeUnreadUpdate } from './unread-store.mjs';
 import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND, feedThreadForProfile } from './room-registry.mjs';
 import { resolveMentions } from './room-protocol.mjs';
 import { bubbleSpeechAt, bubbleNotifyAt } from './rail.mjs';
-import { needsAnimationTick } from './status.mjs';
+import { needsAnimationTick, keptWorkStatus, seedPresenceStatus, isLiveWorkStatus } from './status.mjs';
 import { applyRoomEvents } from './room-events.mjs';
 import { useRoomConnection } from './room-boot.mjs';
 import { useRoomPresence } from './use-room-presence.mjs';
@@ -133,7 +133,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
 
   const [statuses, setStatuses] = React.useState({});
   const [allStatuses, setAllStatuses] = React.useState({});
+  const allStatusesRef = React.useRef({});
+  allStatusesRef.current = allStatuses;
   const [notice, setNotice] = React.useState('');
+  const [detachedApprovals, setDetachedApprovals] = React.useState({});
   const [workerMarks, setWorkerMarks] = React.useState({});
   const [leavesByProfile, setLeavesByProfile] = React.useState({});
   const [historyByProfile, setHistoryByProfile] = React.useState({});
@@ -176,6 +179,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const defaultAgentRef = React.useRef('');
   const seenRef = React.useRef(new Set());
   const finalizedTurnsRef = React.useRef(new Set());
+  const pendingNotifyRef = React.useRef(new Set());
   const pruneSet = React.useCallback((set, limit = 2000) => {
     if (set.size <= limit) return;
     for (const value of set) {
@@ -251,7 +255,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   // The 1 s tick drives spinners, streaming dots, the connecting blink, and
   // boot elapsed time. Run it only while one of those is visible; an idle room
   // re-renders on real state changes instead of once a second.
-  const animateTick = needsAnimationTick({ online, bubbles, statuses, thinking });
+  const animateTick = needsAnimationTick({ online, bubbles, statuses, allStatuses, thinking });
   React.useEffect(() => {
     if (!animateTick) return undefined;
     const timer = setInterval(() => setTick((n) => n + 1), 1000);
@@ -356,6 +360,8 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       resolveUserTargets,
       membersRef,
       finalizedTurnsRef,
+      pendingNotifyRef,
+      statusesRef,
     });
   }, [memberFor, machineBubble, mentionsAny, setLog, viewRef, markAwake, normCron, pruneSet]);
 
@@ -379,6 +385,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       } else if (rowStatus === 'stopping') {
         nextStatuses[m.name] = 'stopping…';
         nextThinking[m.name] = false;
+      } else if (rowStatus === 'waiting') {
+        nextStatuses[m.name] = 'waiting…';
+        nextThinking[m.name] = false;
       } else {
         nextStatuses[m.name] = 'streaming…';
         nextThinking[m.name] = true;
@@ -387,8 +396,26 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       if (row.tool) nextTools[m.name] = { name: row.tool, started_at: (row.progress_at || Date.now() / 1000) * 1000 };
       nextMetrics[m.name] = { startedAt: (row.started_at || Date.now() / 1000) * 1000, chars: 0, tps: 0 };
     }
+    const pendingNames = new Set();
+    for (const bubble of bubblesRef.current || []) {
+      if (bubble && bubble.done === false && bubble.speaker) pendingNames.add(bubble.speaker);
+    }
     for (const b of botsRef.current) {
       if (nextStatuses[b.name]) continue;
+      const prior = statusesRef.current[b.name] || allStatusesRef.current[b.name];
+      const kept = keptWorkStatus(prior, pendingNames.has(b.name));
+      if (kept) {
+        nextStatuses[b.name] = kept;
+        nextThinking[b.name] = kept !== 'queued…' && kept !== 'stopping…';
+        continue;
+      }
+      // An empty driver frame is not proof the work ended. A click opens the
+      // thread and the first poll is often empty; keep the green braille.
+      if (activity.length === 0 && isLiveWorkStatus(prior)) {
+        nextStatuses[b.name] = prior;
+        nextThinking[b.name] = !String(prior).startsWith('queued') && prior !== 'stopping…';
+        continue;
+      }
       nextStatuses[b.name] = isAwake(presenceRef.current, b.profile) ? 'ready' : 'not-ready';
     }
     setStatuses(nextStatuses);
@@ -1019,7 +1046,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         const statusesNext = {};
         for (const bot of botEntries) {
           runtimesNext[bot.name] = { model: bot.modelHint };
-          statusesNext[bot.name] = bot.primary ? 'ready' : 'not-ready';
+          statusesNext[bot.name] = seedPresenceStatus(
+            allStatusesRef.current[bot.name],
+            !!bot.primary,
+          );
         }
         setRuntimes(runtimesNext);
         setStatuses(statusesNext);
@@ -1139,7 +1169,10 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         setRoster(roomRoster);
         const presenceStatuses = {};
         for (const row of roomRoster) {
-          presenceStatuses[row.name] = isAwake(presence, row.profile) ? 'ready' : 'not-ready';
+          presenceStatuses[row.name] = seedPresenceStatus(
+            allStatusesRef.current[row.name],
+            isAwake(presence, row.profile),
+          );
         }
         setStatuses(presenceStatuses);
         setAllStatuses((prev) => ({ ...prev, ...presenceStatuses }));
@@ -1285,6 +1318,29 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
             if (update.statuses && Object.keys(update.statuses).length) {
               setAllStatuses((prev) => ({ ...prev, ...update.statuses }));
             }
+            if (update.unread) {
+              setUnread((prev) => {
+                const next = mergeUnreadUpdate(prev, update.unread);
+                if (next === prev) return prev;
+                saveUnreadState(UNREAD_STATE_PATH, next);
+                setNotifiedAt((times) => {
+                  const stamped = { ...times };
+                  for (const name of Object.keys(next)) {
+                    if ((prev[name] || 0) < next[name]) stamped[name] = Date.now();
+                  }
+                  return stamped;
+                });
+                return next;
+              });
+            }
+            if (update.threadId) {
+              setDetachedApprovals((prev) => {
+                const names = Array.isArray(update.approvals) ? update.approvals : [];
+                const current = prev[update.threadId] || [];
+                if (current.length === names.length && current.every((name, i) => name === names[i])) return prev;
+                return { ...prev, [update.threadId]: names };
+              });
+            }
           },
         });
         backgroundThreadsRef.current.set(roomId, bg);
@@ -1361,6 +1417,12 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     bg.stop();
     backgroundThreadsRef.current.delete(threadId);
     if (parked?.client) parkedRoomsRef.current.set(threadId, parked);
+    setDetachedApprovals((prev) => {
+      if (!prev[threadId]) return prev;
+      const next = { ...prev };
+      delete next[threadId];
+      return next;
+    });
   }, []);
 
   return {
@@ -1375,6 +1437,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     leavesByProfile, historyByProfile, workersByProfile, delegatedByProfile, cronByProfile, rooms: registryRooms,
     threadUnread: threadMaps.unread, threadLastAt: threadMaps.lastAt,
     queues, gates: gatesRef.current, capacity, threads: threadList, activity, workerMarks,
+    detachedApprovalNames: Object.values(detachedApprovals).flat(),
     threadId: threadIdRef.current, launchThreadId, markThreadSwitch, stopBackgroundThread,
     promptSize: () => clientRef.current?.promptLedger?.last() || null,
     boardState: () => boardSummary(kanbanDbPath(DEFAULT_HOME), threadIdRef.current || resolvedThreadId),

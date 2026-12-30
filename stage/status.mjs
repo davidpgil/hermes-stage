@@ -13,7 +13,7 @@
  * re-render once per second.
  */
 export function needsAnimationTick({
-  online = true, bubbles = [], statuses = {}, thinking = {},
+  online = true, bubbles = [], statuses = {}, thinking = {}, allStatuses = {},
 } = {}) {
   if (!online) return true;
   if (Array.isArray(bubbles) && bubbles.some((b) => b && b.done === false)) return true;
@@ -23,7 +23,38 @@ export function needsAnimationTick({
     if (raw === '') continue;
     return true;
   }
-  return Object.values(thinking || {}).some(Boolean);
+  return Object.values(thinking || {}).some(Boolean)
+    || Object.values(allStatuses || {}).some((status) => {
+      const raw = String(status || '');
+      return raw !== '' && raw !== 'ready' && raw !== 'not-ready' && raw !== 'offline' && raw !== 'error';
+    });
+}
+
+/**
+ * A sparse driver snapshot must not retire a turn that is still open.
+ * Returns the status to keep, or '' when the caller should apply idle/asleep.
+ */
+export function keptWorkStatus(previous, pending) {
+  if (!pending) return '';
+  const prev = String(previous || '');
+  if (prev && prev !== 'ready' && prev !== 'not-ready' && prev !== 'offline' && prev !== 'error') return prev;
+  return 'streaming…';
+}
+
+/** Green braille, yellow streaming orb, and connecting blink are live work. */
+export function isLiveWorkStatus(status) {
+  const raw = String(status || '');
+  return raw.startsWith('queued')
+    || raw.startsWith('streaming')
+    || raw.startsWith('stopping')
+    || raw.startsWith('waiting')
+    || raw === 'connecting';
+}
+
+/** Room boot must not replace a live mark with idle grey or asleep. */
+export function seedPresenceStatus(prior, awake) {
+  if (isLiveWorkStatus(prior)) return String(prior);
+  return awake ? 'ready' : 'not-ready';
 }
 
 export function resolveStatusSource(bots, roster, focusName) {

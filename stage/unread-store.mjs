@@ -30,6 +30,21 @@ export function clearUnreadName(unread, name) {
   return next;
 }
 
+/** Keep the higher count. A detached reply must raise a mark the open room does not already have. */
+export function mergeUnreadUpdate(prev, incoming) {
+  const base = prev && typeof prev === 'object' ? prev : {};
+  const next = { ...base };
+  let changed = false;
+  for (const [name, value] of Object.entries(incoming || {})) {
+    const n = Math.floor(Number(value) || 0);
+    if (!name || n <= 0) continue;
+    if ((next[name] || 0) >= n) continue;
+    next[name] = n;
+    changed = true;
+  }
+  return changed ? next : base;
+}
+
 export function loadUnreadState(path) {
   if (!path) return { version: UNREAD_STATE_VERSION, unread: {} };
   try {

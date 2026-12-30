@@ -97,7 +97,26 @@ export function peerDmLine(senderName, targetProfile, roster = []) {
   return `${sender} messages ${target}`;
 }
 
-/** Classify one feed row: 'speech' | 'cron' | 'automation' | null. */
+/** Automation marks at once. Assistant and cron replies wait until the text stops growing. */
+export function feedUnreadDecision(pending, profile, message) {
+  if (!feedNotifies(message)) return 'skip';
+  if (feedKind(message) === 'automation') return 'mark';
+  const id = Number(message && message.id) || 0;
+  const length = String((message && message.content) || '').length;
+  const prev = pending[profile];
+  if (prev && prev.id === id && prev.length === length) {
+    delete pending[profile];
+    return 'mark';
+  }
+  pending[profile] = { id, length };
+  return 'wait';
+}
+export function feedNotifies(message) {
+  const kind = feedKind(message);
+  if (kind === 'automation') return true;
+  if (kind === 'cron' && message && message.role === 'user') return false;
+  return kind === 'speech' || kind === 'cron';
+}
 export function feedKind(row) {
   if (!row) return null;
   // A cron session's assistant row is the job's report, not ordinary speech:
@@ -638,6 +657,8 @@ export function startProfileFeed({
   const cursors = state.cursors && typeof state.cursors === 'object' && !Array.isArray(state.cursors)
     ? state.cursors
     : {};
+  const pendingStable = {};
+  const shownFeed = new Set();
   let stopped = false;
   let timer = null;
   const reported = new Set();
@@ -683,10 +704,26 @@ export function startProfileFeed({
             profile,
           });
           const add = shouldAdd ? shouldAdd(bubble) : true;
-          if (add) {
-            const stored = addBubble(bubble);
-            if (stored !== false) markUnread?.(row.name, bubble.at);
+          const tailId = rows.length ? rows[rows.length - 1].id : null;
+          const openTail = message.id === tailId
+            && (kind === 'speech' || (kind === 'cron' && message.role === 'assistant'));
+          const decision = openTail
+            ? feedUnreadDecision(pendingStable, profile, message)
+            : (feedNotifies(message) ? 'mark' : 'skip');
+          const key = `${profile}:${message.id}`;
+          let stored = false;
+          if (!shownFeed.has(key)) {
+            stored = add ? addBubble(bubble) : false;
+            if (stored !== false) shownFeed.add(key);
+          } else {
+            stored = true;
           }
+          const confirmed = decision === 'mark' && feedKind(message) !== 'automation';
+          if (decision === 'mark' && (stored !== false || confirmed) && shownFeed.has(key)) {
+            markUnread?.(row.name, bubble.at);
+          }
+          if (decision === 'wait' && stored === false) delete pendingStable[profile];
+          if (decision === 'wait' && pendingStable[profile]) return;
         }
       }
       cursors[profile] = { ts: Number(message.timestamp || 0), id: Number(message.id || 0) };

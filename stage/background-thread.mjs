@@ -11,8 +11,30 @@
  */
 import { loadRoomSnapshot, persistRoomState, applyTurnStream, finalizeTurnBubble, turnBubbleId } from './stage-model.mjs';
 import { applyRoomEvents } from './room-events.mjs';
+import { keptWorkStatus } from './status.mjs';
 
 const POLL_MS = 500;
+
+export function activityMark(status) {
+  const raw = String(status || 'running');
+  if (raw === 'queued') return 'queued…';
+  if (raw === 'stopping') return 'stopping…';
+  if (raw === 'waiting') return 'waiting…';
+  return 'streaming…';
+}
+
+export function approvalNamesFromState(state, memberMap) {
+  const actions = state && state.driver_status && Array.isArray(state.driver_status.pending_actions)
+    ? state.driver_status.pending_actions
+    : [];
+  const names = [];
+  for (const action of actions) {
+    if (!action || action.kind !== 'approval') continue;
+    const member = memberMap.get(action.member_id);
+    if (member && member.name) names.push(member.name);
+  }
+  return names;
+}
 
 function memberKey(member) {
   if (!member) return '';
@@ -115,6 +137,8 @@ export function startBackgroundThread({
     }
   }
   const finalized = new Set();
+  const pendingNotify = new Set();
+  const liveStatus = {};
   for (const bubble of log) {
     if (bubble && bubble.done && bubble.turnId) finalized.add(String(bubble.turnId));
   }
@@ -168,6 +192,8 @@ export function startBackgroundThread({
         resolveUserTargets: () => [],
         membersRef: { current: memberMap },
         finalizedTurnsRef: { current: finalized },
+        pendingNotifyRef: { current: pendingNotify },
+        statusesRef: { current: liveStatus },
       });
       persistRoomState(log, {
         members: [...memberMap.values()].map((m) => ({ profile: m.profile, name: m.name })),
@@ -181,12 +207,37 @@ export function startBackgroundThread({
       for (const row of activity) {
         const member = memberMap.get(row.member_id);
         if (!member) continue;
-        statusPatch[member.name] = String(row.status || 'running') === 'queued' ? 'queued…' : 'streaming…';
+        statusPatch[member.name] = activityMark(row.status);
       }
       if (!activity.length) {
-        for (const member of memberMap.values()) statusPatch[member.name] = 'ready';
+        const pending = new Set();
+        for (const bubble of log) {
+          if (bubble && bubble.done === false && bubble.speaker) pending.add(bubble.speaker);
+        }
+        if (client && client.active && client.active.size > 0) {
+          for (const turn of client.active.values()) {
+            const id = turn && (turn.member_id || turn.memberId
+              || (turn.member && (turn.member.member_id || turn.member.memberId)));
+            const member = id ? memberMap.get(String(id)) : null;
+            if (member) pending.add(member.name);
+          }
+          if (pending.size === 0) {
+            for (const member of memberMap.values()) pending.add(member.name);
+          }
+        }
+        for (const member of memberMap.values()) {
+          const kept = keptWorkStatus(statusPatch[member.name], pending.has(member.name));
+          statusPatch[member.name] = kept || 'ready';
+        }
       }
-      onUpdate({ threadId, unread: unreadMap, statuses: statusPatch });
+      for (const key of Object.keys(liveStatus)) delete liveStatus[key];
+      Object.assign(liveStatus, statusPatch);
+      onUpdate({
+        threadId,
+        unread: unreadMap,
+        statuses: statusPatch,
+        approvals: approvalNamesFromState(state, memberMap),
+      });
     }
     const hasPending = log.some((bubble) => bubble && bubble.done === false);
     const activity = state && state.driver_status && Array.isArray(state.driver_status.member_activity)

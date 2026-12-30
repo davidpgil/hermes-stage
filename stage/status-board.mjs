@@ -6,6 +6,7 @@ import { fitText } from './text-utils.mjs';
 import { activeToolLabel } from './tool-labels.mjs';
 import { useClickArea } from './click-area.mjs';
 import { scrollbarLines } from './transcript-model.mjs';
+import { tabIndicator } from './rail-cursors.mjs';
 
 export function StagePanelBar({ focusedName, total, view, t, columns, version }) {
   const width = Math.max(10, columns - 2);
@@ -46,35 +47,27 @@ export function statusModelLabel(runtime, modelHint = '') {
   return [model || '—', effort, fast].filter(Boolean).join(' ');
 }
 
-export function statusActivity(status, { hasApproval = false, unreadCount = 0, tick = 0, t = {} } = {}) {
-  const spinner = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'][tick % 8];
+export function statusActivity(status, { hasApproval = false, unreadCount = 0, tick = 0, t = {}, work = '' } = {}) {
+  const mark = tabIndicator({
+    status, count: unreadCount, needsApproval: hasApproval, tick, t, work,
+  });
   const raw = String(status || '');
-  if (hasApproval) return { glyph: '!', label: 'approval', color: t.ok || '#2ecc71', busy: false };
-  if (raw === 'error') return { glyph: '●', label: 'error', color: t.error || '#ff5555', busy: false };
-  // A notification orb outranks the sleeping/connecting state, matching the rail.
-  if (unreadCount > 0) {
-    return { glyph: '●', label: 'unread', color: '#5aa9ff', busy: false };
-  }
-  if (raw === 'not-ready' || raw === 'offline') {
-    return {
-      glyph: '○',
-      label: raw === 'offline' ? 'offline' : 'asleep',
-      color: 'gray',
-      busy: false,
-    };
-  }
-  if (raw === 'connecting') {
-    return { glyph: tick % 2 === 0 ? '●  ' : '   ', label: 'connecting', color: t.primary || '#FFD700', busy: false };
-  }
-  if (raw !== 'ready') {
-    return {
-      glyph: spinner,
-      label: raw.replace(/…$/, ''),
-      color: t.primary || '#FFD700',
-      busy: true,
-    };
-  }
-  return { glyph: '', label: 'ready', color: t.muted, busy: false };
+  let label = 'ready';
+  if (hasApproval) label = 'approval';
+  else if (unreadCount > 0) label = 'unread';
+  else if (raw.startsWith('stopping')) label = 'stopping';
+  else if (raw.startsWith('streaming')) label = 'streaming';
+  else if (raw.startsWith('queued')) label = 'queued';
+  else if (raw.startsWith('waiting')) label = 'waiting';
+  else if (raw === 'error') label = 'error';
+  else if (raw === 'offline') label = 'offline';
+  else if (raw === 'connecting') label = 'connecting';
+  else if (raw === 'not-ready') label = 'asleep';
+  else if (raw && raw !== 'ready') label = raw.replace(/…$/, '');
+  const busy = /^(stopping|streaming|queued|waiting)/.test(raw);
+  return {
+    glyph: mark.glyph, label, color: mark.color, busy, nameColor: mark.nameColor || '',
+  };
 }
 
 function ctxBar(pct, w = 10) {
@@ -210,6 +203,7 @@ export function StatusDataRow({
   capacityInfo,
   modelHint,
   hasApproval,
+  work,
   focused,
   tick,
 }) {
@@ -233,7 +227,7 @@ export function StatusDataRow({
   const pctText = pct !== null ? `${estimated}${pct}%` : '';
   const barColor = ctxBarColor(pct, t);
   const model = fitText(statusModelLabel(runtime, modelHint), Math.max(8, columns - 30));
-  const activity = statusActivity(status, { hasApproval, unreadCount, tick, t });
+  const activity = statusActivity(status, { hasApproval, unreadCount, tick, t, work });
   const busy = activity.busy;
   const now = Date.now();
 
@@ -475,8 +469,10 @@ export function ActivityPanel({ activity, t, columns, maxRows = 8 }) {
   const shown = rows.slice(0, maxRows);
   const more = rows.length - shown.length;
   const lines = shown.map((row) => {
-    const glyph = row.work === 'swarm' ? '🐝' : row.work === 'delegator' ? '🍃'
-      : row.status === 'streaming…' || row.status === 'running' ? '●' : row.status === 'ready' ? '○' : '·';
+    const mark = tabIndicator({
+      status: row.status, work: row.work, tick: 0, t,
+    });
+    const glyph = mark.glyph;
     const tool = row.tool ? ` · ${row.tool}` : '';
     const group = row.group ? ` · ${row.group}` : '';
     return `${glyph} ${row.name} · ${row.status}${tool}${group}`;

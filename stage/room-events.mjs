@@ -34,12 +34,29 @@ export function applyRoomEvents(events, ctx) {
     resolveUserTargets,
     membersRef,
     finalizedTurnsRef,
+    pendingNotifyRef,
+    statusesRef,
   } = ctx;
 
   const ops = [];
   const toolOps = [];
   const statusPatch = {};
   const thinkPatch = {};
+  const notify = pendingNotifyRef && pendingNotifyRef.current ? pendingNotifyRef.current : new Set();
+  if (pendingNotifyRef && !pendingNotifyRef.current) pendingNotifyRef.current = notify;
+  const isArriving = (name) => {
+    const raw = String(
+      statusPatch[name]
+      || (statusesRef && statusesRef.current && statusesRef.current[name])
+      || '',
+    );
+    return raw.startsWith('streaming') || raw.startsWith('queued')
+      || raw.startsWith('stopping') || raw.startsWith('waiting');
+  };
+  const raiseUnread = (name, at) => {
+    setUnread((prev) => ({ ...prev, [name]: (prev[name] || 0) + 1 }));
+    setNotifiedAt((prev) => ({ ...prev, [name]: at }));
+  };
   const appendBubble = (bubble) => ops.push({ kind: 'append', bubble });
   for (const ev of events) {
     if (!ev || !ev.event_id || seenRef.current.has(ev.event_id)) continue;
@@ -118,8 +135,6 @@ export function applyRoomEvents(events, ctx) {
           auto: false,
         });
       }
-      statusPatch[m.name] = 'streaming…';
-      thinkPatch[m.name] = true;
       toolOps.push({ kind: 'clear', memberName: m.name });
       // A member reply that cites a peer pulls the peer into the thread
       // (cap GROUP_CAP), so the peer answers in the same shared transcript.
@@ -127,12 +142,13 @@ export function applyRoomEvents(events, ctx) {
         ? payload.peer_targets.filter((p) => typeof p === 'string' && p)
         : [];
       if (cited.length) void extendThreadRef.current?.(cited);
-      if (at > bootAtRef.current) {
-        markAwake(m.profile);
-        if (viewRef.current !== m.name && payload.passed !== true) {
-          setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
-          setNotifiedAt((prev) => ({ ...prev, [m.name]: at }));
-        }
+      if (at > bootAtRef.current) markAwake(m.profile);
+      // The text event can land while the transcript is still arriving.
+      // Remember a finished non-pass reply and raise the blue mark only when
+      // the turn settles. A row with no turn id is already complete.
+      if (at > bootAtRef.current && payload.passed !== true && payload.interrupted !== true) {
+        if (payload.turn_id) notify.add(m.name);
+        else if (!isArriving(m.name)) raiseUnread(m.name, at);
       }
       continue;
     }
@@ -158,10 +174,6 @@ export function applyRoomEvents(events, ctx) {
       if (m) {
         if (at > bootAtRef.current) {
           markAwake(m.profile);
-          if (viewRef.current !== m.name) {
-            setUnread((prev) => ({ ...prev, [m.name]: (prev[m.name] || 0) + 1 }));
-            setNotifiedAt((prev) => ({ ...prev, [m.name]: at }));
-          }
         }
       }
       continue;
@@ -215,7 +227,16 @@ export function applyRoomEvents(events, ctx) {
       if (m) {
         statusPatch[m.name] = 'streaming…';
         thinkPatch[m.name] = true;
-        if (at > bootAtRef.current) markAwake(m.profile);
+        notify.delete(m.name);
+        if (at > bootAtRef.current) {
+          markAwake(m.profile);
+          setUnread((prev) => {
+            if (!prev || !prev[m.name]) return prev;
+            const next = { ...prev };
+            delete next[m.name];
+            return next;
+          });
+        }
         if (payload.turn_id != null) {
           ops.push({
             kind: 'stream', turnId: payload.turn_id, member: m, at,
@@ -228,9 +249,14 @@ export function applyRoomEvents(events, ctx) {
     if (ev.kind === 'turn.settled') {
       const m = memberFor(payload.member_id);
       if (m) {
-        statusPatch[m.name] = payload.status === 'queued' ? 'queued…' : 'ready';
+        const queued = payload.status === 'queued';
+        statusPatch[m.name] = queued ? 'queued…' : 'ready';
         thinkPatch[m.name] = false;
         toolOps.push({ kind: 'clear', memberName: m.name });
+        if (!queued && notify.has(m.name)) {
+          notify.delete(m.name);
+          if (at > bootAtRef.current) raiseUnread(m.name, at);
+        }
       }
       continue;
     }
@@ -246,7 +272,7 @@ export function applyRoomEvents(events, ctx) {
         ),
         retryProfile: payload.retryable === true && m ? m.profile : '',
       });
-      if (m) { statusPatch[m.name] = 'error'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
+      if (m) { statusPatch[m.name] = 'error'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); notify.delete(m.name); }
       continue;
     }
     if (ev.kind === 'turn.cancelled') {
@@ -254,13 +280,13 @@ export function applyRoomEvents(events, ctx) {
       if (payload.turn_id) { finalizedTurnsRef.current.add(payload.turn_id); pruneSet(finalizedTurnsRef.current); }
       if (payload.turn_id != null) ops.push({ kind: 'dropTurn', turnId: payload.turn_id });
       appendBubble(machineBubble(`⏹ ${m ? m.name : 'member'}: cancelled — ${payload.reason || 'stopped'}; send the message again`, ev.event_id, at));
-      if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
+      if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); notify.delete(m.name); }
       continue;
     }
     if (ev.kind === 'turn.deferred') {
       const m = memberFor(payload.member_id);
       appendBubble(machineBubble(`⏸ ${m ? m.name : 'member'}: deferred — ${payload.reason || 'waiting'}`, ev.event_id, at));
-      if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); }
+      if (m) { statusPatch[m.name] = 'ready'; thinkPatch[m.name] = false; toolOps.push({ kind: 'clear', memberName: m.name }); notify.delete(m.name); }
       continue;
     }
     if (ev.kind === 'room.activity') {
