@@ -47,6 +47,10 @@ export function acknowledgementFor(bot) {
 }
 
 let mouseTrackingEnabled = false;
+let inkInstance = null;
+let terminalRestored = false;
+
+export const TERMINAL_RESTORE = '\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1015l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[0m';
 
 function enableMouseTracking() {
   if (mouseTrackingEnabled) return;
@@ -55,10 +59,18 @@ function enableMouseTracking() {
   mouseTrackingEnabled = true;
 }
 
-function disableMouseTracking() {
-  if (!mouseTrackingEnabled) return;
-  process.stdout.write('\x1b[?1006l\x1b[?1002l\x1b[?1000l');
+function restoreTerminal() {
+  if (terminalRestored) return;
+  terminalRestored = true;
   mouseTrackingEnabled = false;
+  try {
+    if (process.stdin.isTTY && typeof process.stdin.setRawMode === 'function') {
+      process.stdin.setRawMode(false);
+    }
+  } catch { /* raw mode is already off */ }
+  try {
+    process.stdout.write(`\x1b[?1049l\x1b[?2026l${TERMINAL_RESTORE}`);
+  } catch { /* the terminal is already gone */ }
 }
 
 function main() {
@@ -84,13 +96,13 @@ function main() {
     try { flushThreadSaves(); } catch {}
     try { abortGatewaySocket(); } catch {}
     try { releaseLock(); } catch {}
-    disableMouseTracking();
+    restoreTerminal();
   });
   const cleanup = (code = 1) => {
+    restoreTerminal();
     try { flushThreadSaves(); } catch {}
     try { releaseLock(); } catch {}
     try { abortGatewaySocket(); } catch {}
-    try { disableMouseTracking(); } catch {}
     process.exit(code);
   };
   for (const sig of ['SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGABRT']) {
@@ -111,15 +123,14 @@ function main() {
   // visible blink, especially when widening the terminal.
   enableMouseTracking();
   try {
-    let inkInstance = null;
     let redrawNonce = 0;
     const redraw = () => {
       if (!inkInstance) return;
       inkInstance.clear();
       redrawNonce += 1;
-      inkInstance.rerender(h(Stage, { redraw, redrawNonce }));
+      inkInstance.rerender(h(Stage, { redraw, redrawNonce, onExit: (code) => cleanup(code ?? 0) }));
     };
-    inkInstance = render(h(Stage, { redraw, redrawNonce: 0 }), {
+    inkInstance = render(h(Stage, { redraw, redrawNonce: 0, onExit: (code) => cleanup(code ?? 0) }), {
       alternateScreen: true,
       incrementalRendering: true,
       exitOnCtrlC: false,

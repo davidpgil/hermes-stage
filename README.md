@@ -23,7 +23,7 @@ CLI plugin loader and may report that `stage` is not a command.
 - Click or drag the transcript scrollbar to scroll; Alt+click a colored segment jumps to that profile's latest bubble.
 - Click a leaf sub-row to open its reasoning panel; the leaf composer asks the parent profile to steer it.
 - The leaf history panel scrolls with PgUp/PgDn, the wheel, or its own scrollbar.
-- `/quit` exits and drops the gateway socket.
+- `/quit` and `/exit` exit and drop the gateway socket. Ctrl+C restores the terminal before exit.
 
 Optional roster filter:
 
@@ -78,7 +78,7 @@ Test-only:
 
 No native build toolchain is required.
 
-Current release: **1.23.5**
+Current release: **1.23.6**
 
 [Changelog](CHANGELOG.md) · [docs/index.md](docs/index.md) · [Getting started](docs/getting-started.md) · [Using Stage](docs/using-stage.md) · [Configuration](docs/configuration.md) · [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Security](docs/security.md)
 

@@ -7,6 +7,7 @@ import { activeToolLabel } from './tool-labels.mjs';
 import { useClickArea } from './click-area.mjs';
 import { scrollbarLines } from './transcript-model.mjs';
 import { tabIndicator } from './rail-cursors.mjs';
+import { isManualCron, MANUAL_CRON_GLYPH } from './cron-watch.mjs';
 
 export function StagePanelBar({ focusedName, total, view, t, columns, version }) {
   const width = Math.max(10, columns - 2);
@@ -698,34 +699,86 @@ export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 1
  * Read-only cron panel: the profile's scheduled jobs, their schedule, and the
  * next run. Scrolls with PgUp/PgDn and Shift+Up/Down.
  */
-export function CronPanel({ jobs, profile, t, columns, maxRows = 12, scroll = 0 }) {
+export function CronPanel({
+  jobs, profile, t, columns, maxRows = 12, scroll = 0,
+  selectedId = '', onSelect = null, registerClickArea = null,
+}) {
   const width = Math.max(10, columns - 2);
   const all = Array.isArray(jobs) ? jobs : [];
   const total = all.length;
+  const selected = selectedId ? all.find((job) => String(job.id || job.name) === String(selectedId)) : null;
+  const ref = React.useRef(null);
   const start = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - maxRows)));
-  const list = all.slice(start, start + maxRows);
+  const list = selected ? [] : all.slice(start, start + maxRows);
+  const rowSpans = list.map((job) => (isManualCron(job) ? 1 : 2));
+  let cursor = 2;
+  const hitRows = rowSpans.map((span, i) => {
+    const entry = { start: cursor, rows: span, index: start + i };
+    cursor += span;
+    return entry;
+  });
+  useClickArea(ref, {
+    key: 'cron-list',
+    kind: 'panel',
+    registerClickArea: selected ? undefined : registerClickArea,
+    build: () => ({
+      rows: hitRows,
+      onSelect: (index) => onSelect?.(all[index]),
+    }),
+    deps: [list.length, start, total, onSelect, selectedId],
+  });
+  if (selected) {
+    const manual = isManualCron(selected);
+    const title = manual ? 'manual' : (selected.name || selected.id || 'job');
+    const schedule = manual ? 'manual' : (selected.schedule || '—');
+    const state = selected.enabled === false ? 'disabled' : (selected.state || 'scheduled');
+    const next = selected.next_run_at ? String(selected.next_run_at).replace('T', ' ').slice(0, 16) : '—';
+    const prompt = String(selected.prompt || '').trim();
+    const body = prompt || 'no prompt';
+    return React.createElement(Box, {
+      width, flexDirection: 'column', flexShrink: 0, borderStyle: 'round', borderColor: t.border, paddingX: 1,
+    },
+      React.createElement(Text, { color: t.primary, bold: true, wrap: 'truncate-end' },
+        `⏰ cron · ${profile || 'profile'} · ${total} job${total === 1 ? '' : 's'}`),
+      React.createElement(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
+        'Escape returns to the list'),
+      React.createElement(Text, { color: t.text, wrap: 'truncate-end' },
+        manual ? `${MANUAL_CRON_GLYPH} manual` : title),
+      manual && selected.name
+        ? React.createElement(Text, { color: t.text, wrap: 'wrap' }, selected.name)
+        : null,
+      React.createElement(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
+        `${schedule} · ${state} · next ${next}`),
+      React.createElement(Text, { color: t.text, wrap: 'wrap' }, body));
+  }
   const rows = [];
   rows.push(React.createElement(Text, {
     color: t.primary, bold: true, wrap: 'truncate-end',
   }, `⏰ cron · ${profile || 'profile'} · ${total} job${total === 1 ? '' : 's'}`));
   rows.push(React.createElement(Text, {
     color: t.muted, dimColor: true, wrap: 'truncate-end',
-  }, `PgUp/PgDn scroll · ${total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0'}`));
-  for (const job of list) {
+  }, `click a job · ${total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0'}`));
+  list.forEach((job, i) => {
     const state = job.enabled === false ? 'disabled' : (job.state || 'scheduled');
     const next = job.next_run_at ? String(job.next_run_at).replace('T', ' ').slice(0, 16) : '—';
+    if (isManualCron(job)) {
+      rows.push(React.createElement(Text, {
+        key: `cron-${i}`, color: t.text, wrap: 'truncate-end',
+      }, `${MANUAL_CRON_GLYPH} manual`));
+      return;
+    }
     rows.push(React.createElement(Text, {
-      color: t.text, wrap: 'truncate-end',
+      key: `cron-name-${i}`, color: t.text, wrap: 'truncate-end',
     }, `  ${job.name || job.id || 'job'}`));
     rows.push(React.createElement(Text, {
-      color: t.muted, dimColor: true, wrap: 'truncate-end',
+      key: `cron-when-${i}`, color: t.muted, dimColor: true, wrap: 'truncate-end',
     }, `    ${job.schedule || '—'} · ${state} · next ${next}`));
-  }
+  });
   if (!list.length) {
     rows.push(React.createElement(Text, { color: t.muted, dimColor: true }, 'no cron jobs'));
   }
   return React.createElement(Box, {
-    width, flexDirection: 'column', flexShrink: 0, borderStyle: 'round', borderColor: t.border, paddingX: 1,
+    ref, width, flexDirection: 'column', flexShrink: 0, borderStyle: 'round', borderColor: t.border, paddingX: 1,
   }, ...rows);
 }
 

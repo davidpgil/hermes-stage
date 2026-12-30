@@ -71,7 +71,7 @@ const h = React.createElement;
 
 
 
-function Stage({ redraw } = {}) {
+function Stage({ redraw, onExit } = {}) {
   const app = useApp();
   const { stdin } = useStdin();
   const { columns, rows } = useWindowSize();
@@ -82,6 +82,7 @@ function Stage({ redraw } = {}) {
   const [delegatedTarget, setDelegatedTarget] = React.useState(null);
   const [delegatedListTarget, setDelegatedListTarget] = React.useState(null);
   const [cronTarget, setCronTarget] = React.useState(null);
+  const [cronDetailId, setCronDetailId] = React.useState('');
   const [activeRoomId, setActiveRoomId] = React.useState(ROOM_ID);
   const [titleScreenOpen, setTitleScreenOpen] = React.useState(true);
   const pendingTitleEnterRef = React.useRef(false);
@@ -1055,6 +1056,7 @@ function Stage({ redraw } = {}) {
 
   const openCron = React.useCallback((profile, key) => {
     setCronTarget(profile);
+    setCronDetailId('');
     setView('cron');
     setScrollUp(0);
     setPanelScroll(0);
@@ -1274,6 +1276,15 @@ function Stage({ redraw } = {}) {
       acceptSlashItem,
       menuKind,
       setSlashOpen,
+      closeCronDetail: () => {
+        if (!cronDetailId) return false;
+        setCronDetailId('');
+        return true;
+      },
+      leave: (code = 0) => {
+        if (typeof onExit === 'function') onExit(code);
+        else app.exit();
+      },
       tabCursor,
       lensKey,
       activateRailKey,
@@ -1535,6 +1546,9 @@ function Stage({ redraw } = {}) {
       columns: bodyWidth,
       maxRows: Math.max(4, contentViewportHeight - 4),
       scroll: panelScroll,
+      selectedId: cronDetailId,
+      registerClickArea,
+      onSelect: (job) => setCronDetailId(String(job?.id || job?.name || '')),
     })
     : null;
 

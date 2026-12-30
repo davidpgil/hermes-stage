@@ -79,8 +79,9 @@ worker session reasoning; the sub-row appears only for a bee-marked profile. A `
 cards; selecting a card opens the per-card panel with the card id, title,
 status, parent, tenant, session id, and any worker messages. An archived card
 that never ran shows `session none (card archived before run)`. The row is a
-card shortcut, not a chat participant. A `⏰ cron · N` sub-row opens a read-only
-list of the profile's scheduled jobs with schedule, state, and next run. The
+card shortcut, not a chat participant. A `⏰ cron` sub-row opens a read-only
+list of the profile's scheduled jobs. The header shows the job count. A manual
+job is `💪 manual`; its title and prompt open when the row is selected. The
 history, worker, delegated-list, and cron panels scroll with PgUp/PgDn and
 Shift+Up/Down; the header shows the visible range. The delegated list reads the
 live board, so it remains available while the cards exist. The leaf history
@@ -215,7 +216,7 @@ reply or round budget.
   live turn. Queue `list`, `edit`, `rm`, `move`, and `clear` are not available
   in Stage; use the profile chat.
 - **`/`** opens the command menu for the focused profile: executable gateway
-  commands, Stage rows (`/queue`, `/statusbar`, `/quit`, `/stop`, `/stage swarm`),
+  commands, Stage rows (`/queue`, `/statusbar`, `/quit`, `/exit`, `/stop`, `/stage swarm`),
   client-run rows (`/paste`, `/image`, `/copy`), and that profile's skills.
   STAGE uses the focused profile; a lens uses that member. Selecting a skill
   row inserts its command; add an instruction and press Enter. Stage resolves
@@ -238,7 +239,7 @@ reply or round budget.
   message. **`/copy [N]`** copies the profile's most recent reply (or the Nth
   most recent) to the clipboard.
 - **`/statusbar [on|off|top|bottom]`** toggles or moves the focused data row.
-  **`/quit`** exits and drops the gateway socket at once. Typing `/` in STAGE lists the focused profile's catalog
+  **`/quit`** and **`/exit`** exit and drop the gateway socket at once. Ctrl+C does the same after restoring the terminal. Typing `/` in STAGE lists the focused profile's catalog
   plus Stage-local commands, without switching to a profile lens.
 - **`/stage rooms`** lists the registry rooms with their member counts;
   **`/stage rooms <id>`** switches the active room.
@@ -363,8 +364,9 @@ around it stay plugin-side.
 - **Cron:** due jobs wake their profile, and reports appear through the feed.
   Cron scans every roster profile, so a sleeping profile wakes when its job enters
   the lead window regardless of visibility or focus. The gateway runs the job.
-  The profile's `⏰ cron · N` row opens a read-only list of its scheduled jobs
-  with schedule, state, and next run.
+  The profile's `⏰ cron` row opens a read-only list of its scheduled jobs.
+  The header shows the count. Selecting a row shows the name, schedule, state,
+  next run, and prompt. A manual job is labeled `💪 manual` until it is opened.
 - **Capacity:** the data row probes the focused profile's configured endpoint for
   the `cap n/n serial` label.
 - **Persistence:** the local transcript, bounded dialogue recap, and member

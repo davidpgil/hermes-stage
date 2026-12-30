@@ -59,6 +59,8 @@ export function handleStageInput(input, key, ctx) {
     lineNav,
     killToLineStart,
     killToLineEnd,
+    closeCronDetail,
+    leave,
   } = ctx;
 
   const ctrl = key.ctrl === true;
@@ -82,7 +84,8 @@ export function handleStageInput(input, key, ctx) {
       void room.interruptProfile(skillsProfile);
       return;
     }
-    app.exit();
+    if (typeof leave === 'function') leave(130);
+    else app.exit();
     return;
   }
   if (titleScreenOpen) {
@@ -131,7 +134,11 @@ export function handleStageInput(input, key, ctx) {
   if (ctrl && lower === 'z') { draft.undo(); return; }
   if (ctrl && (lower === 'y' || (key.shift && lower === 'z'))) { draft.redo(); return; }
   if (ctrl && lower === 'p') { draft.togglePaste(); return; }
-  if (ctrl && lower === 'd' && !draft.text) { app.exit(); return; }
+  if (ctrl && lower === 'd' && !draft.text) {
+    if (typeof leave === 'function') leave(0);
+    else app.exit();
+    return;
+  }
   if (key.meta && lower === 'b') { draft.moveCursor(wordLeft(draft.text, draft.cursor)); return; }
   if (key.meta && lower === 'f') { draft.moveCursor(wordRight(draft.text, draft.cursor)); return; }
   if (key.meta && lower === 'd') { draft.deleteForward(true); return; }
@@ -234,8 +241,10 @@ export function handleStageInput(input, key, ctx) {
   }
   if (key.tab) { cycleView(key.shift ? -1 : 1); return; }
   if (key.escape) {
+    if (view === 'cron' && typeof closeCronDetail === 'function' && closeCronDetail()) return;
     if (view !== 'stage') { switchView('stage'); return; }
-    app.exit();
+    if (typeof leave === 'function') leave(0);
+    else app.exit();
     return;
   }
 

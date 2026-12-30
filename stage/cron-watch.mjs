@@ -10,6 +10,28 @@ export const MAX_CRON_FILE_BYTES = 512 * 1024;
 const PAUSED_STATES = new Set(['paused', 'disabled']);
 const cronCache = new Map();
 
+export function cronScheduleText(job) {
+  if (!job) return '';
+  const sched = job.schedule;
+  if (sched && typeof sched === 'object') {
+    return String(sched.display || job.schedule_display || sched.expr || sched.kind || '');
+  }
+  return String(job.schedule_display || job.schedule || '');
+}
+
+export function isManualCron(job) {
+  const sched = job && job.schedule;
+  const kind = String(
+    (job && job.schedule_kind)
+    || (sched && typeof sched === 'object' ? sched.kind : '')
+    || '',
+  ).toLowerCase();
+  const text = cronScheduleText(job).trim().toLowerCase();
+  return kind === 'manual' || text === 'manual';
+}
+
+export const MANUAL_CRON_GLYPH = '💪';
+
 export function readCronJobs(home) {
   try {
     const path = join(home, 'cron', 'jobs.json');

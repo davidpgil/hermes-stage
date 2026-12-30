@@ -87,6 +87,7 @@ export const STAGE_SLASH_COMMANDS = [
   { text: '/queue', meta: 'Queue a prompt for the next turn', kind: 'local' },
   { text: '/statusbar', meta: 'Toggle the data row [on|off|top|bottom]', kind: 'local' },
   { text: '/quit', meta: 'Exit Stage', kind: 'local' },
+  { text: '/exit', meta: 'Exit Stage', kind: 'local' },
   { text: '/stop', meta: 'Interrupt the focused profile', kind: 'local' },
   { text: '/stage swarm', meta: 'Offer: named workers on the board, coordinator synthesizes', kind: 'local' },
   { text: '/stage rooms', meta: 'List rooms; /stage rooms <id> switches room', kind: 'local' },

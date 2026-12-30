@@ -4,6 +4,21 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.6] - 2026-12-30
+
+### Changed
+
+- `/exit` is listed with `/quit`. Both leave Stage.
+- The cron rail row says `cron`. The panel header shows the job count.
+- Clicking a cron row opens that job: name, schedule, state, next run, and prompt.
+  Escape returns to the list.
+- A manual job is `💪 manual` on the list. Its title and prompt are in the detail.
+
+### Fixed
+
+- Ctrl+C and Escape leave the alternate screen, turn mouse tracking off, show the
+  cursor, and drop raw mode before the process exits.
+
 ## [1.23.5] - 2026-12-30
 
 ### Changed

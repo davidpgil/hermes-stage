@@ -914,7 +914,7 @@ export function ThreadSidebar({
         cursor === `delegated-list:${block.threadId}:${block.owner || block.name}`)]
       : [];
     const cronRows = (block.cron || []).length
-      ? [subRow(`cron-${block.key}`, '⏰', `cron · ${block.cron.length}`,
+      ? [subRow(`cron-${block.key}`, '⏰', 'cron',
         cursor === `cron:${block.threadId}:${block.owner || block.name}`)]
       : [];
     return block.active

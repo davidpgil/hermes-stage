@@ -24,14 +24,19 @@ parentPort.on('message', (msg) => {
       const executions = readWorkerExecutions(stateDb, 20);
       if (executions.length) result.workers[p.name] = executions;
       const jobs = readCronJobs(p.path);
-      if (jobs.length) result.cron[p.name] = jobs.map((job) => ({
-        id: String(job.id || ''),
-        name: String(job.name || ''),
-        schedule: job.schedule && (job.schedule.display || job.schedule.expr) ? String(job.schedule.display || job.schedule.expr) : '',
-        next_run_at: String(job.next_run_at || ''),
-        enabled: job.enabled !== false,
-        state: String(job.state || ''),
-      }));
+      if (jobs.length) result.cron[p.name] = jobs.map((job) => {
+        const sched = job.schedule && typeof job.schedule === 'object' ? job.schedule : {};
+        return {
+          id: String(job.id || ''),
+          name: String(job.name || ''),
+          schedule: String(sched.display || sched.expr || job.schedule_display || ''),
+          schedule_kind: String(sched.kind || ''),
+          next_run_at: String(job.next_run_at || ''),
+          enabled: job.enabled !== false,
+          state: String(job.state || ''),
+          prompt: String(job.prompt || '').slice(0, 2000),
+        };
+      });
     }
   } catch (e) {
     result.error = String(e && e.message || e);
