@@ -19,7 +19,8 @@ import { abortSocket } from './gateway-client.mjs';
 import { fetchProfileSettings, skinForProfile, profileTimestamps } from './profile-settings.mjs';
 import { loadRoomSnapshot, persistRoomState, skinPassAck, displayName, buildTheme, applyTurnStream, finalizeTurnBubble, turnBubbleId, resolveUserTargets, newId, escapeRe } from './stage-model.mjs';
 import { dialogueFromBubbles } from './room-dialogue.mjs';
-import { DEFAULT_HOME, MAX_STATE_MESSAGES, MAX_LIVE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, STATUS_REFRESH_MS } from './stage-config.mjs';
+import { DEFAULT_HOME, MAX_STATE_MESSAGES, MAX_LIVE_MESSAGES, ROOM_ID, ROOM_STATE_PATH, UNREAD_STATE_PATH, PROMPT_LEDGER_LOG_PATH, FOLD_REQUEST_PATH, RESERVED_SLOTS, STATUS_REFRESH_MS } from './stage-config.mjs';
+import { loadUnreadState, saveUnreadState, clearUnreadName } from './unread-store.mjs';
 import { readRooms, roomDbPath, roomStatePathFor, roomLedgerPathFor, roomFoldPathFor, DEFAULT_ROOM_ID, threadIdFor, threadOwner, THREAD_KIND } from './room-registry.mjs';
 import { resolveMentions } from './room-protocol.mjs';
 import { bubbleSpeechAt, bubbleNotifyAt } from './rail.mjs';
@@ -146,7 +147,7 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
   const [approvals, setApprovals] = React.useState([]);
   const [runtimes, setRuntimes] = React.useState({});
   const [liveMetrics, setLiveMetrics] = React.useState({});
-  const [unread, setUnread] = React.useState(() => initialSnapshotRef.current.unread || {});
+  const [unread, setUnread] = React.useState(() => loadUnreadState(UNREAD_STATE_PATH).unread);
   const [notifiedAt, setNotifiedAt] = React.useState({});
   const [threadMaps, setThreadMaps] = React.useState({ unread: {}, lastAt: {}, unreadAt: {} });
   const [queues, setQueues] = React.useState({});
@@ -268,7 +269,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       if (client.roomId !== resolvedThreadId) return;
       persistRoomState(bubblesRef.current, {
         ...client.exportDialogueState(),
-        unread: unreadRef.current,
         members: rosterRef.current.map((r) => ({ profile: r.profile, name: r.name })),
       }, statePath);
     }, 1000);
@@ -287,7 +287,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
         : {};
       persistRoomState(list, {
         ...dialogue,
-        unread: unreadRef.current,
         members: rosterRef.current.map((r) => ({ profile: r.profile, name: r.name })),
       }, statePath);
     };
@@ -434,20 +433,12 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
 
   const rosterKey = roster.map((r) => r.profile).join('|');
 
-  // Keep the rail's cross-thread notification map current: the active thread's
-  // live unread counts and speech times replace its persisted entries.
+  // The rail's cross-thread notification map is the global unread store. A
+  // notification from a profile outside the active thread must still mark that
+  // profile's thread, so the map is not filtered by the active roster.
   React.useEffect(() => {
-    const names = (roster || []).map((r) => r.name).filter(Boolean);
-    const nameSet = new Set(names);
-    setThreadMaps((prev) => {
-      const nextUnread = { ...prev.unread };
-      for (const name of names) delete nextUnread[name];
-      for (const [name, count] of Object.entries(unread || {})) {
-        if (count > 0 && nameSet.has(name)) nextUnread[name] = count;
-      }
-      return { ...prev, unread: nextUnread };
-    });
-  }, [unread, roster]);
+    setThreadMaps((prev) => ({ ...prev, unread: { ...unread } }));
+  }, [unread]);
 
   React.useEffect(() => {
     const names = (roster || []).map((r) => r.name).filter(Boolean);
@@ -476,16 +467,23 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
     setLog((prev) => (prev.some((b) => b.id === stamped.id) ? prev : [...prev, stamped]));
   }, [setLog]);
 
-  const markFeedUnread = React.useCallback((name) => {
+  const markFeedUnread = React.useCallback((name, at) => {
     if (!name || viewRef.current === name) return;
-    setUnread((prev) => ({ ...prev, [name]: (prev[name] || 0) + 1 }));
-    setNotifiedAt((prev) => ({ ...prev, [name]: Date.now() }));
+    setUnread((prev) => {
+      const next = { ...prev, [name]: 1 };
+      saveUnreadState(UNREAD_STATE_PATH, next);
+      return next;
+    });
+    setNotifiedAt((prev) => ({ ...prev, [name]: Number(at) || Date.now() }));
   }, [viewRef, setUnread]);
 
   const { feedRef } = useRoomFeed({
     rosterKey,
     rosterRef,
     profilesRef,
+    profileSkinsRef,
+    skinRef,
+    defaultAgentRef,
     getActiveProfiles,
     addFeedBubble,
     markFeedUnread,
@@ -775,9 +773,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
 
   const clearUnread = React.useCallback((name) => {
     setUnread((prev) => {
-      if (!prev[name]) return prev;
-      const next = { ...prev };
-      delete next[name];
+      const next = clearUnreadName(prev, name);
+      if (next === prev) return prev;
+      saveUnreadState(UNREAD_STATE_PATH, next);
       return next;
     });
   }, []);
@@ -913,17 +911,9 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
       loaded.sort((a, b) => (Number(a && a.at) || 0) - (Number(b && b.at) || 0));
     }
     setLog(loaded);
-    const snapshotUnread = snapshot.unread || {};
-    const currentView = viewRef.current;
-    if (currentView && currentView !== 'stage') {
-      const nextUnread = { ...snapshotUnread };
-      delete nextUnread[currentView];
-      setUnread(nextUnread);
-      unreadRef.current = nextUnread;
-    } else {
-      setUnread(snapshotUnread);
-      unreadRef.current = snapshotUnread;
-    }
+    const globalUnread = loadUnreadState(UNREAD_STATE_PATH).unread;
+    setUnread(globalUnread);
+    unreadRef.current = globalUnread;
     setRoster([]);
     setStatuses({});
     setThinking({});
@@ -1261,9 +1251,6 @@ export function useHostedRoom(viewRef, getActiveProfiles = null, roomId = ROOM_I
           unread: unreadRef.current,
           members: [...membersRef.current.values()],
           onUpdate: (update) => {
-            if (update.unread) {
-              setThreadMaps((prev) => ({ ...prev, unread: { ...prev.unread, ...update.unread } }));
-            }
             if (update.statuses && Object.keys(update.statuses).length) {
               setAllStatuses((prev) => ({ ...prev, ...update.statuses }));
             }

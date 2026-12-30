@@ -37,11 +37,11 @@ profile the gateway serves.
 
 `PluginRoom` owns the room log, sequence, roster, rounds, message budget, member
 activity, and approvals. The log is local. The UI persists the visible transcript,
-the bounded dialogue recap, the member cursors, and the unread counts in
-`state/hermes-stage-room.json`. Unread counts are restored on relaunch, so a
-profile's unread marker stays until its lens is opened. The 64 MB budget counts
-UTF-8 bytes and reserves the dialogue recap, cursors, and unread counts before
-trimming bubbles. On relaunch, an interrupted empty member bubble is filled from
+the bounded dialogue recap, and the member cursors in
+`state/hermes-stage-room.json`; unread markers are a separate global store at
+`state/hermes-stage-unread.json`. A profile's unread marker survives relaunch and
+thread switches until its thread is opened. The 64 MB budget counts UTF-8 bytes
+and reserves the dialogue recap and cursors before trimming bubbles. On relaunch, an interrupted empty member bubble is filled from
 the final assistant message in the hidden `Group: <room> · <launch>` session, so
 a reply that finished after Stage closed returns to the transcript and the
 restored dialogue.
@@ -451,7 +451,9 @@ dropped and attach runs once. Hidden member sessions are opened in the
 background after the room is online, and a first message joins that session create
 instead of starting another.
 The profile feed queries SQLite on a worker that keeps each database open, so
-the 15-second poll does not block the UI thread. The room file is written about one second after every visible turn has finished,
+the 15-second poll does not block the UI thread. A persisted cursor more than the
+backlog window behind a profile's latest public row is reseeded to that row's
+tail instead of replaying the gap. The room file is written about one second after every visible turn has finished,
 not while a turn is still streaming.
 
 Member turns run concurrently across the responders in a round and are read

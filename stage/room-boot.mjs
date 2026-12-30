@@ -10,7 +10,8 @@ import { connectRaw, abortSocket } from './gateway-client.mjs';
 import { backoffDelay, isTerminalError, attemptAllowed } from './reconnect.mjs';
 import { skinMapFromReady } from './profile-settings.mjs';
 import { buildTheme, skinAgentName } from './stage-model.mjs';
-import { DEFAULT_HOME, RECONNECT_MAX, ROOM_STATE_PATH } from './stage-config.mjs';
+import { DEFAULT_HOME, RECONNECT_MAX, ROOM_STATE_PATH, UNREAD_STATE_PATH } from './stage-config.mjs';
+import { loadUnreadState } from './unread-store.mjs';
 
 export function useRoomConnection({
   wsRef,
@@ -66,9 +67,11 @@ export function useRoomConnection({
         const rows = Array.isArray(profs.profiles) ? profs.profiles : [];
         profilesRef.current = rows;
         const maps = loadThreadMaps(rows, ROOM_STATE_PATH);
+        const globalUnread = loadUnreadState(UNREAD_STATE_PATH).unread;
+        maps.unread = globalUnread;
         setThreadMaps(maps);
         const seeded = {};
-        for (const [name, count] of Object.entries(maps.unread || {})) {
+        for (const [name, count] of Object.entries(globalUnread)) {
           if (Number(count) > 0) seeded[name] = maps.unreadAt[name] ?? maps.lastAt[name] ?? Date.now();
         }
         setNotifiedAt(seeded);

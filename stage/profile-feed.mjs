@@ -21,6 +21,15 @@ import { Worker } from 'node:worker_threads';
 
 export const DEFAULT_FEED_MS = 15000;
 export const FEED_STATE_VERSION = 2;
+// Polling every profile store is cheap for a crew-sized roster. Above this
+// size, only the default, focused, visible, and awake profiles are polled.
+export const FEED_ALL_PROFILES_MAX = 32;
+// A persisted cursor older than this window is reseeded to the profile's
+// current tail instead of replaying weeks of notifications into the room.
+export const FEED_BACKLOG_SECONDS = Math.max(
+  0,
+  Number(process.env.HERMES_STAGE_FEED_BACKLOG_SECONDS) || 86400,
+);
 
 const CRON_PREFIX = /^\[Cronjob\s+[\s\S]*?\s+output\s+—\s+scheduled job, not the user\. Review it, act on anything that needs action, and summarize for the chat\.\]\s*/;
 
@@ -167,7 +176,7 @@ export function openFeedDb(dbPath) {
   return db;
 }
 
-export function latestPublicCursorOn(db) {
+export function latestPublicCursorOn(db, { includeLatest = true } = {}) {
   const row = db.prepare(`
     SELECT m.id, m.timestamp
     FROM messages AS m
@@ -177,7 +186,32 @@ export function latestPublicCursorOn(db) {
     LIMIT 1
   `).get();
   if (!row) return { ts: Date.now() / 1000, id: 0 };
-  return { ts: Number(row.timestamp || 0), id: Number(row.id || 0) - 1 };
+  return {
+    ts: Number(row.timestamp || 0),
+    id: Number(row.id || 0) - (includeLatest ? 1 : 0),
+  };
+}
+
+/** A cursor more than the backlog window behind the profile's latest public
+ * row is reseeded to that row's tail instead of replaying the gap. */
+export function cursorIsStale(cursor, tail, backlog = FEED_BACKLOG_SECONDS) {
+  if (!cursor || !tail) return false;
+  const ts = Number(cursor.ts);
+  const tailTs = Number(tail.ts);
+  return Number.isFinite(ts) && Number.isFinite(tailTs) && tailTs - ts > backlog;
+}
+
+/** Resolve the cursor a poll should start from. A fresh profile starts just
+ * before its latest public row; a stale cursor starts at the tail. */
+export function resolveFeedCursor(db, cursor) {
+  const tail = latestPublicCursorOn(db, { includeLatest: false });
+  if (!cursor) {
+    return { cursor: latestPublicCursorOn(db, { includeLatest: true }), seeded: true };
+  }
+  if (cursorIsStale(cursor, tail)) {
+    return { cursor: tail, seeded: true };
+  }
+  return { cursor, seeded: false };
 }
 
 export function speechRowsOn(db, cursor = { ts: 0, id: 0 }) {
@@ -581,6 +615,14 @@ function queryFeed(jobs, timeoutMs = 15000) {
   });
 }
 
+export function selectFeedProfiles(roster, allowed, extra = null, max = FEED_ALL_PROFILES_MAX) {
+  const pollAll = roster.length <= max;
+  return roster.filter(
+    (r) => r && r.profile && r.home
+      && (pollAll || !allowed || allowed.has(r.profile) || (extra && extra.has(r.profile))),
+  );
+}
+
 export function startProfileFeed({
   roster,
   addBubble,
@@ -641,7 +683,7 @@ export function startProfileFeed({
           const add = shouldAdd ? shouldAdd(bubble) : true;
           if (add) {
             addBubble(bubble);
-            markUnread?.(row.name);
+            markUnread?.(row.name, bubble.at);
           }
         }
       }
@@ -655,17 +697,15 @@ export function startProfileFeed({
     const extra = extraProfiles == null
       ? null
       : (typeof extraProfiles === 'string' ? new Set([extraProfiles]) : new Set(extraProfiles));
-    const profiles = roster.filter(
-      (r) => r && r.profile && r.home
-        && (!allowed || allowed.has(r.profile) || (extra && extra.has(r.profile))),
-    );
+    const profiles = selectFeedProfiles(roster, allowed, extra);
     const jobs = [];
     const byProfile = new Map();
     for (const row of profiles) {
       const dbPath = `${row.home}/state.db`;
       if (!existsSync(dbPath)) continue;
       byProfile.set(row.profile, row);
-      jobs.push({ profile: row.profile, dbPath, cursor: cursors[row.profile] || null });
+      const cursor = cursors[row.profile] || null;
+      jobs.push({ profile: row.profile, dbPath, cursor });
     }
     let results = [];
     if (jobs.length) {
@@ -675,8 +715,14 @@ export function startProfileFeed({
         for (const job of jobs) {
           const row = byProfile.get(job.profile);
           try {
-            if (!cursors[job.profile]) cursors[job.profile] = latestPublicCursor(job.dbPath);
-            applyRows(row, speechRows(job.dbPath, cursors[job.profile]));
+            const db = openFeedDb(job.dbPath);
+            try {
+              const resolved = resolveFeedCursor(db, cursors[job.profile] || null);
+              cursors[job.profile] = resolved.cursor;
+              applyRows(row, speechRowsOn(db, resolved.cursor));
+            } finally {
+              db.close();
+            }
             reported.delete(job.profile);
           } catch (inner) {
             report(job.profile, inner || err);

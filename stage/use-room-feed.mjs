@@ -8,7 +8,8 @@ import { Worker } from 'node:worker_threads';
 import { CronWatcher, DEFAULT_WATCH_HOLD_MS, DEFAULT_WATCH_LEAD_MS, DEFAULT_PENDING_GRACE_MS, pendingCronProfiles } from './cron-watch.mjs';
 import { startProfileFeed } from './profile-feed.mjs';
 import { startKanbanMirror, kanbanDbPath, kanbanRoute, KANBAN_MIRROR_MS } from './kanban-mirror.mjs';
-import { appendRoomBubble } from './stage-model.mjs';
+import { appendRoomBubble, displayName } from './stage-model.mjs';
+import { skinForProfile } from './profile-settings.mjs';
 import { DEFAULT_HOME, ROOM_STATE_PATH, PROFILE_FEED_STATE_PATH, PROFILE_FEED_MS } from './stage-config.mjs';
 import { roomStatePathFor } from './room-registry.mjs';
 
@@ -20,6 +21,9 @@ export function useRoomFeed({
   rosterKey,
   rosterRef,
   profilesRef,
+  profileSkinsRef,
+  skinRef,
+  defaultAgentRef,
   getActiveProfiles,
   addFeedBubble,
   markFeedUnread,
@@ -43,8 +47,18 @@ export function useRoomFeed({
   // Chat speech, cron reports, and background-process / delegation notifications.
   React.useEffect(() => {
     if (!rosterKey) return undefined;
+    const feedRoster = (profilesRef.current || []).map((p) => {
+      const skin = skinForProfile(profileSkinsRef.current, p.name, skinRef.current);
+      return {
+        profile: p.name,
+        name: displayName(p, skin, defaultAgentRef.current),
+        home: p.path || '',
+        icon: '',
+        isDefault: !!p.is_default,
+      };
+    });
     const feed = startProfileFeed({
-      roster: rosterRef.current,
+      roster: feedRoster,
       addBubble: addFeedBubble,
       markUnread: markFeedUnread,
       onError: (profile, err) => setNotice(`${profile}: profile feed — ${err.message}`),
@@ -57,14 +71,14 @@ export function useRoomFeed({
         if (cronSeenRef.current.has(key)) return false;
         cronSeenRef.current.add(key);
         pruneSet(cronSeenRef.current);
-        const row = rosterRef.current.find((r) => r.name === bubble.speaker);
+        const row = feedRoster.find((r) => r.name === bubble.speaker);
         if (row) markAwake(row.profile, { holdMs: CRON_REPORT_HOLD_MS });
         return true;
       },
     });
     feedRef.current = feed;
     return () => { feed.stop(); feedRef.current = null; };
-  }, [rosterKey, addFeedBubble, markFeedUnread, setNotice, markAwake, normCron, getActiveProfiles, pruneSet, cronSeenRef, rosterRef]);
+  }, [rosterKey, addFeedBubble, markFeedUnread, setNotice, markAwake, normCron, getActiveProfiles, pruneSet, cronSeenRef, profilesRef, profileSkinsRef, skinRef, defaultAgentRef]);
 
   // Read-only Kanban board mirror: new task_events land as dim machine rows,
   // the same way cron reports are mirrored. The plugin never writes the board.

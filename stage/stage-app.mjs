@@ -957,6 +957,11 @@ function Stage({ redraw } = {}) {
       switchView(target);
       return;
     }
+    // Opening a thread is reading it: clear the unread marker for its members.
+    const thread = railThreads.find((t) => t.id === nextRoomId);
+    if (thread) {
+      for (const member of thread.members || []) room.clearUnread(member.name);
+    }
     // Keep the old thread's in-flight turn alive and persist its reply while
     // the user views another thread; stop a background poller when returning.
     room.markThreadSwitch(activeThread);
@@ -970,7 +975,7 @@ function Stage({ redraw } = {}) {
     setView(target);
     setTabCursor(key);
     tabCursorRef.current = key;
-  }, [activeThread, switchView, room.markThreadSwitch, room.stopBackgroundThread]);
+  }, [activeThread, switchView, room.markThreadSwitch, room.stopBackgroundThread, room.clearUnread, railThreads]);
   switchRoomRef.current = switchRoom;
 
   // On a default launch, the rail's top thread is the selected thread. The

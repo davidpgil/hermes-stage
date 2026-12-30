@@ -113,7 +113,6 @@ export function startBackgroundThread({
         finalizedTurnsRef: { current: finalized },
       });
       persistRoomState(log, {
-        unread: unreadMap,
         members: [...memberMap.values()].map((m) => ({ profile: m.profile, name: m.name })),
       }, statePath);
     }

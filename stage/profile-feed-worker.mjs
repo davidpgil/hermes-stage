@@ -5,7 +5,7 @@
  */
 import { parentPort } from 'node:worker_threads';
 import { existsSync, statSync } from 'node:fs';
-import { openFeedDb, latestPublicCursorOn, speechRowsOn } from './profile-feed.mjs';
+import { openFeedDb, resolveFeedCursor, speechRowsOn } from './profile-feed.mjs';
 
 const dbs = new Map();
 
@@ -50,10 +50,9 @@ parentPort.on('message', (msg) => {
         continue;
       }
       const db = dbFor(job.dbPath);
-      const seeded = !job.cursor;
-      const cursor = seeded ? latestPublicCursorOn(db) : job.cursor;
-      const rows = speechRowsOn(db, cursor);
-      results.push({ profile: job.profile, seeded, cursor, rows });
+      const resolved = resolveFeedCursor(db, job.cursor);
+      const rows = speechRowsOn(db, resolved.cursor);
+      results.push({ profile: job.profile, seeded: resolved.seeded, cursor: resolved.cursor, rows });
     } catch (err) {
       const entry = dbs.get(job.dbPath);
       if (entry) {

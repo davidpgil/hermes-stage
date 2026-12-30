@@ -45,11 +45,11 @@ The default profile is always included and placed first.
 `HERMES_STAGE_PROFILES=all` selects the full roster. If the variable is unset,
 Stage includes every profile in `profiles.list`.
 
-Stage reads profile metadata for the full roster. It opens feed stores only for
-active profiles: the default profile, the focused profile, profiles visible in
-the rail window, and awake profiles. Sleeping profiles outside the window open
-on first activation. Cron wake still scans every roster profile, so a sleeping
-profile wakes when its job enters the lead window. The gateway runs the job.
+Stage reads profile metadata for the full roster. A crew-sized roster polls every
+profile's feed store; above the all-profile threshold, polls fall back to the default, focused,
+visible, and awake profiles. Cron wake still scans every roster profile, so a
+sleeping profile wakes when its job enters the lead window. The gateway runs the
+job.
 
 ## Discussion limits
 
@@ -218,10 +218,12 @@ entries are marked truncated. Machine rows, peer-DM bodies, background-process o
 cron output, command output, review summaries, and approval rows never enter a
 member prompt.
 
-The plugin persists a bounded dialogue recap, the member cursors, and the unread
-counts with the transcript in `$HERMES_HOME/state/hermes-stage-room.json`, or the
-path in `HERMES_STAGE_ROOM_STATE`. Unread counts are restored on relaunch, so a
-profile's unread marker stays until its lens is opened. Hidden gateway sessions
+The plugin persists a bounded dialogue recap and the member cursors with the
+transcript in `$HERMES_HOME/state/hermes-stage-room.json`, or the path in
+`HERMES_STAGE_ROOM_STATE`. Unread markers are a separate global store at
+`state/hermes-stage-unread.json`, or the path in `HERMES_STAGE_UNREAD_STATE`;
+they survive relaunch and thread switches until the profile's thread is opened.
+Hidden gateway sessions
 are new after a relaunch, so the first prompt is seeded from the restored dialogue
 recap instead of a persisted cursor. A room state written by 0.99.11 without the
 recap fields restores its bubbles and paste bodies intact.
@@ -233,6 +235,9 @@ and these environment variables:
 - `HERMES_STAGE_PROFILES`: roster filter and order; `all` selects every profile.
 - `HERMES_STAGE_ROOM_STATE`: transcript, dialogue recap, and cursor state path.
 - `HERMES_STAGE_FEED_STATE`: profile feed cursor JSON path.
+- `HERMES_STAGE_UNREAD_STATE`: global unread marker JSON path.
+- `HERMES_STAGE_FEED_BACKLOG_SECONDS`: stale-cursor reseed window in seconds
+  (default 86400).
 - `HERMES_STAGE_HERMES_BIN`: the `hermes` CLI path used by the ticket helper.
 - `HERMES_STAGE_PY`, `HERMES_STAGE_PYTHONPATH`, `HERMES_STAGE_ROOT`: Hermes
   interpreter and import roots for the plugin-owned helpers and capacity broker.

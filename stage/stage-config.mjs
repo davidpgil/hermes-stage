@@ -52,6 +52,7 @@ export let STATUS_REFRESH_MS = 10000;
 // `node entry.mjs` run without a home keeps the room in memory only.
 export let ROOM_STATE_PATH = '';
 export let PROFILE_FEED_STATE_PATH = '';
+export let UNREAD_STATE_PATH = '';
 export let PROFILE_FEED_MS = 15000;
 // Room membership cap: a single room never carries the whole install roster in
 // its header. The rest of the install is available on demand through the
@@ -60,7 +61,7 @@ export let MAX_ROOM_MEMBERS = 8;
 // The room id this launch serves; the registry (plugin_db) holds its explicit
 // membership. Unset keeps the single default room.
 export let ROOM_ID = 'stage';
-export const STAGE_VERSION = '1.23.0';
+export const STAGE_VERSION = '1.23.1';
 
 // Runtime scaling: idle session eviction, per-profile wake rate limit, and a
 // rolling hourly token budget per room. The budget is the plugin's own
@@ -109,6 +110,8 @@ export function reloadConfig() {
     || (DEFAULT_HOME ? `${DEFAULT_HOME}/state/hermes-stage-room.json` : '');
   PROFILE_FEED_STATE_PATH = process.env.HERMES_STAGE_FEED_STATE
     || (ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-feed.json` : '');
+  UNREAD_STATE_PATH = process.env.HERMES_STAGE_UNREAD_STATE
+    || (ROOM_STATE_PATH ? `${dirname(ROOM_STATE_PATH)}/hermes-stage-unread.json` : '');
   PROFILE_FEED_MS = Math.max(5000, Number(process.env.HERMES_STAGE_PROFILE_FEED_MS) || 15000);
   MAX_ROOM_MEMBERS = Math.max(2, Math.min(8, Number(process.env.HERMES_STAGE_MAX_MEMBERS) || 8));
   ROOM_ID = String(process.env.HERMES_STAGE_ROOM || 'stage').trim() || 'stage';

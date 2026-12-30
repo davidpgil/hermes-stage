@@ -103,12 +103,12 @@ the report land. Focused, busy, and approval-holding profiles stay awake. Mentio
 focus, and member-turn wakes have no hold and persist until Stage restarts.
 Sleeping is a UI state only. The gateway and cron jobs still run.
 
-Unread counts persist with the room state, so a profile's unread marker survives
-a Stage restart until you open that profile's lens. The rail reads the persisted
-unread counts and notification times from every thread's state file, so a
-notification in an inactive thread still floats to the top in received order. The
-notification rank is seeded from those persisted counts at launch; opening a lens
-clears the marker without changing the rank. A
+Unread markers persist in a global `state/hermes-stage-unread.json`, so a
+profile's unread marker survives a Stage restart and thread switches until you
+open that profile's thread. The rail reads the global markers and notification
+times, so a notification in an inactive thread still floats to the top in
+received order. The notification rank is seeded from those persisted markers at
+launch; opening a thread clears the marker without changing the rank. A
 member reply that finishes after Stage closes is recovered from the hidden
 `Group: <room> · <launch>` session on relaunch and fills the interrupted bubble.
 
@@ -337,13 +337,13 @@ around it stay plugin-side.
   on focus, mention, a member turn, or a due cron job. A cron-woken member sleeps
   again after its hold window when idle.
 - **Profile feed:** public Bot Chat speech, cron reports, and background or
-  delegation notifications are read from each profile's `state.db`. Feed polls
-  run only for active profiles: the default profile, the focused profile,
-  profiles visible in the rail window, and awake profiles. Sleeping profiles
-  outside the window are not opened at boot; their latest public row loads on
-  first activation. Opening a profile lens polls that profile immediately instead
-  of waiting for the next interval. Member room replies are excluded because the
-  room log carries them.
+  delegation notifications are read from each profile's `state.db`. A
+  crew-sized roster polls every profile; above the all-profile threshold, polls fall back to
+  the default, focused, visible, and awake profiles. A persisted cursor more
+  than 24 hours behind a profile's latest public row is reseeded to that row's
+  tail instead of replaying the backlog. Opening a profile lens polls that
+  profile immediately instead of waiting for the next interval. Member room
+  replies are excluded because the room log carries them.
 - **Cron:** due jobs wake their profile, and reports appear through the feed.
   Cron scans every roster profile, so a sleeping profile wakes when its job enters
   the lead window regardless of visibility or focus. The gateway runs the job.

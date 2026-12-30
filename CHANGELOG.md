@@ -4,6 +4,25 @@ All notable changes to Hermes Stage are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.1] - 2026-12-29
+
+### Fixed
+
+- Unread notification markers are stored in a global
+  `state/hermes-stage-unread.json` instead of each thread snapshot. A
+  notification from a profile outside the active thread now marks that
+  profile's rail button, survives a thread switch, and clears only when the
+  profile's thread is opened.
+- The profile feed polls every profile in a crew-sized roster instead of only
+  the active thread's members, so cron and automation notifications from
+  sleeping profiles reach the room.
+- A persisted feed cursor more than 24 hours behind a profile's latest public
+  row is reseeded to that row's tail instead of replaying the backlog into the
+  transcript. The window is configurable with
+  `HERMES_STAGE_FEED_BACKLOG_SECONDS`.
+- The feed's synchronous fallback path applies the same cursor reseed, so a
+  worker failure cannot replay stale history.
+
 ## [1.23.0] - 2026-12-29
 
 ### Added
