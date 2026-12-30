@@ -1,6 +1,10 @@
 # Hermes Stage
 
-A terminal room for several Hermes profiles. One process, one gateway socket.
+Hermes Stage is a CLI for multi-agent workflows. I made this so I can have the experience of interacting with a team of agents from the comfort of a terminal interface.
+
+- Mention by name and profiles auto-group
+- Easily watch and steer agent delegations, leaves, and swarms
+- cron viewer interface for viewing profiles schedule list
 
 ## How to use
 
