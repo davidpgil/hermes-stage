@@ -38,18 +38,19 @@ HERMES_STAGE_PROFILES=default,profile-a,profile-b hermes-stage
 ## How it works
 
 ```mermaid
-flowchart LR
-  Op[Operator] -->|hermes-stage| Stage[Hermes Stage]
-  Stage -->|one WebSocket| Gw[Hermes gateway]
-  Gw --> Sess[Per-profile sessions]
-  Op -->|Enter| Stage
-  Stage -->|prompt.submit| Gw
-  Gw -->|events| Stage
-  Stage --> Room[Room transcript]
-  Stage -.->|read-only| Board[Kanban board]
+flowchart TB
+  You[One terminal for the team] --> Stage[Hermes Stage]
+  Stage --> Name["Mention by name"]
+  Name --> Group[Named profiles share one conversation]
+  Stage --> List[Side list]
+  List --> Swarm[Watch a swarm of named workers]
+  List --> Leaf[Watch a live child and ask the parent to steer]
+  List --> Card[Watch a handed-off card]
+  List --> Cron[Open a profile schedule and read a job]
+  Swarm --> Answer[One profile writes the answer you read]
 ```
 
-Stage is an Ink host. Member turns run through the gateway. The room file is local. Durable work lives on the Kanban board, not in the transcript. The room driver, hosted-room hooks, event projection, keyboard input, and transcript render helpers are split into small modules so each surface stays testable. The composer cursor counts grapheme clusters, so an emoji or a combining character edits as one cell. The extracted stores take only the state they use.
+Stage is one terminal for several profiles. A name can pull those profiles into one conversation. The side list is where you watch a swarm, a live child, a handed-off card, and a profile's schedule. Member turns run through the gateway. The room file is local. Durable work lives on the Kanban board, not in the transcript. The room driver, hosted-room hooks, event projection, keyboard input, and transcript render helpers are split into small modules so each surface stays testable. The composer cursor counts grapheme clusters, so an emoji or a combining character edits as one cell. The extracted stores take only the state they use.
 
 ## Dependencies
 
