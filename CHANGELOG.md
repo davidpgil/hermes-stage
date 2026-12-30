@@ -12,7 +12,10 @@ All notable changes to Hermes Stage are documented here. The format follows
   the leaf history. Enter opens that row. Those keys no longer move the rail
   while the list is open.
 - A profile with a past worker run keeps its worker row, so the reasoning
-  panel can be opened after the run ends.
+  panel can be opened after the run ends. The row opens the run that has
+  visible reasoning, not a newer run whose only message is hidden.
+- A finished leaf now keeps its child session, so the leaf panel can show
+  that session's reasoning.
 
 ## [1.23.6] - 2026-12-30
 

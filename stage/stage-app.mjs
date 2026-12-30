@@ -1491,9 +1491,12 @@ function Stage({ redraw, onExit } = {}) {
     ? memoFrom(historyLeavesRef, [historyTarget, room.historyByProfile], () =>
       room.readHistory(historyTarget))
     : [];
-  const workerRow = view === 'worker' && workerTarget
-    ? (room.workersByProfile[workerTarget] || [])[0] || null
-    : null;
+  const workerRows = view === 'worker' && workerTarget
+    ? (room.workersByProfile[workerTarget] || [])
+    : [];
+  const workerRow = workerRows.find((row) => room.readWorker(workerTarget, row.sessionId).length)
+    || workerRows[0]
+    || null;
   const workerMessages = view === 'worker' && workerRow
     ? memoFrom(workerMessagesRef, [workerTarget, workerRow.sessionId, room.workersByProfile], () =>
       room.readWorker(workerTarget, workerRow.sessionId))

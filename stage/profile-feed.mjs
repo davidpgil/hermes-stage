@@ -449,12 +449,13 @@ export function readDelegationHistory(dbPath, limit = 20) {
       LIMIT ?
     `).all(cap);
     if (!delegations.length) return [];
-    const subagents = db.prepare(`
+    const ids = delegations.map((d) => d.delegation_id).filter(Boolean);
+    const placeholders = ids.map(() => '?').join(',');
+    const subagents = ids.length ? db.prepare(`
       SELECT subagent_id, state, record_json, created_at, updated_at
       FROM resumable_subagents
-      ORDER BY COALESCE(updated_at, created_at) DESC
-      LIMIT ?
-    `).all(cap * 4);
+      WHERE json_extract(record_json, '$.delegation_id') IN (${placeholders})
+    `).all(...ids) : [];
     const byDelegation = new Map();
     for (const row of subagents) {
       let rec = null;
@@ -520,7 +521,15 @@ export function readWorkerExecutions(dbPath, limit = 20) {
     return db.prepare(`
       SELECT execution_id, session_id, kind, status
       FROM worker_executions
-      ORDER BY rowid DESC
+      ORDER BY (
+        SELECT COUNT(*) FROM messages AS m
+        WHERE m.session_id = worker_executions.session_id
+          AND (m.display_kind IS NULL OR m.display_kind NOT IN ('hidden', 'failed_turn'))
+          AND (
+            (m.reasoning_content IS NOT NULL AND length(m.reasoning_content) > 0)
+            OR (m.content IS NOT NULL AND length(m.content) > 0)
+          )
+      ) DESC, rowid DESC
       LIMIT ?
     `).all(cap).map((row) => ({
       executionId: String(row.execution_id || ''),
