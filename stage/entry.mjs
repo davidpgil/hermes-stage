@@ -69,7 +69,7 @@ function restoreTerminal() {
     }
   } catch { /* raw mode is already off */ }
   try {
-    process.stdout.write(`\x1b[?1049l\x1b[?2026l${TERMINAL_RESTORE}`);
+    process.stdout.write(`\x1b[?1049l\x1b[?2026l${TERMINAL_RESTORE}\x1b[2J\x1b[H`);
   } catch { /* the terminal is already gone */ }
 }
 
@@ -135,6 +135,7 @@ function main() {
       incrementalRendering: true,
       exitOnCtrlC: false,
     });
+    process.on('exit', restoreTerminal);
   } catch (e) {
     process.stderr.write(`Hermes Stage failed to render: ${e && e.message ? e.message : e}\n`);
     process.exit(1);

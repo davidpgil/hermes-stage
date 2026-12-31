@@ -1303,7 +1303,10 @@ function Stage({ redraw, onExit } = {}) {
         if (view === 'cron') {
           const jobs = room.cronByProfile[cronTarget] || [];
           const job = jobs[Math.min(listIndex, Math.max(0, jobs.length - 1))];
-          if (job) setCronDetailId(String(job.id || job.name || ''));
+          if (job) {
+            setPanelScroll(0);
+            setCronDetailId(String(job.id || job.name || ''));
+          }
           return;
         }
         if (view === 'delegated-list') {
@@ -1508,6 +1511,10 @@ function Stage({ redraw, onExit } = {}) {
       t,
       columns: bodyWidth,
       maxRows: Math.max(4, contentViewportHeight - 6),
+      scroll: panelScroll,
+      registerClickArea,
+      onScroll: panelScrollBy,
+      onScrollTo: panelScrollTo,
     })
     : null;
   const historyPanel = view === 'history' && historyTarget
@@ -1535,6 +1542,9 @@ function Stage({ redraw, onExit } = {}) {
       columns: bodyWidth,
       maxRows: Math.max(4, contentViewportHeight - 4),
       scroll: panelScroll,
+      registerClickArea,
+      onScroll: panelScrollBy,
+      onScrollTo: panelScrollTo,
     })
     : null;
   const delegatedWorker = view === 'delegated' && delegatedTarget
@@ -1559,6 +1569,9 @@ function Stage({ redraw, onExit } = {}) {
       columns: bodyWidth,
       maxRows: Math.max(4, contentViewportHeight - 6),
       scroll: panelScroll,
+      registerClickArea,
+      onScroll: panelScrollBy,
+      onScrollTo: panelScrollTo,
     })
     : null;
   const delegatedListPanel = view === 'delegated-list' && delegatedListTarget
@@ -1590,6 +1603,8 @@ function Stage({ redraw, onExit } = {}) {
       selectedIndex: listIndex,
       selectedId: cronDetailId,
       registerClickArea,
+      onScroll: panelScrollBy,
+      onScrollTo: panelScrollTo,
       onSelect: (job) => setCronDetailId(String(job?.id || job?.name || '')),
     })
     : null;

@@ -17,8 +17,11 @@ All notable changes to Hermes Stage are documented here. The format follows
 - A finished leaf now keeps its child session, so the leaf panel can show
   that session's reasoning. The panel opens that leaf under the profile that
   owns the session.
-- A worker panel opens on the first reasoning line, and each message is clipped
-  so a long reply cannot push the reasoning off the panel.
+- The leaf, delegated card, worker, and cron detail transcripts scroll by line
+  with PgUp, PgDn, Shift+Up, Shift+Down, and the wheel. The header shows the
+  visible line range.
+- Ctrl+C leaves the alternate screen, turns mouse tracking off, and clears the
+  primary screen after Ink's own exit handler.
 
 ## [1.23.6] - 2026-12-30
 

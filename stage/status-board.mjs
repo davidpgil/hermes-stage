@@ -485,23 +485,96 @@ export function ActivityPanel({ activity, t, columns, maxRows = 8 }) {
     }, line)));
 }
 
-/** Rendered rows for a wrapped text block at a given inner width. */
-function wrappedRows(text, width) {
+function wrapToWidth(text, width) {
   const inner = Math.max(1, width);
-  const value = String(text == null ? '' : text);
-  if (!value) return 1;
-  let rows = 0;
-  for (const line of value.split('\n')) {
-    rows += Math.max(1, Math.ceil(stringWidth(line) / inner));
+  const lines = [];
+  for (const para of String(text || '').replace(/\r/g, '').split('\n')) {
+    if (para === '') {
+      lines.push('');
+      continue;
+    }
+    let rest = para;
+    while (rest) {
+      let end = 1;
+      while (end < rest.length && stringWidth(rest.slice(0, end + 1)) <= inner) end += 1;
+      lines.push(rest.slice(0, end));
+      rest = rest.slice(end);
+    }
   }
-  return rows;
+  return lines;
 }
 
-function clipToRows(text, width, rows) {
-  const limit = Math.max(1, rows) * Math.max(1, width);
-  const value = String(text == null ? '' : text);
-  if (value.length <= limit) return value;
-  return `${value.slice(0, Math.max(0, limit - 1))}…`;
+function messageLines(messages, width) {
+  const lines = [];
+  for (const message of messages || []) {
+    if (!message) continue;
+    if (message.reasoning_content) {
+      lines.push(...wrapToWidth(`💭 ${message.reasoning_content}`, width).map((text) => ({ text, dim: true })));
+    }
+    if (message.content) {
+      lines.push(...wrapToWidth(String(message.content), width).map((text) => ({ text, dim: false })));
+    }
+    if (message.tool_name) lines.push({ text: fitText(`⚙ ${message.tool_name}`, width), dim: true });
+  }
+  return lines;
+}
+
+function TranscriptBody({
+  messages, t, width, maxRows = 12, scroll = 0,
+  registerClickArea = null, onScroll = null, onScrollTo = null,
+  empty = 'no messages', areaKey = 'transcript',
+}) {
+  const inner = Math.max(8, width - 6);
+  const all = messageLines(messages, inner);
+  const total = all.length;
+  const windowRows = Math.max(1, maxRows);
+  const start = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - windowRows)));
+  const list = all.slice(start, start + windowRows);
+  const range = total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0';
+  const showScrollbar = total > windowRows;
+  const ref = React.useRef(null);
+  const scrollbarRef = React.useRef(null);
+  const maxStart = Math.max(0, total - windowRows);
+  useClickArea(scrollbarRef, {
+    key: `${areaKey}-scrollbar`,
+    kind: 'scrollbar',
+    registerClickArea,
+    build: (box) => ({
+      onScrollTo: (row) => {
+        const span = Math.max(1, box.height - 1);
+        const fraction = Math.max(0, Math.min(1, (row - box.y) / span));
+        onScrollTo?.(Math.round(fraction * maxStart));
+      },
+    }),
+    deps: [total, windowRows, onScrollTo],
+  });
+  useClickArea(ref, {
+    key: areaKey,
+    kind: 'panel',
+    registerClickArea,
+    build: () => ({ onScroll: (delta) => onScroll?.(delta) }),
+    deps: [start, total, onScroll],
+  });
+  const marks = scrollbarLines(start, total, windowRows);
+  const body = list.map((line, i) => React.createElement(Text, {
+    key: `${areaKey}-${start + i}`,
+    color: line.dim ? t.muted : t.text,
+    dimColor: false,
+    wrap: 'truncate-end',
+  }, line.text || ' '));
+  return React.createElement(React.Fragment, null,
+    React.createElement(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
+      `PgUp/PgDn or wheel · ${range}`),
+    React.createElement(Box, { flexDirection: 'row', width, flexShrink: 0 },
+      React.createElement(Box, { ref, flexDirection: 'column', flexGrow: 1, flexShrink: 1 },
+        ...body,
+        list.length ? null : React.createElement(Text, { color: t.muted, dimColor: true }, empty)),
+      showScrollbar ? React.createElement(Box, {
+        ref: scrollbarRef, width: 3, flexDirection: 'column', flexShrink: 0,
+      },
+        ...marks.map((ch, i) => React.createElement(Text, {
+          key: `bar-${i}`, color: ch === '┃' ? '#ffffff' : t.muted,
+        }, ch === '┃' ? '██ ' : ' │ '))) : null));
 }
 
 /**
@@ -509,10 +582,12 @@ function clipToRows(text, width, rows) {
  * session under the delegating profile, not a profile and not a board card.
  * The composer below it asks the parent profile to steer the leaf.
  */
-export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
+export function LeafPanel({
+  leaf, messages, t, columns, maxRows = 12, scroll = 0,
+  registerClickArea = null, onScroll = null, onScrollTo = null,
+}) {
   if (!leaf) return null;
   const width = Math.max(10, columns - 2);
-  const inner = Math.max(8, width - 4);
   const rows = [];
   const indent = leaf.nested ? '  ' : '';
   rows.push(React.createElement(Text, {
@@ -524,34 +599,10 @@ export function LeafPanel({ leaf, messages, t, columns, maxRows = 12 }) {
   rows.push(React.createElement(Text, {
     color: t.muted, dimColor: true, wrap: 'truncate-end',
   }, 'ask parent to steer: type below and press Enter'));
-  const list = Array.isArray(messages) ? messages : [];
-  let used = 0;
-  for (const m of list) {
-    if (used >= maxRows) break;
-    if (m.reasoning_content) {
-      const text = clipToRows(`💭 ${String(m.reasoning_content)}`, inner, 6);
-      rows.push(React.createElement(Text, {
-        color: t.muted, dimColor: true, wrap: 'wrap',
-      }, text));
-      used += wrappedRows(text, inner);
-    }
-    if (used >= maxRows) break;
-    if (m.content) {
-      const text = clipToRows(String(m.content), inner, 4);
-      rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, text));
-      used += wrappedRows(text, inner);
-    }
-    if (used >= maxRows) break;
-    if (m.tool_name) {
-      rows.push(React.createElement(Text, {
-        color: t.muted, dimColor: true, wrap: 'truncate-end',
-      }, `⚙ ${m.tool_name}`));
-      used += 1;
-    }
-  }
-  if (!list.length) {
-    rows.push(React.createElement(Text, { color: t.muted, dimColor: true }, 'no leaf messages'));
-  }
+  rows.push(React.createElement(TranscriptBody, {
+    messages, t, width, maxRows, scroll, registerClickArea, onScroll, onScrollTo,
+    empty: 'no leaf messages', areaKey: 'leaf-trace',
+  }));
   return React.createElement(Box, {
     width, flexDirection: 'column', flexShrink: 0, borderStyle: 'round', borderColor: t.border, paddingX: 1,
   }, ...rows);
@@ -639,10 +690,12 @@ export function LeafHistoryPanel({
  * The panel shows the card, its parent, tenant, session id, and any worker
  * messages so an archived card with no run is not an empty click.
  */
-export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 12, scroll = 0 }) {
+export function DelegatedPanel({
+  card, worker, messages, t, columns, maxRows = 12, scroll = 0,
+  registerClickArea = null, onScroll = null, onScrollTo = null,
+}) {
   if (!card) return null;
   const width = Math.max(10, columns - 2);
-  const inner = Math.max(8, width - 4);
   const rows = [];
   rows.push(React.createElement(Text, {
     color: t.primary, bold: true, wrap: 'truncate-end',
@@ -662,41 +715,10 @@ export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 1
       color: t.muted, dimColor: true, wrap: 'truncate-end',
     }, `worker ${worker.executionId || ''} · ${worker.kind || ''} · ${worker.status || ''}`));
   }
-  const all = Array.isArray(messages) ? messages : [];
-  const total = all.length;
-  const start = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - maxRows)));
-  const list = all.slice(start, start + maxRows);
-  const range = total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0';
-  rows.push(React.createElement(Text, {
-    color: t.muted, dimColor: true, wrap: 'truncate-end',
-  }, `PgUp/PgDn scroll · ${range}`));
-  let used = 0;
-  for (const m of list) {
-    if (used >= maxRows) break;
-    if (m.reasoning_content) {
-      const text = clipToRows(`💭 ${String(m.reasoning_content)}`, inner, 6);
-      rows.push(React.createElement(Text, {
-        color: t.muted, dimColor: true, wrap: 'wrap',
-      }, text));
-      used += wrappedRows(text, inner);
-    }
-    if (used >= maxRows) break;
-    if (m.content) {
-      const text = clipToRows(String(m.content), inner, 4);
-      rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, text));
-      used += wrappedRows(text, inner);
-    }
-    if (used >= maxRows) break;
-    if (m.tool_name) {
-      rows.push(React.createElement(Text, {
-        color: t.muted, dimColor: true, wrap: 'truncate-end',
-      }, `⚙ ${m.tool_name}`));
-      used += 1;
-    }
-  }
-  if (!list.length) {
-    rows.push(React.createElement(Text, { color: t.muted, dimColor: true }, 'no worker messages'));
-  }
+  rows.push(React.createElement(TranscriptBody, {
+    messages, t, width, maxRows, scroll, registerClickArea, onScroll, onScrollTo,
+    empty: 'no worker messages', areaKey: 'delegated-trace',
+  }));
   return React.createElement(Box, {
     width, flexDirection: 'column', flexShrink: 0, borderStyle: 'round', borderColor: t.border, paddingX: 1,
   }, ...rows);
@@ -709,6 +731,7 @@ export function DelegatedPanel({ card, worker, messages, t, columns, maxRows = 1
 export function CronPanel({
   jobs, profile, t, columns, maxRows = 12, scroll = 0,
   selectedId = '', selectedIndex = 0, onSelect = null, registerClickArea = null,
+  onScroll = null, onScrollTo = null,
 }) {
   const width = Math.max(10, columns - 2);
   const all = Array.isArray(jobs) ? jobs : [];
@@ -756,7 +779,11 @@ export function CronPanel({
         : null,
       React.createElement(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
         `${schedule} · ${state} · next ${next}`),
-      React.createElement(Text, { color: t.text, wrap: 'wrap' }, body));
+      React.createElement(TranscriptBody, {
+        messages: [{ content: body }],
+        t, width, maxRows, scroll, registerClickArea, onScroll, onScrollTo,
+        empty: 'no prompt', areaKey: 'cron-detail',
+      }));
   }
   const rows = [];
   rows.push(React.createElement(Text, {
@@ -863,10 +890,12 @@ export function DelegatedListPanel({
  * Read-only worker panel for one bee-marked profile. The worker session is the
  * admission worker's execution, not a delegation leaf and not a board card.
  */
-export function WorkerPanel({ worker, messages, t, columns, maxRows = 12, scroll = 0 }) {
+export function WorkerPanel({
+  worker, messages, t, columns, maxRows = 12, scroll = 0,
+  registerClickArea = null, onScroll = null, onScrollTo = null,
+}) {
   if (!worker) return null;
   const width = Math.max(10, columns - 2);
-  const inner = Math.max(8, width - 4);
   const rows = [];
   rows.push(React.createElement(Text, {
     color: t.primary, bold: true, wrap: 'truncate-end',
@@ -874,43 +903,10 @@ export function WorkerPanel({ worker, messages, t, columns, maxRows = 12, scroll
   rows.push(React.createElement(Text, {
     color: t.muted, dimColor: true, wrap: 'truncate-end',
   }, `${worker.executionId || ''} · ${worker.sessionId || ''}`));
-  const all = Array.isArray(messages) ? messages : [];
-  const total = all.length;
-  const reasonAt = all.findIndex((m) => m.reasoning_content);
-  const base = Math.max(0, Math.min(Number(scroll) || 0, Math.max(0, total - maxRows)));
-  const start = !scroll && reasonAt > 0 ? Math.min(reasonAt, Math.max(0, total - maxRows)) : base;
-  const list = all.slice(start, start + maxRows);
-  const range = total ? `${start + 1}-${start + list.length} of ${total}` : '0 of 0';
-  rows.push(React.createElement(Text, {
-    color: t.muted, dimColor: true, wrap: 'truncate-end',
-  }, `PgUp/PgDn scroll · ${range}`));
-  let used = 0;
-  for (const m of list) {
-    if (used >= maxRows) break;
-    if (m.reasoning_content) {
-      const text = clipToRows(`💭 ${String(m.reasoning_content)}`, inner, 6);
-      rows.push(React.createElement(Text, {
-        color: t.muted, dimColor: true, wrap: 'wrap',
-      }, text));
-      used += wrappedRows(text, inner);
-    }
-    if (used >= maxRows) break;
-    if (m.content) {
-      const text = clipToRows(String(m.content), inner, 4);
-      rows.push(React.createElement(Text, { color: t.text, wrap: 'wrap' }, text));
-      used += wrappedRows(text, inner);
-    }
-    if (used >= maxRows) break;
-    if (m.tool_name) {
-      rows.push(React.createElement(Text, {
-        color: t.muted, dimColor: true, wrap: 'truncate-end',
-      }, `⚙ ${m.tool_name}`));
-      used += 1;
-    }
-  }
-  if (!list.length) {
-    rows.push(React.createElement(Text, { color: t.muted, dimColor: true }, 'no worker messages'));
-  }
+  rows.push(React.createElement(TranscriptBody, {
+    messages, t, width, maxRows, scroll, registerClickArea, onScroll, onScrollTo,
+    empty: 'no worker messages', areaKey: 'worker-trace',
+  }));
   return React.createElement(Box, {
     width, flexDirection: 'column', flexShrink: 0, borderStyle: 'round', borderColor: t.border, paddingX: 1,
   }, ...rows);
