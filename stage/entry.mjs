@@ -15,6 +15,7 @@
  * React.createElement only - no JSX build step.
  */
 import { pathToFileURL } from 'node:url';
+import { writeSync } from 'node:fs';
 import React from 'react';
 import { render } from 'ink';
 import { skillCatalogItems, slashCatalogItems } from './commands.mjs';
@@ -59,9 +60,7 @@ function enableMouseTracking() {
   mouseTrackingEnabled = true;
 }
 
-function restoreTerminal() {
-  if (terminalRestored) return;
-  terminalRestored = true;
+function writeRestore() {
   mouseTrackingEnabled = false;
   try {
     if (process.stdin.isTTY && typeof process.stdin.setRawMode === 'function') {
@@ -69,8 +68,14 @@ function restoreTerminal() {
     }
   } catch { /* raw mode is already off */ }
   try {
-    process.stdout.write(`\x1b[?1049l\x1b[?2026l${TERMINAL_RESTORE}\x1b[2J\x1b[H`);
+    writeSync(1, `\x1b[?1049l\x1b[?2026l${TERMINAL_RESTORE}\x1b[2J\x1b[3J\x1b[H`);
   } catch { /* the terminal is already gone */ }
+}
+
+function restoreTerminal() {
+  if (terminalRestored) return;
+  terminalRestored = true;
+  writeRestore();
 }
 
 function main() {
@@ -99,10 +104,11 @@ function main() {
     restoreTerminal();
   });
   const cleanup = (code = 1) => {
-    restoreTerminal();
     try { flushThreadSaves(); } catch {}
     try { releaseLock(); } catch {}
     try { abortGatewaySocket(); } catch {}
+    writeRestore();
+    try { process.kill(process.pid, 'SIGKILL'); } catch { /* already gone */ }
     process.exit(code);
   };
   for (const sig of ['SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGABRT']) {
@@ -135,7 +141,10 @@ function main() {
       incrementalRendering: true,
       exitOnCtrlC: false,
     });
-    process.on('exit', restoreTerminal);
+    process.on('exit', () => {
+      terminalRestored = false;
+      writeRestore();
+    });
   } catch (e) {
     process.stderr.write(`Hermes Stage failed to render: ${e && e.message ? e.message : e}\n`);
     process.exit(1);

@@ -565,7 +565,7 @@ function TranscriptBody({
   return React.createElement(React.Fragment, null,
     React.createElement(Text, { color: t.muted, dimColor: true, wrap: 'truncate-end' },
       `PgUp/PgDn or wheel · ${range}`),
-    React.createElement(Box, { flexDirection: 'row', width, flexShrink: 0 },
+    React.createElement(Box, { flexDirection: 'row', width: Math.max(8, width - 4), flexShrink: 0 },
       React.createElement(Box, { ref, flexDirection: 'column', flexGrow: 1, flexShrink: 1 },
         ...body,
         list.length ? null : React.createElement(Text, { color: t.muted, dimColor: true }, empty)),
