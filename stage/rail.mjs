@@ -884,8 +884,18 @@ export function ThreadSidebar({
         height: 1,
         flexDirection: 'row',
       },
-        React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.muted, dimColor: false }, `${indent}🍃 `),
-        React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.text, bold: pending, underline: pending, wrap: 'truncate-end' }, leafLabel));
+        React.createElement(Text, {
+          color: pending ? (t.primary || '#FFD700') : t.muted,
+          backgroundColor: pending ? '#3a3000' : undefined,
+          bold: pending,
+          dimColor: false,
+        }, `${indent}${pending ? '▸' : ' '}🍃 `),
+        React.createElement(Text, {
+          color: pending ? (t.primary || '#FFD700') : t.text,
+          backgroundColor: pending ? '#3a3000' : undefined,
+          bold: pending,
+          wrap: 'truncate-end',
+        }, leafLabel));
     });
     const subRow = (key, glyph, label, pending) => React.createElement(Box, {
       key,
@@ -895,8 +905,19 @@ export function ThreadSidebar({
       height: 1,
       flexDirection: 'row',
     },
-      React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.muted, dimColor: false }, `  ${glyph} `),
-      React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.text, bold: pending, underline: pending, wrap: 'truncate-end' },
+      React.createElement(Text, {
+        color: pending ? (t.primary || '#FFD700') : t.muted,
+        backgroundColor: pending ? '#3a3000' : undefined,
+        bold: pending,
+        dimColor: false,
+      }, pending ? '▸ ' : '  '),
+      React.createElement(Text, { color: pending ? (t.primary || '#FFD700') : t.muted, dimColor: false }, `${glyph} `),
+      React.createElement(Text, {
+        color: pending ? (t.primary || '#FFD700') : t.text,
+        backgroundColor: pending ? '#3a3000' : undefined,
+        bold: pending,
+        wrap: 'truncate-end',
+      },
         fitText(label, leafWidth).padEnd(leafWidth, ' ')));
     const moreRows = block.moreLeaves > 0
       ? [subRow(`more-${block.key}`, '▼', `${block.moreLeaves} more`, false)]

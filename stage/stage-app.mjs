@@ -20,7 +20,7 @@ import { streamDisplay as streamDisplayOf, displayTextFor as displayTextForOf, b
 import { PickerMenu } from './stage-menus.mjs';
 import { ApprovalSpacer, TranscriptFiller } from './stage-panels.mjs';
 import { handleStageInput } from './stage-input.mjs';
-import { initWheelAccelForHost, computeWheelStep, initPrecisionWheel, computePrecisionWheelStep, wheelDirection, WHEEL_SCROLL_STEP } from './wheel.mjs';
+import { initWheelAccelForHost, computeWheelStep, initPrecisionWheel, computePrecisionWheelStep, wheelDirection, hitScrollArea, WHEEL_SCROLL_STEP } from './wheel.mjs';
 import { MemoBubble } from './bubble.mjs';
 import { copyToClipboard } from './clipboard.mjs';
 import { isEnterKey, approvalAction, approvalCardRows, approvalLayout, ApprovalCard } from './approval-card.mjs';
@@ -228,6 +228,8 @@ function Stage({ redraw, onExit } = {}) {
   const panelScrollBy = React.useCallback((delta) => {
     setPanelScroll((s) => Math.max(0, s + delta));
   }, []);
+  const panelScrollByRef = React.useRef(panelScrollBy);
+  panelScrollByRef.current = panelScrollBy;
   const panelScrollTo = React.useCallback((value) => {
     setPanelScroll(Math.max(0, Number(value) || 0));
   }, []);
@@ -323,12 +325,14 @@ function Stage({ redraw, onExit } = {}) {
             timelineArea.onScroll(wheelUp ? -1 : 1);
             continue;
           }
-          const panelArea = clickAreasRef.current.get('leaf-history');
-          const overPanel = panelArea
-            && x >= panelArea.left && x < panelArea.left + panelArea.width
-            && y >= panelArea.top && y < panelArea.top + panelArea.height;
-          if (overPanel && typeof panelArea.onScroll === 'function') {
-            panelArea.onScroll(wheelUp ? -1 : 1);
+          const panelArea = hitScrollArea(clickAreasRef.current, x, y);
+          const subPage = /^(leaf|worker|delegated|delegated-list|history|cron)$/.test(String(viewRef.current || ''));
+          if (panelArea || (!overSidebar && subPage)) {
+            const now = Date.now();
+            const rows = computeWheelStep(wheelAccelRef.current, dir, now) || 1;
+            const step = wheelUp ? -rows : rows;
+            if (panelArea) panelArea.onScroll(step);
+            else panelScrollByRef.current(step);
             continue;
           }
           // Stock TUI parity: one row per wheel event at rest, with ramped

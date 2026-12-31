@@ -485,6 +485,17 @@ export function ActivityPanel({ activity, t, columns, maxRows = 8 }) {
     }, line)));
 }
 
+const CHOICE_MARK = '▸ ';
+const CHOICE_BG = '#3a3000';
+
+function choiceProps(selected, t) {
+  return {
+    color: selected ? (t.primary || '#FFD700') : t.text,
+    backgroundColor: selected ? CHOICE_BG : undefined,
+    bold: !!selected,
+  };
+}
+
 function wrapToWidth(text, width) {
   const inner = Math.max(1, width);
   const lines = [];
@@ -630,9 +641,10 @@ export function LeafHistoryPanel({
     const indent = leaf.nested ? '  ' : '';
     const state = leaf.state || 'unknown';
     const goal = leaf.goal || leaf.subagentId || 'leaf';
-    const text = `${start + i === selectedIndex ? '> ' : ''}${indent}🍃 ${goal} · ${state} · ${leaf.subagentId || ''}`;
+    const selected = start + i === selectedIndex;
+    const text = `${CHOICE_MARK}${indent}🍃 ${goal} · ${state} · ${leaf.subagentId || ''}`;
     return React.createElement(Text, {
-      key: `history-${i}`, color: t.text, wrap: 'truncate-end', width: listWidth,
+      key: `history-${i}`, ...choiceProps(selected, t), wrap: 'truncate-end', width: listWidth,
     }, fitText(text, listWidth));
   });
   useClickArea(scrollbarRef, {
@@ -795,17 +807,19 @@ export function CronPanel({
   list.forEach((job, i) => {
     const state = job.enabled === false ? 'disabled' : (job.state || 'scheduled');
     const next = job.next_run_at ? String(job.next_run_at).replace('T', ' ').slice(0, 16) : '—';
+    const selected = start + i === selectedIndex;
+    const mark = choiceProps(selected, t);
     if (isManualCron(job)) {
       rows.push(React.createElement(Text, {
-        key: `cron-${i}`, color: t.text, wrap: 'truncate-end',
-      }, `${start + i === selectedIndex ? '> ' : ''}${MANUAL_CRON_GLYPH} manual`));
+        key: `cron-${i}`, ...mark, wrap: 'truncate-end',
+      }, `${CHOICE_MARK}${MANUAL_CRON_GLYPH} manual`));
       return;
     }
     rows.push(React.createElement(Text, {
-      key: `cron-name-${i}`, color: t.text, wrap: 'truncate-end',
-    }, `${start + i === selectedIndex ? '> ' : '  '}${job.name || job.id || 'job'}`));
+      key: `cron-name-${i}`, ...mark, wrap: 'truncate-end',
+    }, `${CHOICE_MARK}${job.name || job.id || 'job'}`));
     rows.push(React.createElement(Text, {
-      key: `cron-when-${i}`, color: t.muted, dimColor: true, wrap: 'truncate-end',
+      key: `cron-when-${i}`, color: t.muted, backgroundColor: selected ? CHOICE_BG : undefined, dimColor: !selected, wrap: 'truncate-end',
     }, `    ${job.schedule || '—'} · ${state} · next ${next}`));
   });
   if (!list.length) {
@@ -834,9 +848,13 @@ export function DelegatedListPanel({
   const listWidth = Math.max(8, width - (showScrollbar ? 5 : 2));
   const ref = React.useRef(null);
   const scrollbarRef = React.useRef(null);
-  const rows = list.map((card, i) => React.createElement(Text, {
-    key: `delegated-${i}`, color: t.text, wrap: 'truncate-end', width: listWidth,
-  }, fitText(`${start + i === selectedIndex ? '> ' : '  '}${card.cardId || card.id || ''} ${card.status || ''} @${card.profile || card.assignee || ''} ${card.title || ''}`, listWidth)));
+  const rows = list.map((card, i) => {
+    const selected = start + i === selectedIndex;
+    const text = `${CHOICE_MARK}${card.cardId || card.id || ''} ${card.status || ''} @${card.profile || card.assignee || ''} ${card.title || ''}`;
+    return React.createElement(Text, {
+      key: `delegated-${i}`, ...choiceProps(selected, t), wrap: 'truncate-end', width: listWidth,
+    }, fitText(text, listWidth));
+  });
   useClickArea(scrollbarRef, {
     key: 'delegated-list-scrollbar',
     kind: 'scrollbar',

@@ -18,9 +18,12 @@ All notable changes to Hermes Stage are documented here. The format follows
   that session's reasoning. The panel opens that leaf under the profile that
   owns the session.
 - The leaf, delegated card, worker, and cron detail transcripts scroll by line
-  with PgUp, PgDn, Shift+Up, Shift+Down, and the wheel. A real newline starts a
-  new row. The scrollbar sits inside the panel border. The header shows the
-  visible line range.
+  with PgUp, PgDn, Shift+Up, Shift+Down, and the wheel. The wheel moves the
+  open list or trace instead of the room. A real newline starts a new row.
+  The scrollbar sits inside the panel border. The header shows the visible
+  line range.
+- A list under a profile marks every row with a pointer. The current row is
+  gold on a dark band, so a leaf, a card, and a cron job read as clickable.
 - Ctrl+C writes the terminal restore and clears the primary screen, then stops
   the process without letting Ink paint the last frame back.
 

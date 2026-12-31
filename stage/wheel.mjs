@@ -81,6 +81,19 @@ export function wheelDirection(button) {
   return base === 0 ? 1 : -1;
 }
 
+/** The panel under the pointer, if it scrolls. Later areas win when they overlap. */
+export function hitScrollArea(areas, x, y) {
+  let hit = null;
+  const list = areas && typeof areas.values === 'function' ? areas.values() : [];
+  for (const area of list) {
+    if (!area || area.kind !== 'panel' || typeof area.onScroll !== 'function') continue;
+    if (x >= area.left && x < area.left + area.width && y >= area.top && y < area.top + area.height) {
+      hit = area;
+    }
+  }
+  return hit;
+}
+
 function nativeStep(state, dir, now) {
   if (state.wheelMode && now - state.time > WHEEL_MODE_IDLE_DISENGAGE_MS) {
     state.wheelMode = false;
