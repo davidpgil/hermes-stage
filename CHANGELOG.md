@@ -24,8 +24,8 @@ All notable changes to Hermes Stage are documented here. The format follows
   line range.
 - A list under a profile marks every row with a pointer. The current row is
   gold on a dark band, so a leaf, a card, and a cron job read as clickable.
-- Ctrl+C writes the terminal restore and clears the primary screen, then stops
-  the process without letting Ink paint the last frame back.
+- Ctrl+C writes the terminal restore and clears the primary screen, then exits
+  without the shell word Killed and without letting Ink paint the last frame.
 
 ## [1.23.6] - 2026-12-30
 

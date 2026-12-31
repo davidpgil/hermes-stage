@@ -108,7 +108,9 @@ function main() {
     try { releaseLock(); } catch {}
     try { abortGatewaySocket(); } catch {}
     writeRestore();
-    try { process.kill(process.pid, 'SIGKILL'); } catch { /* already gone */ }
+    for (const listener of process.listeners('exit')) {
+      process.removeListener('exit', listener);
+    }
     process.exit(code);
   };
   for (const sig of ['SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGABRT']) {
